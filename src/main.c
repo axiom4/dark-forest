@@ -296,13 +296,14 @@ int main(int argc, char **argv) {
     int captured = -1;                          /* mouse captured while playing, free in the menus */
 
     Uint32 last = SDL_GetTicks();
+    int quitFromPlay = 0;                    /* the quit question interrupted the game, not a menu */
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_QUIT) {               /* window closed: asks first; closed again, quits */
-                if ((state == ST_TITLE || paused) && menuPage() == PG_CONFIRM) running = 0;
+            if (ev.type == SDL_QUIT) {               /* window closed or Cmd+Q: asks; again, goes back */
+                if ((state == ST_TITLE || paused) && menuPage() == PG_CONFIRM) menuBack();
                 else {
-                    if (state != ST_TITLE && !paused) { paused = 1; menuReset(PG_PAUSE); }
+                    if (state != ST_TITLE && !paused) { paused = 1; menuReset(PG_PAUSE); quitFromPlay = 1; }
                     menuQuit();
                 }
             }
@@ -359,6 +360,8 @@ int main(int argc, char **argv) {
                 requestWeapon(w);
             }
         }
+
+        if (quitFromPlay && menuPage() != PG_CONFIRM) paused = quitFromPlay = 0;   /* cancelled: straight back to the game */
 
         int inMenu = state == ST_TITLE || paused;
         if (captured == inMenu || captured < 0) {

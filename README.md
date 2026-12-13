@@ -67,7 +67,8 @@ folder next to `dark-forest.exe`.
 The title and pause screens are menus: move with the arrows and `Enter`, or with
 the mouse. `Esc` goes back.
 Quitting the game (menu, `Esc` on the title or closing the window) asks for
-confirmation first; closing the window a second time quits at once.
+confirmation first: only `YES, QUIT` quits. `Cmd+Q` or closing the window again
+goes back to where you were.
 
 Save the game from the pause menu and load it from the pause or title menu.
 There are five slots (`save1.sav` to `save5.sav`, next to the binary); writing
