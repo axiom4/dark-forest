@@ -400,27 +400,35 @@ void worldShaderDetail(GLuint tex, float rep);   /* world.c: rust/grain on the w
 GLuint glslProgram(const char *name, const char *vs, const char *fs);   /* shader.c: 0 if it fails */   /* post.c: glow around lights */
 void drawOverlay(int s, const char *l1, const char *l2, const char *l3);
 void drawMenu(void);
+void drawBrightness(void);                       /* before the HUD: scales the scene by cfg.brightness */
+void drawFps(int fps);
 /* row i of a menu: center at MENU_Y(i), virtual coordinates */
 #define MENU_Y(i) (screenH / 2 - 110 + (i) * 38)
 
 /* settings.c — video, audio and control choices (kept in video.cfg) and the menu tree */
 #define NWIN 9
 #define NFS 10
+#define NFPS 6
+extern const int FPS_LIMITS[NFPS];                 /* 0 = no limit */
 extern const int WINRES[NWIN][2], FSH[NFS];
 typedef struct {
     int winRes, fsRes, fullscreen;                 /* indices into WINRES / FSH */
     int bloom, shaders, reflections, fog, blending; /* 0 / 1 */
     int msaa;                                      /* antialiasing: off, 2x, 4x, 8x (needs a restart) */
+    int brightness;                                /* 5..20, tens of percent (10 = as designed) */
+    int fov;                                       /* 12..20, vertical field of view / 5 degrees */
+    int vsync, fpsLimit, showFps;                  /* 0/1, index into FPS_LIMITS, 0/1 */
     int master, effects, ambience;                 /* volumes 0..10 */
     int sensitivity, invertY;                      /* mouse: 1..20 (10 = normal), 0 / 1 */
 } Settings;
 extern Settings cfg;
 /* menu rows: first the values (SET_*), then actions (ACT_*) and submenus (GO_*) */
-enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
+enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND,
+       SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
        SET_SENS, SET_INVERT, SET_WEATHER, SET_N,
        ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK,
-       GO_SETTINGS, GO_VIDEO, GO_AUDIO, GO_CONTROLS, GO_GAME, ITEM_N };
-enum { PG_TITLE, PG_PAUSE, PG_SETTINGS, PG_VIDEO, PG_AUDIO, PG_CONTROLS, PG_GAME, PG_N };
+       GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, ITEM_N };
+enum { PG_TITLE, PG_PAUSE, PG_SETTINGS, PG_VIDEO, PG_EFFECTS, PG_AUDIO, PG_CONTROLS, PG_GAME, PG_N };
 void menuReset(int page);             /* opens a root page: PG_TITLE or PG_PAUSE */
 int menuPage(void);
 int menuCount(void);

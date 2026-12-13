@@ -685,7 +685,7 @@ static const char *WORLD_FS =
 
 /* Water: ripples following the current (two offset phases, so they do not
  * stretch), mirrored scene from drawReflection, moon, lanterns, bed showing
- * through where shallow. A mirror at another level (different planeY)
+ * through where shallow, bent by the ripples (refraction). A mirror at another level (different planeY)
  * falls back to sky and fake trees: dark towards the horizon. */
 static const char *WATER_VS =
     "#version 120\n"
@@ -694,7 +694,7 @@ static const char *WATER_VS =
     "  vF = gl_MultiTexCoord0.xy; gl_Position = gl_ProjectionMatrix * e; }\n";
 static const char *WATER_FS =
     "#version 120\n"
-    "uniform sampler2D hTex, rTex; uniform vec4 hMap; uniform vec3 eye, zenC, moonD; uniform vec2 scr; uniform float time, planeY, rain;\n"
+    "uniform sampler2D hTex, rTex, bTex; uniform vec4 hMap; uniform vec3 eye, zenC, moonD; uniform vec2 scr; uniform float time, planeY, rain;\n"
     "varying vec3 vP, vW; varying vec2 vF;\n"
     "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n"
     "float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n"
@@ -742,7 +742,10 @@ static const char *WATER_FS =
     "           + foam * (gl_LightModel.ambient.rgb + mc * 0.5 + glow) * 0.5;\n"
     "  float a = clamp(0.35 + dep * 1.1 + F + foam, 0.0, 0.94) * smoothstep(0.0, 0.05, dep);\n"
     "  float f = clamp((gl_Fog.end - dist) * gl_Fog.scale, 0.0, 1.0);\n"
-    "  gl_FragColor = vec4(mix(gl_Fog.color.rgb, col, f), a);\n"
+    /* the scene under the water, already fogged; no bend at the banks */
+    "  vec2 bend = (gl_NormalMatrix * (N - vec3(0.0, 1.0, 0.0))).xy * clamp(dep * 2.0, 0.0, 1.0);\n"
+    "  vec3 bed = texture2D(bTex, clamp(gl_FragCoord.xy / scr + bend * 0.12, 0.002, 0.998)).rgb;\n"
+    "  gl_FragColor = vec4(mix(bed, mix(gl_Fog.color.rgb, col, f), a), 1.0);\n"
     "}\n";
 
 /* Sky: gradient, moon glow, pulsing procedural stars,
@@ -1246,7 +1249,6 @@ void drawWorld(void) {
  * at half resolution in the back buffer, then copied into a texture. */
 static GLuint reflTex;
 static float reflY = -1e9f;                     /* level reflected in this frame */
-static int reflW, reflH;                        /* full viewport */
 
 /* nearest water level that can be in view, -1e9 = none */
 static void drawMist(void);
@@ -1270,7 +1272,7 @@ void drawReflection(int w, int h) {
     if (!hasWater || !progWater || !cfg.shaders || !cfg.reflections) return;
     float y = visibleWater();
     if (y < -1e8f || camY < y) return;
-    reflY = y; reflW = w; reflH = h;
+    reflY = y;
     int rw = w / 2 > 1 ? w / 2 : 1, rh = h / 2 > 1 ? h / 2 : 1;
 
     glViewport(0, 0, rw, rh);
@@ -1326,6 +1328,17 @@ void drawWater(void) {
     glDepthMask(GL_FALSE);
     if (progWater && cfg.shaders) {
         glUseProgram(progWater);
+        /* refraction: copy of what is drawn so far, sampled with an offset.
+         * shortcut: whatever stands in front of the water can smear into the
+         * ripples; needs a depth copy if it shows. */
+        static GLuint bedTex;
+        static int bw, bh;
+        GLint vp[4];
+        glGetIntegerv(GL_VIEWPORT, vp);
+        glActiveTexture(GL_TEXTURE2);
+        texFit(&bedTex, &bw, &bh, vp[2], vp[3]);
+        glBindTexture(GL_TEXTURE_2D, bedTex);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
 #define UW(n) glGetUniformLocation(progWater, n)
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, hTexId);
@@ -1334,7 +1347,8 @@ void drawWater(void) {
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, reflTex ? reflTex : hTexId);   /* never empty: the driver complains */
         glActiveTexture(GL_TEXTURE0);
-        glUniform2f(UW("scr"), (float)reflW, (float)reflH);
+        glUniform1i(UW("bTex"), 2);
+        glUniform2f(UW("scr"), (float)vp[2], (float)vp[3]);
         glUniform1f(UW("planeY"), reflY);
         glUniform4f(UW("hMap"), HM + 0.5f, 1.0f / HN, hRange, hMin);
         glUniform3f(UW("eye"), viewInv[12], viewInv[13], viewInv[14]);

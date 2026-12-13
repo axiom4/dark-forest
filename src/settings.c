@@ -9,13 +9,15 @@ const int WINRES[NWIN][2] = {{960, 600}, {1280, 720}, {1280, 800}, {1600, 900},
                              {2560, 1600}, {3440, 1440}, {3840, 2160}};      /* new ones go last: saved by index */
 const int FSH[NFS] = {0, 540, 600, 720, 900, 1080, 1440, 1600, 1800, 2160};   /* heights; 0 = native */
 
+const int FPS_LIMITS[NFPS] = {0, 30, 60, 120, 144, 240};
+
 static int winMaxW = 1 << 30, winMaxH = 1 << 30, pixW, pixH = 1 << 30;
 
 void settingsScreen(int w, int h, int pw, int ph) { winMaxW = w; winMaxH = h; pixW = pw; pixH = ph; }
 
 Settings cfg = {.bloom = 1, .shaders = 1, .reflections = 1,
                 .fog = 1, .blending = 1, .master = 10, .effects = 10,
-                .ambience = 10, .sensitivity = 10};
+                .ambience = 10, .sensitivity = 10, .brightness = 10, .fov = 15, .vsync = 1};
 
 /* key NULL = not saved here (resolution has two keys, weather lasts one session) */
 static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] = {
@@ -27,6 +29,11 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [SET_REFLECT]  = {"reflections", "WATER REFLECTIONS", &cfg.reflections, 0, 1},
     [SET_FOG]      = {"fog",         "FOG",               &cfg.fog,         0, 1},
     [SET_BLEND]    = {"blending",    "BLENDING EFFECTS",  &cfg.blending,    0, 1},
+    [SET_BRIGHT]   = {"brightness",  "BRIGHTNESS",        &cfg.brightness,  5, 20},
+    [SET_FOV]      = {"fov",         "FIELD OF VIEW",     &cfg.fov,        12, 20},
+    [SET_VSYNC]    = {"vsync",       "V-SYNC",            &cfg.vsync,       0, 1},
+    [SET_LIMIT]    = {"fpslimit",    "FPS LIMIT",         &cfg.fpsLimit,    0, NFPS - 1},
+    [SET_SHOWFPS]  = {"showfps",     "FPS COUNTER",       &cfg.showFps,     0, 1},
     [SET_MASTER]   = {"master",      "MASTER VOLUME",     &cfg.master,      0, 10},
     [SET_EFFECTS]  = {"effects",     "SOUND EFFECTS",     &cfg.effects,     0, 10},
     [SET_AMBIENCE] = {"ambience",    "MUSIC & AMBIENCE",  &cfg.ambience,    0, 10},
@@ -41,6 +48,7 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [ACT_BACK]     = {NULL, "BACK", NULL, 0, 0},
     [GO_SETTINGS]  = {NULL, "SETTINGS", NULL, 0, 0},
     [GO_VIDEO]     = {NULL, "VIDEO", NULL, 0, 0},
+    [GO_EFFECTS]   = {NULL, "EFFECTS", NULL, 0, 0},
     [GO_AUDIO]     = {NULL, "AUDIO", NULL, 0, 0},
     [GO_CONTROLS]  = {NULL, "CONTROLS", NULL, 0, 0},
     [GO_GAME]      = {NULL, "GAME", NULL, 0, 0},
@@ -50,9 +58,10 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
 static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_TITLE]    = {3, {ACT_PLAY, GO_SETTINGS, ACT_QUIT}},
     [PG_PAUSE]    = {5, {ACT_RESUME, GO_SETTINGS, ACT_RESTART, ACT_TITLE, ACT_QUIT}},
-    [PG_SETTINGS] = {5, {GO_VIDEO, GO_AUDIO, GO_CONTROLS, GO_GAME, ACT_BACK}},
-    [PG_VIDEO]    = {9, {SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT,
-                      SET_FOG, SET_BLEND, ACT_BACK}},
+    [PG_SETTINGS] = {6, {GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, ACT_BACK}},
+    [PG_VIDEO]    = {8, {SET_DISPLAY, SET_RES, SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT,
+                         SET_SHOWFPS, ACT_BACK}},
+    [PG_EFFECTS]  = {7, {SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, ACT_BACK}},
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
     [PG_GAME]     = {2, {SET_WEATHER, ACT_BACK}},
@@ -109,7 +118,7 @@ void settingsSave(const char *path) {
     fclose(f);
 }
 
-/* dir -1 / +1: switches and lists wrap around, volumes and sensitivity stop at the ends */
+/* dir -1 / +1: switches and lists wrap around, sliders stop at the ends */
 void settingsChange(int row, int dir) {
     if (row == SET_RES) {
         /* skip what the screen cannot show; the first entry of each list always fits */
@@ -123,7 +132,7 @@ void settingsChange(int row, int dir) {
     }
     if (row < 0 || row >= SET_N) return;
     int *v = ROWS[row].v, min = ROWS[row].min, max = ROWS[row].max;
-    int wrap = max - min == 1 || row == SET_WEATHER;
+    int wrap = max - min == 1 || row == SET_WEATHER || row == SET_MSAA || row == SET_LIMIT;
     *v += dir;
     if (*v < min) *v = wrap ? max : min;
     if (*v > max) *v = wrap ? min : max;
@@ -144,6 +153,11 @@ void settingsValue(int row, char *out, size_t n) {
     } else if (row == SET_MSAA) {
         static const char *const MSAA[4] = {"OFF", "2X", "4X", "8X"};
         snprintf(out, n, "%s", MSAA[cfg.msaa]);
+    } else if (row == SET_BRIGHT) snprintf(out, n, "%d%%", cfg.brightness * 10);
+    else if (row == SET_FOV) snprintf(out, n, "%d", cfg.fov * 5);
+    else if (row == SET_LIMIT) {
+        if (FPS_LIMITS[cfg.fpsLimit]) snprintf(out, n, "%d", FPS_LIMITS[cfg.fpsLimit]);
+        else snprintf(out, n, "OFF");
     } else if (row == SET_WEATHER) snprintf(out, n, "%s", WEATHER[weatherForce + 1]);
     else if (ROWS[row].max == 1) snprintf(out, n, "%s", *ROWS[row].v ? "ON" : "OFF");
     else snprintf(out, n, "%d", *ROWS[row].v);

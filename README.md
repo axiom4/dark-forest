@@ -68,7 +68,8 @@ the mouse. `Esc` goes back.
 
 | Settings page | Options |
 |---------------|---------|
-| Video | Display mode, resolution, antialiasing (applied at next start), bloom, shaders, water reflections, fog, blending effects (mist, glows, particles, ghosts) |
+| Video | Display mode, resolution, brightness, field of view, V-Sync, FPS limit, FPS counter |
+| Effects | Antialiasing (applied at next start), bloom, shaders, water reflections (refraction comes with shaders), fog, blending effects (mist, glows, particles, ghosts) |
 | Audio | Master, sound effects, music and ambience volume |
 | Controls | Mouse sensitivity, invert Y |
 | Game | Weather (lasts until you quit) |

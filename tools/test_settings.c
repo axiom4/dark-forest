@@ -14,7 +14,7 @@ static void testMenu(void) {
         menuMove(-1); assert(menuSel() == menuCount() - 1);
         menuSelect(1); assert(menuItem(1) == GO_SETTINGS && menuActivate() == -1);
         assert(menuPage() == PG_SETTINGS);
-        for (int c = 0; c < 4; c++) {
+        for (int c = 0; c < PG_N - PG_VIDEO; c++) {
             menuSelect(c); menuActivate();
             assert(menuPage() == PG_VIDEO + c);
             for (int i = 0; i + 1 < menuCount(); i++) seen[menuItem(i)] = 1;
@@ -38,6 +38,12 @@ int main(void) {
     settingsChange(SET_WEATHER, 1);  assert(weatherForce == -1);
     for (int i = 0; i < 30; i++) settingsChange(SET_SENS, -1);
     assert(cfg.sensitivity == 1);
+    settingsValue(SET_FOV, v, sizeof(v));    assert(!strcmp(v, "75"));
+    settingsValue(SET_BRIGHT, v, sizeof(v)); assert(!strcmp(v, "100%"));
+    settingsChange(SET_LIMIT, -1);   assert(FPS_LIMITS[cfg.fpsLimit] == 240);     /* lists wrap */
+    settingsChange(SET_LIMIT, 1);    assert(FPS_LIMITS[cfg.fpsLimit] == 0);
+    for (int i = 0; i < 30; i++) settingsChange(SET_FOV, 1);
+    assert(cfg.fov == 20);
     settingsChange(SET_MASTER, 1);   assert(cfg.master == 10);
     for (int i = 0; i < 15; i++) settingsChange(SET_EFFECTS, -1);
     assert(cfg.effects == 0);

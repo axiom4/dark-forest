@@ -104,7 +104,10 @@ static void menuChange(SDL_Window *win, int item, int dir) {
     settingsChange(item, dir);
     if (item == SET_DISPLAY || item == SET_RES) applyVideo(win);    /* also saves */
     else if (item == SET_WEATHER) { if (state != ST_TITLE) weatherReset(); }
-    else settingsSave(CFG);
+    else {
+        if (item == SET_VSYNC) SDL_GL_SetSwapInterval(cfg.vsync);
+        settingsSave(CFG);
+    }
     sfxClick();                                 /* lets you hear the new volume */
 }
 
@@ -148,6 +151,20 @@ static void menuEvent(SDL_Window *win, const SDL_Event *ev) {
                 else menuChange(win, menuItem(i), x > 50 && x < 130 ? -1 : 1);    /* on "<" */
                 break;
             }
+    }
+}
+
+/* sleeps out the rest of the frame; the last millisecond is spun, SDL_Delay is too coarse */
+static void limitFps(void) {
+    static Uint64 next;
+    int limit = FPS_LIMITS[cfg.fpsLimit];
+    if (!limit) return;
+    Uint64 freq = SDL_GetPerformanceFrequency(), step = freq / limit, t = SDL_GetPerformanceCounter();
+    next += step;
+    if (next < t || next > t + step) next = t;          /* first frame, or running late: no catching up */
+    while ((t = SDL_GetPerformanceCounter()) < next) {
+        Uint64 ms = (next - t) * 1000 / freq;
+        if (ms > 1) SDL_Delay((Uint32)ms - 1);
     }
 }
 
@@ -205,6 +222,7 @@ int main(int argc, char **argv) {
     }
     SDL_GLContext glc = SDL_GL_CreateContext(win);
     (void)glc;
+    SDL_GL_SetSwapInterval(cfg.vsync);
 #ifdef _WIN32
     if (!glWinLoad()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenGL 3.0 driver required", NULL);
@@ -356,7 +374,7 @@ int main(int argc, char **argv) {
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         float fk = fendK * fendK * (3 - 2 * fendK);          /* on the ground with the dog: wider framing, the whole action is visible */
-        float a = (float)screenW / screenH, n = 0.1f, f = 100, fov = (75 + 23 * fk) * 3.14159f / 180;
+        float a = (float)screenW / screenH, n = 0.1f, f = 100, fov = (cfg.fov * 5 + 23 * fk) * 3.14159f / 180;
         viewTan = tanf(fov / 2);
         float tt = n * viewTan, rr = tt * a;
         glFrustum(-rr, rr, -tt, tt, n, f);
@@ -384,6 +402,7 @@ int main(int argc, char **argv) {
         /* 2D */
         if (state != ST_TITLE) drawViewModel();
         if (cfg.bloom) postBloom(rW, rH, 2.0f);      /* before the HUD: text stays sharp */
+        drawBrightness();
         if (state != ST_TITLE) {
             drawHUD();
         }
@@ -397,6 +416,13 @@ int main(int argc, char **argv) {
             sprintf(t, "TIME %d:%02d", m, s);
             drawOverlay(6, "THE FOREST IS FREE", t, "PRESS R TO RESTART");
         }
+
+        /* frames counted over half a second */
+        static int frames, fps;
+        static Uint32 fpsFrom;
+        frames++;
+        if (now - fpsFrom >= 500) { fps = (int)(frames * 1000u / (now - fpsFrom)); frames = 0; fpsFrom = now; }
+        if (cfg.showFps) drawFps(fps);
 
         upscale();
         /* test hook: FOREST_SHOT=file.ppm saves the frame after 6 s and exits */
@@ -417,6 +443,7 @@ int main(int argc, char **argv) {
             break;
         }
         SDL_GL_SwapWindow(win);
+        limitFps();
     }
 
     SDL_CloseAudioDevice(dev);

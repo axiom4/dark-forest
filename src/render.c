@@ -408,7 +408,7 @@ void drawOverlay(int s, const char *l1, const char *l2, const char *l3) {
 }
 
 void drawMenu(void) {
-    static const char *const HEAD[PG_N] = {"DARK FOREST", "PAUSED", "SETTINGS", "VIDEO", "AUDIO", "CONTROLS", "GAME"};
+    static const char *const HEAD[PG_N] = {"DARK FOREST", "PAUSED", "SETTINGS", "VIDEO", "EFFECTS", "AUDIO", "CONTROLS", "GAME"};
     int page = menuPage(), n = menuCount(), s = page == PG_TITLE ? 11 : 6;
     drawOverlay(6, "", "", "");                        /* dims the scene, sets up 2D */
     glDisable(GL_DEPTH_TEST);
@@ -441,4 +441,30 @@ void drawMenu(void) {
     textC(screenW / 2, MENU_Y(n) + 10, 2, "ARROWS AND ENTER, OR MOUSE  -  ESC TO GO BACK");
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_FOG);
+}
+
+void drawBrightness(void) {
+    float k = cfg.brightness / 10.0f;
+    if (cfg.brightness == 10) return;
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, 1, 0, 1, -1, 1);
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_FOG);
+    glEnable(GL_BLEND);
+    /* multiply, so black stays black: dst * k, or dst * 1 + dst * (k - 1) */
+    if (k < 1) { glBlendFunc(GL_ZERO, GL_SRC_COLOR); glColor3f(k, k, k); }
+    else { glBlendFunc(GL_DST_COLOR, GL_ONE); glColor3f(k - 1, k - 1, k - 1); }
+    glRectf(0, 0, 1, 1);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST); glEnable(GL_TEXTURE_2D); glEnable(GL_FOG);
+}
+
+void drawFps(int fps) {
+    char s[16];
+    snprintf(s, sizeof(s), "%d FPS", fps);
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, screenW, screenH, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
+    glColor3f(0.75f, 0.72f, 0.64f);
+    text(10, 8, 2, s);
+    glEnable(GL_DEPTH_TEST); glEnable(GL_FOG);
 }
