@@ -1698,16 +1698,29 @@ static void drawBits(void) {
     glDepthMask(GL_FALSE);
     glDisable(GL_TEXTURE_2D);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glBegin(GL_QUADS);
+    /* dry leaves: pointed outline folded on the midrib (one half lit), with a
+     * stalk; they turn and tumble, showing now the face, now the edge */
+    static const float EDGE[6][2] = {{-1, 0}, {-0.45f, -0.42f}, {0.15f, -0.48f}, {1, 0}, {0.15f, 0.48f}, {-0.45f, 0.42f}};
+    static const float TONE[4][3] = {{0.34f, 0.21f, 0.08f}, {0.27f, 0.16f, 0.07f}, {0.40f, 0.29f, 0.09f}, {0.29f, 0.11f, 0.05f}};
+    glBegin(GL_TRIANGLES);
     for (int k = 0; k < NLEAF; k++) {
-        float *l = leaf[k], a = l[3] * 3 + k, s = 0.09f;
-        float ca = cosf(a) * s, sa = sinf(a) * s;
-        glColor4f(0.30f, 0.20f, 0.10f, 0.9f);
-        glVertex3f(l[0] - rx * ca, l[1] - sa, l[2] - rz * ca);
-        glVertex3f(l[0] + rx * sa, l[1] - ca, l[2] + rz * sa);
-        glVertex3f(l[0] + rx * ca, l[1] + sa, l[2] + rz * ca);
-        glVertex3f(l[0] - rx * sa, l[1] + ca, l[2] - rz * sa);
+        float *l = leaf[k], a = l[3] * 3 + k, len = 0.085f + 0.008f * (k % 5);
+        float ca = cosf(a), sa = sinf(a), flat = 0.25f + 0.75f * fabsf(cosf(l[3] * 4 + k * 2));
+        const float *c = TONE[k % 4];
+#define LV(u, v) glVertex3f(l[0] + rx * len * ((u) * ca - (v) * flat * sa), l[1] + len * ((u) * sa + (v) * flat * ca), \
+                            l[2] + rz * len * ((u) * ca - (v) * flat * sa))
+        for (int i = 0; i < 6; i++) {
+            const float *u = EDGE[i], *w = EDGE[(i + 1) % 6];
+            float lit = i < 3 ? 0.75f : 1.15f;
+            glColor4f(c[0] * lit, c[1] * lit, c[2] * lit, 0.95f);
+            LV(0, 0); LV(u[0], u[1]); LV(w[0], w[1]);
+        }
+        glColor4f(c[0] * 0.6f, c[1] * 0.6f, c[2] * 0.6f, 0.95f);
+        LV(-1, -0.07f); LV(-0.95f, 0.07f); LV(-1.5f, 0.12f);
+#undef LV
     }
+    glEnd();
+    glBegin(GL_QUADS);
     for (int k = 0; k < npart; k++) {
         Part *p = &parts[k];
         float t = p->life / p->max;
