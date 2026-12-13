@@ -225,6 +225,9 @@ extern Proj projs[MAXPROJ];   extern int nproj;
 
 extern float playerX, playerZ, playerYaw, pitch;
 extern float health, bullets, shells;
+/* limp on the right leg: 0 = sound (health 80 or more) .. 1 = full (35 or less) */
+static inline float limpK(float hp) { return fminf(1, fmaxf(0, (80 - hp) / 45)); }
+extern float limpDip;         /* 0..1: how far the view is dropping onto the bad leg */
 extern int curWeapon;         /* 0 axe, 1 pistol, 2 shotgun */
 extern float atkCd;           /* current weapon cooldown */
 extern float atkAnim;         /* strike animation 0..1 */
@@ -391,6 +394,7 @@ void startHandBuild(void);    /* player.c: computes the hands in the background 
 void drawWeaponPickup(int w, float x, float y, float z, float t);
 void drawHUD(void);
 void postBloom(int w, int h, float strength);
+void postHurt(int w, int h);      /* blurred, narrowed sight when health is low; before the HUD */
 void texFit(GLuint *t, int *tw, int *th, int w, int h);   /* post.c: RGB texture of the given size */
 extern float moonSX, moonSY, moonVis;          /* world.c: moon on screen, for the rays */
 int worldShaderBegin(int mode);                 /* world.c: world shader for other objects */

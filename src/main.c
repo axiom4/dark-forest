@@ -383,7 +383,8 @@ int main(int argc, char **argv) {
         /* camera: sideways lean, shakes, recoil that raises the view */
         float sh = fminf(shake, 0.6f), tsec = SDL_GetTicks() / 1000.0f;
         if (state == ST_PLAY) headSway();
-        glRotatef(viewRoll + sh * 3 * sinf(tsec * 53), 0, 0, 1);
+        glTranslatef(-0.14f * limpDip, 0, 0);             /* limp: the head sways and tips over the bad leg */
+        glRotatef(viewRoll + 10 * limpDip + sh * 3 * sinf(tsec * 53), 0, 0, 1);
         glRotatef((pitch - viewKick) * 180 / 3.14159f + sh * 4 * sinf(tsec * 47 + 1), 1, 0, 0);
         glRotatef(-playerYaw * 180 / 3.14159f + sh * 3 * sinf(tsec * 41 + 2), 0, 1, 0);
         glTranslatef(-playerX, -camY, -playerZ);
@@ -402,6 +403,7 @@ int main(int argc, char **argv) {
         /* 2D */
         if (state != ST_TITLE) drawViewModel();
         if (cfg.bloom) postBloom(rW, rH, 2.0f);      /* before the HUD: text stays sharp */
+        postHurt(rW, rH);
         drawBrightness();
         if (state != ST_TITLE) {
             drawHUD();

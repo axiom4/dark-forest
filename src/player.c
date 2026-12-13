@@ -578,6 +578,7 @@ static void armSway(void) {
     Uint32 now = SDL_GetTicks();
     if (now != last) { lift += (fmaxf(-5, fminf(5, playerBody.ground ? 0 : playerBody.vy)) - lift) * fminf(1, (now - last) / 1000.0f * 10); last = now; }
     glTranslatef(-0.042f * a * n + gp.side * -0.002f, -0.026f * a * (1 - n * n) - 0.006f * lift, 0.030f * a * one * c + gp.push * 0.003f);
+    glTranslatef(0.04f * limpDip, -0.08f * limpDip, 0);     /* limp: the hands drop with you */
     glRotatef(2.2f * a * one * cosf(2 * bobT) - lift, 1, 0, 0);
     glRotatef(3.0f * a * one * c, 0, 1, 0);
     glRotatef(4.0f * a * n - gp.side * 0.5f, 0, 0, 1);
@@ -1004,7 +1005,8 @@ void drawPlayerBody(int mirror) {
     glRotatef(playerYaw * DEG, 0, 1, 0);                     /* local -Z = forward */
     /* legs: gait and footing on the terrain (legs.c); tucked when airborne */
     static const LegGeo lg[2] = {{0.105f, 0.92f, 0, 0.44f, 0, 0.09f, 0.01f, 1}, {-0.105f, 0.92f, 0, 0.44f, 0, 0.09f, 0.01f, 1}};
-    static const LegGait gait = {0.46f, 6.2831853f / 1.55f, 0.24f, {1, 1}, {0, 0.5f}};   /* cycle = two bobT steps */
+    static LegGait gait = {0.46f, 6.2831853f / 1.55f, 0.24f, {1, 1}, {0, 0.5f}};   /* cycle = two bobT steps */
+    gait.amp[1] = 1 - 0.45f * limpK(health);           /* limping: short step with the right leg */
     gaitPose();
     float moving = fminf(1, gp.amp * 3.6f), air = gp.air;
     /* the torso bends and the hips move back: the head stays close to the eye */

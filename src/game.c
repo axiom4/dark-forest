@@ -39,7 +39,7 @@ static int shootGrab(float dx, float dz, float slope, float dist, int dmg);
 int wState, nextWeapon, shotSerial;
 float weaponT;
 int magAmmo[3] = {0, MAG_PISTOL, MAG_SHOTGUN};
-float viewKick, viewRoll, shake, stamina = 1, speedNow;
+float viewKick, viewRoll, shake, stamina = 1, speedNow, limpDip;
 int sprinting;
 
 char hudMsg[80];
@@ -818,7 +818,8 @@ void updatePlayer(float dt, const Uint8 *kb) {
     stamina = fminf(1, fmaxf(0, stamina));
     float target = sprinting ? 8.2f : (wState == WS_RELOAD ? 4.2f : 5.4f);
     float wade = playerBody.ground ? waterDepth(playerX, playerZ) - (playerBody.y - groundH(playerX, playerZ)) : 0;
-    target *= wadeSlow(fmaxf(0, wade));
+    /* limping lurches: you drag yourself along on the sound leg, then fall quickly over the bad one */
+    target *= wadeSlow(fmaxf(0, wade)) * (1 - limpK(health) * (sinf(bobT) < 0 ? 0.05f : 0.45f));
     if (held) { target *= 0.06f; shake = fmaxf(shake, 0.06f); }   /* the hand pulls: you struggle in place */
 
     playerBody.wx = ix * target; playerBody.wz = iz * target;
@@ -851,15 +852,19 @@ static void playerMoved(float dt, float oy) {
 
     if (playerBody.ground && speedNow > 0.05f) {
         float before = sinf(bobT), wade = fmaxf(0, waterDepth(playerX, playerZ) - (playerBody.y - groundH(playerX, playerZ)));
-        bobT += moved * 1.55f;                               /* footsteps paced by distance travelled */
+        /* footsteps paced by distance travelled; limping, the bad leg (sin < 0) is left in a hurry */
+        bobT += moved * 1.55f * (1 + limpK(health) * (before < 0 ? 0.5f : -0.25f));
         if ((before < 0) != (sinf(bobT) < 0)) {
             if (wade > 0.08f) { sfxWade(playerX, playerZ); fxBurst(FX_SPLASH, playerX, groundH(playerX, playerZ) + wade, playerZ, 8); }
             else { sfxStep(); footprint(playerX, playerZ, -sinf(playerYaw), -cosf(playerYaw), sinf(bobT) < 0, 1, 0); }
+            if (sinf(bobT) < 0 && limpK(health) > 0) sfxLand(0.45f * limpK(health));   /* the bad leg comes down heavy */
         }
     }
 
     /* sideways lean when you strafe */
     float side = playerBody.vx * cosf(playerYaw) - playerBody.vz * sinf(playerYaw);
+    /* limp: the whole weight drops onto the bad leg */
+    limpDip = limpK(health) * fmaxf(0, -sinf(bobT)) * (playerBody.ground ? fminf(1, speedNow / 1.5f) : 0);
     viewRoll += (-fmaxf(-1, fminf(1, side / 5)) * 1.6f + 3 * downK - viewRoll) * fminf(1, dt * 6);
 
     /* the eyes follow the feet: soft on the ground, exact in the air */
@@ -883,7 +888,7 @@ static void playerMoved(float dt, float oy) {
         }
         if (hd || tgt > viewKick) viewKick += (tgt - viewKick) * fminf(1, dt * 8);
     }
-    camY = eyeY + 1.8f - 1.45f * downK + knee + sinf(bobT) * sinf(bobT) * bobAmp;
+    camY = eyeY + 1.8f - 1.45f * downK + knee + sinf(bobT) * sinf(bobT) * bobAmp * (1 - limpK(health)) - 0.32f * limpDip;
 
     /* portal open: on to the next level */
     if (portalOpen) {
@@ -961,7 +966,7 @@ void resetPlayerMotion(void) {
     playerBody.mass = 80; playerBody.r = 0.35f; playerBody.h = 1.8f; playerBody.ground = 1;
     playerBody.accel = 16; playerBody.brake = 20;                  /* more than a real person (~9), or you cannot dodge */
     jumpY = knee = kneeV = 0;
-    viewKick = viewRoll = shake = 0; stamina = 1;
+    viewKick = viewRoll = shake = limpDip = 0; stamina = 1;
     downT = downK = 0; held = 0; grabT = 25;
     fendK = shoveT = shoveAmp = biteT = struggleK = 0;
     memset(grabs, 0, sizeof(grabs));

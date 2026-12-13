@@ -254,6 +254,8 @@ int main(void) {
     run(&g1, &g2, 2, 1 / 60.0f); assert(g2.ground && g2.y > 0.25f && g2.y < 0.6f);
     Body k1 = body(50, 80), k2 = body(51.5f, 3); k1.wx = 5; k2.limp = LIMP_TUMBLE; k2.h = 0.4f; k2.brake = 6;
     run(&k1, &k2, 0.6f, 1 / 60.0f); assert(k2.x > 51.8f && k2.x - k1.x > 0.7f && k1.vx > 4.5f);
+    assert(limpK(100) == 0 && limpK(80) == 0 && limpK(57.5f) == 0.5f && limpK(35) == 1 && limpK(0) == 1);
+
     puts("physics: ok");
     return 0;
 }
