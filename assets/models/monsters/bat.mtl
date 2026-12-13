@@ -70,6 +70,9 @@ Kd 0.350 0.070 0.070
 newmtl fang
 Kd 0.850 0.800 0.660
 
+newmtl vein
+Kd 0.300 0.050 0.050
+
 newmtl glow
 Kd 0.900 0.150 0.080
 

@@ -743,8 +743,9 @@ static void joint3(float v[3], float x, float y, float z, float pitch, float rol
  * corpse go where the physics takes them. Without the file they are drawn
  * from their parts like the others. */
 
-enum { CL_IDLE, CL_WALK, CL_ATTACK, CL_PAIN, CL_DEATH, CL_CROUCH, CL_LEAP, CL_MAUL, CL_COUNT };   /* the last three: dog only */
-static const char *CLIPNAMES[CL_COUNT] = {"idle", "walk", "attack", "pain", "death", "crouch", "leap", "maul"};
+enum { CL_IDLE, CL_WALK, CL_ATTACK, CL_PAIN, CL_DEATH, CL_CROUCH, CL_LEAP, CL_MAUL, CL_GLIDE, CL_PERCH, CL_COUNT };
+static const char *CLIPNAMES[CL_COUNT] = {"idle", "walk", "attack", "pain", "death", "crouch", "leap", "maul", "glide", "perch"};
+#define C(n) (1u << CL_##n)
 /* left before right in each pair */
 enum { JT_UARM = 0, JT_FORE = 2, JT_THIGH = 4, JT_SHIN = 6, JT_FOOT = 8, JT_PELVIS = 10, JT_CHEST, JT_HEAD, JT_JAW, JT_COUNT };
 static const char *JTNAMES[JT_COUNT] = {"upperarm.L", "upperarm.R", "forearm.L", "forearm.R",
@@ -752,7 +753,13 @@ static const char *JTNAMES[JT_COUNT] = {"upperarm.L", "upperarm.R", "forearm.L",
                                         "pelvis", "chest", "head", "jaw"};
 #define ATTACK_HIT 18.0f        /* frame of the attack clip where the throw starts */
 
-#define NRIGS 3                 /* ghoul, brute and dog: types 0, 1, 2 */
+#define NRIGS NMTYPES
+/* the clips each type must have; a dog's corpse falls by physics, so no death */
+static const unsigned CLIPSET[NRIGS] = {
+    C(IDLE) | C(WALK) | C(ATTACK) | C(PAIN) | C(DEATH), C(IDLE) | C(WALK) | C(ATTACK) | C(PAIN) | C(DEATH),
+    C(IDLE) | C(WALK) | C(ATTACK) | C(PAIN) | C(CROUCH) | C(LEAP) | C(MAUL),
+    C(IDLE) | C(ATTACK) | C(PAIN) | C(DEATH),                                       /* wraith */
+    C(IDLE) | C(GLIDE) | C(PERCH) | C(ATTACK) | C(PAIN) | C(DEATH), C(IDLE) | C(GLIDE) | C(PERCH) | C(ATTACK) | C(PAIN) | C(DEATH)};
 #define MON_DOG 2
 /* the dog: legs FL FR BL BR, thigh shin foot each */
 enum { DG_BODY, DG_CHEST, DG_PELVIS, DG_HEAD, DG_JAW, DG_TONGUE, DG_TONGUE2, DG_EARL, DG_EARR,
@@ -779,10 +786,10 @@ static Rig *monRig(int type) {
     Iqm *q = iqmLoad(path);
     if (!q) return 0;
     int ok = 1;
-    int dog = type == MON_DOG;                  /* its own clips and no death: a corpse falls by physics */
+    int dog = type == MON_DOG;
     for (int i = 0; i < CL_COUNT; i++)
-        if (dog ? i != CL_DEATH : i <= CL_DEATH) ok &= (r->clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
-    for (int i = 0; i < (dog ? DG_COUNT : JT_COUNT); i++) ok &= (r->jt[i] = iqmJoint(q, dog ? DGNAMES[i] : JTNAMES[i])) >= 0;
+        if (CLIPSET[type] >> i & 1) ok &= (r->clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
+    for (int i = 0; i < (type > MON_DOG ? 0 : dog ? DG_COUNT : JT_COUNT); i++) ok &= (r->jt[i] = iqmJoint(q, dog ? DGNAMES[i] : JTNAMES[i])) >= 0;
     r->pos = malloc((size_t)q->nvert * 3 * sizeof(float));
     r->nrm = malloc((size_t)q->nvert * 3 * sizeof(float));
     r->uv = malloc((size_t)q->nvert * 2 * sizeof(float));
@@ -1055,9 +1062,48 @@ static void dogPose(const Rig *r, Mon *m, const LegPose *legs, IqmMat *skin) {
 }
 
 /* skin matrices of this instant */
+/* wraith, crow and bat: nothing but their Blender actions (tools/gen_anim_flyers.py) */
+static void flyPose(const Rig *r, const Mon *m, IqmMat *skin) {
+    const Iqm *q = r->q;
+    float pose[IQM_MAXJOINTS * IQM_POSE], other[IQM_MAXJOINTS * IQM_POSE];
+    float dead = m->alive ? 0 : DIE_TIME - m->die, t = levelTime - dead, ph = m->x * 1.7f + m->z;
+    if (m->type == 3) iqmSample(q, r->clip[CL_IDLE], (t + m->x) * 30, 1, pose);
+    else {
+        float beat = monStats[m->type].flutter > 0 ? 31.0f : 19.0f, u = (t * beat + ph) / (4 * 6.2831853f);
+        clipAt(r, CL_IDLE, u - floorf(u), pose);                       /* four beats a loop */
+        if (m->alive && monStats[m->type].flutter <= 0) {              /* glides now and then; a bat never */
+            iqmSample(q, r->clip[CL_GLIDE], (t + ph) * 30, 1, other);
+            iqmBlend(pose, other, q->njoint, (sinf(t * 0.45f + ph) - 0.3f) * 6);
+        }
+        if (m->alive && m->roost > 0 && m->y - groundH(m->x, m->z) < 0.15f)   /* on the ground */
+            iqmSample(q, r->clip[CL_PERCH], (t + ph) * 30, 1, pose);
+    }
+    if (!m->alive) {
+        iqmSample(q, r->clip[CL_DEATH], dead * 30, 0, other);
+        iqmBlend(pose, other, q->njoint, dead / 0.2f);
+    } else {
+        if (m->wind > 0 && m->windMax > 0) {
+            float w = 1 - m->wind / m->windMax;
+            iqmSample(q, r->clip[CL_ATTACK], w * ATTACK_HIT, 0, other);
+            iqmBlend(pose, other, q->njoint, w * 4);
+        } else if (m->strike > 0) {
+            float e = 1 - m->strike / STRIKE_TIME;
+            iqmSample(q, r->clip[CL_ATTACK], ATTACK_HIT + e * ((float)(q->anim[r->clip[CL_ATTACK]].n - 1) - ATTACK_HIT), 0, other);
+            iqmBlend(pose, other, q->njoint, (1 - e) * 4);
+        }
+        if (m->pain > 0) {
+            float p = fminf(1, m->pain / 0.18f);
+            clipAt(r, CL_PAIN, 1 - p, other);
+            iqmBlend(pose, other, q->njoint, p);
+        }
+    }
+    iqmSkin(q, pose, skin);
+}
+
 static void rigPose(const Rig *r, Mon *m, const LegPose *legs, float painP, IqmMat *skin) {
     const Iqm *q = r->q;
     if (m->type == MON_DOG) { dogPose(r, m, legs, skin); return; }
+    if (m->type > MON_DOG) { flyPose(r, m, skin); return; }
     float pose[IQM_MAXJOINTS * IQM_POSE], other[IQM_MAXJOINTS * IQM_POSE];
     float dead = m->alive ? 0 : DIE_TIME - m->die;                      /* seconds since death */
     iqmSample(q, r->clip[CL_IDLE], (levelTime - dead + m->x * 1.7f + m->z) * 30, 1, pose);
@@ -1184,6 +1230,8 @@ void monSpan(Mon *m, float *lo, float *hi) {
         rigPose(r, m, legs, painP, skin);
         for (int k = 0; k < q->nvert; k += 1 + q->nvert / 1000) {
             float v[3];
+            const float *at = q->pos + k * 3;
+            if (wraith && at[1] < 0.6f && at[0] * at[0] + at[2] * at[2] > 0.63f) continue;   /* transparent hem */
             iqmVertex(q, skin, k, v, 0);
             spanPoint(m, v, drop, zoff, rise, &l, &h);
         }
@@ -1435,6 +1483,26 @@ static void drawCloak(MPart *p, float t, float r, float g, float b, float al, fl
     glEnd();
 }
 
+/* a mesh of the skinned wraith, in the color set here; hem: the cloak fades towards its rest radius 0.8 */
+static void wraithMesh(const Rig *r, const IqmMesh *me, const float c[4], float sc, int hem) {
+    const Iqm *q = r->q;
+    glBegin(GL_TRIANGLES);
+    for (int k = me->first_tri * 3; k < (me->first_tri + me->ntri) * 3; k++) {
+        int i = q->tri[k];
+        const float *p = r->pos + i * 3, *o = q->pos + i * 3;
+        float v = hem ? fminf(1, fmaxf(0, (sqrtf(o[0] * o[0] + o[2] * o[2]) - 0.18f) / 0.62f)) : 0;
+        float s = 1;
+        if (hem) {      /* dark in the folds: the same waves as cloak_at in tools/gen_wraith_model.py */
+            float an = atan2f(o[2], o[0]), h = (1.8f - o[1]) / 1.72f;
+            s = 1 + 0.55f * sinf(9 * an + 1.3f * sinf(2 * an) + 1.5f * h) * fminf(1, fmaxf(0, h * 2));
+        }
+        glColor4f(c[0] * s, c[1] * s, c[2] * s, c[3] * (1 - v * 0.5f) * (v > 0.99f ? 0 : 1));
+        glNormal3fv(r->nrm + i * 3);
+        glVertex3f(p[0] * sc, p[1], p[2] * sc);
+    }
+    glEnd();
+}
+
 void drawWraith(Mon *m) {
     Model *md = modelGet(3);
     if (!md) return;
@@ -1453,6 +1521,12 @@ void drawWraith(Mon *m) {
      * unlit and darker (the file colors are meant for lighting) */
     int sh = worldShaderBegin(2);
     float dk = sh ? 1.0f : 0.4f;
+    const Rig *rig = monRig(3);
+    if (rig) {
+        IqmMat skin[IQM_MAXJOINTS];
+        flyPose(rig, m, skin);
+        for (int v = 0; v < rig->q->nvert; v++) iqmVertex(rig->q, skin, v, rig->pos + v * 3, rig->nrm + v * 3);
+    }
 
     for (int pass = 0; pass < 2; pass++) {
         /* pass 0: body; pass 1: additive halo of the inflated cloak */
@@ -1466,6 +1540,20 @@ void drawWraith(Mon *m) {
             float r = pc->r, g = pc->g, b = pc->b;
             if (!pc->glow && pc->r + pc->g + pc->b < 0.6f) { r *= dk; g *= dk; b *= dk; }
             r += painP * 0.6f; g += painP * 0.6f; b += painP * 0.6f;
+            if (rig) {
+                const IqmMesh *me = 0;
+                for (int k = 0; k < rig->q->nmesh; k++)
+                    if (!strcmp(pc->part, rig->q->mesh[k].name)) me = &rig->q->mesh[k];
+                if (!me) continue;
+                int cloak = pc->anim == AN_CLOAK;
+                float c[4] = {r, g, b, (cloak ? 0.88f : pc->anim == AN_REACH ? 0.8f : 1.0f) * a}, sc = 1;
+                if (pc->glow) { worldShaderUnlit(2); glBlendFunc(GL_SRC_ALPHA, GL_ONE); memcpy(c, (float[4]){pc->r, pc->g, pc->b, e}, sizeof(c)); }
+                else if (pass) { worldShaderUnlit(2); sc = 1.12f; memcpy(c, (float[4]){0.3f, 1.0f, 0.8f, (0.10f + 0.25f * painP) * a}, sizeof(c)); }
+                else worldShaderUnlit(0);
+                wraithMesh(rig, me, c, sc, cloak);
+                if (pc->glow) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                continue;
+            }
             if (pc->anim == AN_CLOAK) {
                 if (pass) { worldShaderUnlit(2); drawCloak(part, t, 0.3f, 1.0f, 0.8f, (0.10f + 0.25f * painP) * a, 1.12f); }
                 else { worldShaderUnlit(0); drawCloak(part, t, r, g, b, 0.88f * a, 1.0f); }

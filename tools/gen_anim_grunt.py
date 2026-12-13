@@ -26,6 +26,7 @@ DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "
 NAME, SKIP = "grunt", ("g_armL", "g_armR")    # gen_anim_knight.py reuses all this
 CLIPS = ("idle", "walk", "attack", "pain", "death")
 FPS = 30
+REWRITE = True                                # gen_anim_flyers.py keeps its .obj as they are
 
 # name, parent, head, tail: Blender space (front +Y, up +Z); ".L" is the game's left (x < 0 here)
 BONES = [("pelvis", None, (0, 0, 1.0), (0, 0, 1.25)),
@@ -539,12 +540,19 @@ def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = FPS
     obj = os.path.normpath(os.path.join(DIR, NAME + ".obj"))
-    bpy.ops.wm.obj_import(filepath=obj)
+    bpy.ops.wm.obj_import(filepath=obj, use_split_groups=True)
+    for o in [o for o in bpy.context.scene.objects if '.' in o.name]:      # a group named twice is one mesh
+        bpy.ops.object.select_all(action='DESELECT')
+        bpy.context.view_layer.objects.active = bpy.data.objects[o.name.split('.')[0]]
+        bpy.context.view_layer.objects.active.select_set(True)
+        o.select_set(True)
+        bpy.ops.object.join()
     for o in bpy.context.scene.objects:     # world coordinates, to fit the gear on them
         o.data.transform(o.matrix_world)
         o.matrix_world = Matrix()
     dress()
-    bpy.ops.wm.obj_export(filepath=obj, export_materials=False, export_triangulated_mesh=True)
+    if REWRITE:
+        bpy.ops.wm.obj_export(filepath=obj, export_materials=False, export_triangulated_mesh=True)
     parts = [o for o in bpy.context.scene.objects if o.type == 'MESH']
 
     arm = bpy.data.objects.new(NAME, bpy.data.armatures.new(NAME))
@@ -576,12 +584,15 @@ def build():
         arm.animation_data.action = act
         for f, pose in sorted(keys.items()):
             for pb in arm.pose.bones:
-                pitch, yaw, roll = pose.get(pb.name, (0, 0, 0))
+                pitch, yaw, roll, *move = pose.get(pb.name, (0, 0, 0))     # move: offset on the armature axes
                 rest = pb.bone.matrix_local.to_quaternion()
                 world = (Quaternion((0, 0, 1), yaw) @ Quaternion((0, 1, 0), roll) @ Quaternion((1, 0, 0), pitch))
                 pb.rotation_mode = 'QUATERNION'
                 pb.rotation_quaternion = rest.inverted() @ world @ rest
                 pb.keyframe_insert('rotation_quaternion', frame=f)
+                if move:
+                    pb.location = rest.inverted() @ Vector(move)
+                    pb.keyframe_insert('location', frame=f)
     arm.animation_data.action = bpy.data.actions.get("walk") or bpy.data.actions[CLIPS[0]]
     bpy.context.scene.frame_start = 0
     bpy.context.scene.frame_end = int(arm.animation_data.action.frame_range[1])     # play loops one cycle

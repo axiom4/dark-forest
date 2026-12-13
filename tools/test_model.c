@@ -193,11 +193,41 @@ static void testDog(void) {
     for (int k = 0; k < 3; k++) assert(fabsf(a[k] - b[k]) < 0.01f);    /* the knee stays one knee */
 }
 
+/* wraith, crow, bat: every mesh is colored by .parts, and the Blender clips move it */
+static void testFlyer(int type) {
+    const Rig *r = monRig(type);
+    assert(r && r->q->njoint <= IQM_MAXJOINTS);
+    modelGet(type);
+    for (int k = 0; k < r->q->nmesh; k++) {
+        int i = 0;
+        while (i < nPieces[type] && strcmp(pieceTab[type][i].part, r->q->mesh[k].name)) i++;
+        if (i == nPieces[type]) { printf("%s mesh %s has no .parts line\n", MNAMES[type], r->q->mesh[k].name); exit(1); }
+    }
+    Mon m; memset(&m, 0, sizeof(m)); m.type = type; m.alive = 1;
+    IqmMat skin[IQM_MAXJOINTS];
+    static float first[40000][3];
+    assert(r->q->nvert <= 40000);
+    float moved = 0;
+    for (int f = 0; f < 60; f++) {
+        float v[3], n[3];
+        levelTime = f / 60.0f;
+        flyPose(r, &m, skin);
+        for (int k = 0; k < r->q->nvert; k++) {
+            iqmVertex(r->q, skin, k, v, n);
+            if (!f) memcpy(first[k], v, sizeof(v));
+            else moved = fmaxf(moved, fabsf(v[1] - first[k][1]) + fabsf(v[0] - first[k][0]));
+        }
+    }
+    levelTime = 0;
+    if (moved < (type == 3 ? 0.08f : 0.2f)) { printf("%s does not move: %.3f\n", MNAMES[type], moved); exit(1); }
+}
+
 int main(void) {
     int vi, ti, ni;
     testRig(0);
     testRig(1);
     testDog();
+    for (int t = 3; t < 6; t++) testFlyer(t);
 
     /* vertex indices: all OBJ forms, first token only */
     assert(*faceIdx("12/34/56", &vi, &ti, &ni) == 0 && vi == 12 && ti == 34 && ni == 56);
@@ -314,7 +344,7 @@ int main(void) {
         c.type = 4; c.alive = 1; c.h = 0.23f; c.y = 3; c.x = 1; c.z = 2;
         float lo, hi, mlo = 9, mhi = 0;
         for (int k = 0; k < 2000; k++) { levelTime = k * 0.005f; monSpan(&c, &lo, &hi); mlo = fminf(mlo, hi); mhi = fmaxf(mhi, hi); }
-        if (mlo > 0.35f || mhi < 0.5f || mhi > 0.58f) { printf("crow wings: top from %.3f to %.3f\n", mlo, mhi); return 1; }
+        if (mlo > 0.35f || mhi < 0.5f || mhi > 0.6f) { printf("crow wings: top from %.3f to %.3f\n", mlo, mhi); return 1; }
         levelTime = 0;
         float lo0, hi0, lo1, hi1;
         monSpan(&c, &lo0, &hi0);
