@@ -145,13 +145,44 @@ static void testDog(void) {
     memset(legs, 0, sizeof(legs));
     float up = 0;
     for (int i = 0; i < 40; i++) {
-        levelTime += 1.0f / 30;
+        g.pin = PIN_TIME - 0.4f - i / 39.0f;
         dogPose(r, &g, legs, skin);
         iqmPoint(skin[j], r->q->joint[j].head, at);
         up = fmaxf(up, fabsf(at[2] - r->q->joint[j].head[2]));
     }
     assert(up > 0.1f);
+
+    /* the arm stays where the bite holds while the head cocks back, and meets the jaws on the snap */
+    float rest[3], grip[3], head[3], gap[2];
     g.pin = 0;
+    dogMouth(&g, rest);
+    rest[1] -= 0.02f;
+    for (int i = 0; i < 2; i++) {
+        g.pin = PIN_TIME - (i ? 1.4f : 1.25f);
+        dogPose(r, &g, legs, skin);
+        dogMouth(&g, grip);
+        iqmPoint(skin[r->jt[DG_HEAD]], rest, head);
+        gap[i] = hypotf(hypotf(grip[0] - head[0], grip[1] - 0.02f - head[1]), grip[2] - head[2]);
+    }
+    assert(gap[0] > 0.1f && gap[1] < 0.02f);
+    g.pin = 0;
+
+    /* pounce: the legs stay on the torso, the mouth opens coming down */
+    float shut = 0;
+    for (int fall = 0; fall < 2; fall++) {
+        g.leapT = 0.4f; g.vy = fall ? -3.4f : 3.4f;
+        dogPose(r, &g, legs, skin);
+        int hip = r->jt[DG_LEG + 6], pel = r->jt[DG_PELVIS], jw = r->jt[DG_JAW], hd = r->jt[DG_HEAD];
+        float a[3], b[3], tip[3] = {0, 0.7f, 1.1f};
+        iqmPoint(skin[pel], r->q->joint[hip].head, a);
+        iqmPoint(skin[hip], r->q->joint[hip].head, b);
+        for (int k = 0; k < 3; k++) assert(fabsf(a[k] - b[k]) < 0.01f);
+        iqmPoint(skin[jw], tip, a);
+        iqmPoint(skin[hd], tip, b);
+        if (!fall) shut = a[1] - b[1];
+        else assert(a[1] - b[1] < shut - 0.1f);
+    }
+    g.leapT = 0; g.vy = 0;
 
     g.alive = 0; g.limp = 1; g.die = DIE_TIME - 1;
     for (int i = 0; i < 90; i++) { levelTime += 1.0f / 30; dogPose(r, &g, legs, skin); }

@@ -550,7 +550,7 @@ void updateMons(float dt) {
                     float tx = playerX + playerBody.vx * 0.35f - m->x, tz = playerZ + playerBody.vz * 0.35f - m->z;   /* where you will be */
                     float L = fmaxf(0.5f, sqrtf(tx * tx + tz * tz)), vh = fminf(9, fmaxf(5, L / 0.55f));
                     m->vx = tx / L * vh; m->vz = tz / L * vh; m->vy = 3.4f; m->ground = 0;
-                    m->leapT = 0.9f; m->atk = 3.0f;
+                    m->leapT = LEAP_TIME; m->atk = 3.0f;
                     sfxPounce(m->x, m->z);
                 }
                 continue;

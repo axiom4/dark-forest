@@ -434,14 +434,29 @@ void dogTug(float out[3]) {
     for (int i = 0; i < 3; i++) out[i] = tugRnd(k - 1, i) + (tugRnd(k, i) - tugRnd(k - 1, i)) * e;
 }
 
+/* seconds since the last bite (game.c bites at 0.4 s, then every second); before the first one it counts up to it */
+static float sinceBite(const Mon *m) {
+    float el = PIN_TIME - m->pin;
+    return el < 0.4f ? el + 0.6f : fmodf(el - 0.4f, 1.0f);
+}
+
 /* the rhythm of the mauling (game.c bites at 0.4 s, then every second): open 0..1 = jaws spreading for the next
  * bite, env 0..1 = the thrashing right after one, worry -1..1 = the head whipping side to side in it (~6 Hz) */
 static void pinBite(const Mon *m, float *open, float *env, float *worry) {
-    float el = PIN_TIME - m->pin, u = el < 0.4f ? el + 0.6f : fmodf(el - 0.4f, 1.0f);   /* s since the last bite */
+    float el = PIN_TIME - m->pin, u = sinceBite(m);
     *open = u > 0.6f ? fminf(sinf(fminf(1, (u - 0.6f) / 0.28f) * 1.5708f), (1 - u) / 0.1f) : 0;   /* spreads, then snaps shut in 0.1 s */
     *env = el > 0.4f && u > 0.1f && u < 0.65f ? sinf((u - 0.1f) / 0.55f * 3.14159f) : 0;
     *worry = *env * sinf((u - 0.1f) * 40);
 }
+
+/* the pounce: k 0..1 = leaving the ground (first 0.12 s), u 0 = taking off .. 1 = coming down on you */
+static void leapPhase(const Mon *m, float *k, float *u) {
+    *k = fmaxf(0, fminf(1, (LEAP_TIME - m->leapT) / 0.12f));
+    *u = fmaxf(0, fminf(1, (3.4f - m->vy) / 6.8f));                  /* 3.4: take-off speed (game.c) */
+}
+
+/* a value going a -> b -> c as u goes 0 -> 0.5 -> 1 */
+static float via(float a, float b, float c, float u) { return u < 0.5f ? a + (b - a) * u * 2 : b + (c - b) * (u * 2 - 1); }
 
 int monHeld(const Mon *m, float off[3]) {
     if (!m->quad || !m->alive || m->pin <= 0) return 0;
@@ -486,6 +501,8 @@ static void pinHead(const Mon *m, float *ang, float *roll, float *yaw) {
     *yaw = 0.35f * worry;
 }
 
+static int dogGrip(const Mon *m, float v[3]);
+
 /* head point (head + (dx,dy,dz) in the model) in the world */
 void dogPt(const Mon *m, float dx, float dy, float dz, float out[3]) {
     static float hd[3];
@@ -496,7 +513,7 @@ void dogPt(const Mon *m, float dx, float dy, float dz, float out[3]) {
         have = 1;
     }
     float v[3] = {hd[0] + dx, hd[1] + dy, hd[2] + dz}, p[3];
-    if (m->pin > 0)                                  /* on top of you the head moves (pinHead): the point follows it, like applyRot */
+    if (m->pin > 0 && !dogGrip(m, v))                /* on top of you the point follows the bite; without skeleton, pinHead */
         for (int i = 0; i < nPieces[m->type]; i++) {
             const Piece *pc = &pieceTab[m->type][i];
             if (pc->anim != AN_HEAD) continue;
@@ -628,8 +645,12 @@ static void animXform(int anim, Mon *m, float swing, float pose, float painP,
         break;
     case AN_BODY:
         *ang = 0.04f * sinf(t * 2.4f + m->z) + 0.08f * swing + 0.25f * pose - 0.2f * painP;
-        if (m->crouch > 0) *ang += 0.12f * fminf(1, (CROUCH_TIME - m->crouch) / 0.25f);   /* crouched: muzzle low */
-        if (m->leapT > 0) *ang -= 0.45f * fmaxf(-1, fminf(1, m->vy / 3.4f));          /* pounce: muzzle up, then down */
+        if (m->crouch > 0) *ang += 0.16f * fminf(1, (CROUCH_TIME - m->crouch) / 0.25f);   /* crouched: muzzle low */
+        if (m->leapT > 0) {                                                           /* pounce: muzzle up, then down */
+            float k, u;
+            leapPhase(m, &k, &u);
+            *ang += 0.16f * (1 - k) + k * via(-0.50f, -0.10f, 0.35f, u);              /* from the crouch, no snap */
+        }
         *roll = 0.05f * sinf(m->walkT);
         break;
     case AN_TAIL:
@@ -663,7 +684,15 @@ static float monLegs(Mon *m, LegPose *legs) {
     int nl = nLegs[m->type];
     if (!nl) return 0;
     if (!m->alive || m->rise > 0) { legsLoose(legGeo[m->type], nl, monFold(m) + 0.06f, m->alive ? 0 : 0.12f, legs); return 0; }
-    if (m->leapT > 0) { legsReach(legGeo[m->type], nl, 0.08f, 0.26f, legs); return 0; }
+    if (m->leapT > 0) {                              /* front paws: tucked, stretched, reaching down; hind: push, trail, swing under */
+        float k, u;
+        leapPhase(m, &k, &u);
+        LegPose hind[4];
+        legsReach(legGeo[m->type], nl, k * via(0.26f, 0.20f, 0.04f, u), k * via(-0.06f, 0.48f, 0.44f, u), legs);
+        legsReach(legGeo[m->type], nl, k * via(0.00f, 0.14f, 0.24f, u), k * via(0.40f, 0.30f, -0.16f, u), hind);
+        for (int i = 0; i < nl; i++) if (legGeo[m->type][i].hz < 0) legs[i] = hind[i];
+        return 0;
+    }
     float c = m->crouch > 0 ? 0.2f * fminf(1, (CROUCH_TIME - m->crouch) / 0.25f) : 0;
     LegFrame fr = {m->x, m->y + 0.02f - c, m->z, m->y, m->faceA, m->tx, m->tz};
     return c + legsWalk(&fr, legGeo[m->type], &monGait[m->type], nl, m->walkT * 0.8f, m->vx, m->vz, m->moving, legs);
@@ -714,8 +743,8 @@ static void joint3(float v[3], float x, float y, float z, float pitch, float rol
  * corpse go where the physics takes them. Without the file they are drawn
  * from their parts like the others. */
 
-enum { CL_IDLE, CL_WALK, CL_ATTACK, CL_PAIN, CL_DEATH, CL_COUNT };
-static const char *CLIPNAMES[CL_COUNT] = {"idle", "walk", "attack", "pain", "death"};
+enum { CL_IDLE, CL_WALK, CL_ATTACK, CL_PAIN, CL_DEATH, CL_CROUCH, CL_LEAP, CL_MAUL, CL_COUNT };   /* the last three: dog only */
+static const char *CLIPNAMES[CL_COUNT] = {"idle", "walk", "attack", "pain", "death", "crouch", "leap", "maul"};
 /* left before right in each pair */
 enum { JT_UARM = 0, JT_FORE = 2, JT_THIGH = 4, JT_SHIN = 6, JT_FOOT = 8, JT_PELVIS = 10, JT_CHEST, JT_HEAD, JT_JAW, JT_COUNT };
 static const char *JTNAMES[JT_COUNT] = {"upperarm.L", "upperarm.R", "forearm.L", "forearm.R",
@@ -727,9 +756,9 @@ static const char *JTNAMES[JT_COUNT] = {"upperarm.L", "upperarm.R", "forearm.L",
 #define MON_DOG 2
 /* the dog: legs FL FR BL BR, thigh shin foot each */
 enum { DG_BODY, DG_CHEST, DG_PELVIS, DG_HEAD, DG_JAW, DG_TONGUE, DG_TONGUE2, DG_EARL, DG_EARR,
-       DG_TAIL1, DG_TAIL2, DG_TAIL3, DG_LEG, DG_COUNT = DG_LEG + 12 };
+       DG_TAIL1, DG_TAIL2, DG_TAIL3, DG_GRIP, DG_LEG, DG_COUNT = DG_LEG + 12 };
 static const char *DGNAMES[DG_COUNT] = {"body", "chest", "pelvis", "head", "jaw", "tongue", "tongue2", "ear.L", "ear.R",
-    "tail1", "tail2", "tail3", "thigh.FL", "shin.FL", "foot.FL", "thigh.FR", "shin.FR", "foot.FR",
+    "tail1", "tail2", "tail3", "grip", "thigh.FL", "shin.FL", "foot.FL", "thigh.FR", "shin.FR", "foot.FR",
     "thigh.BL", "shin.BL", "foot.BL", "thigh.BR", "shin.BR", "foot.BR"};
 
 typedef struct {
@@ -750,8 +779,9 @@ static Rig *monRig(int type) {
     Iqm *q = iqmLoad(path);
     if (!q) return 0;
     int ok = 1;
-    int dog = type == MON_DOG;                  /* no clips: the game moves its bones (dogPose) */
-    for (int i = 0; !dog && i < CL_COUNT; i++) ok &= (r->clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
+    int dog = type == MON_DOG;                  /* its own clips and no death: a corpse falls by physics */
+    for (int i = 0; i < CL_COUNT; i++)
+        if (dog ? i != CL_DEATH : i <= CL_DEATH) ok &= (r->clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
     for (int i = 0; i < (dog ? DG_COUNT : JT_COUNT); i++) ok &= (r->jt[i] = iqmJoint(q, dog ? DGNAMES[i] : JTNAMES[i])) >= 0;
     r->pos = malloc((size_t)q->nvert * 3 * sizeof(float));
     r->nrm = malloc((size_t)q->nvert * 3 * sizeof(float));
@@ -896,76 +926,104 @@ static void about(IqmMat out, const float at[3], float ang, float roll, float ay
 }
 
 /* joint j turns on top of what its parent does */
-static void follow(const Iqm *q, IqmMat *skin, int j, const float parent[12], float ang, float ay) {
-    IqmMat turn;
-    about(turn, q->joint[j].head, ang, 0, ay);
-    iqmMul(skin[j], parent, turn);
+/* the whole clip at frame u (0..1 of its length) */
+static void clipAt(const Rig *r, int c, float u, float *pose) {
+    iqmSample(r->q, r->clip[c], u * (float)(r->q->anim[r->clip[c]].n - 1), 0, pose);
 }
 
-/* The dog has no clips: body, head, jaw and tail turn by the same angles as its rigid parts (the bite,
- * the pounce and the pin depend on them); spine, ears, tongue and the three tail joints move on top. */
+/* which Blender actions the dog is playing (tools/gen_anim_dog.py) */
+static void dogClip(const Rig *r, const Mon *m, float *pose) {
+    const Iqm *q = r->q;
+    float other[IQM_MAXJOINTS * IQM_POSE];
+    float t = levelTime - (m->alive ? 0 : DIE_TIME - m->die) + m->x * 1.7f + m->z;   /* dead it no longer moves */
+    iqmSample(q, r->clip[CL_IDLE], t * 30, 1, pose);
+    if (!m->alive) return;
+    clipAt(r, CL_WALK, fmodf(m->walkT * 0.8f / 6.2831853f, 1.0f), other);
+    iqmBlend(pose, other, q->njoint, m->moving);
+    if (m->wind > 0 && m->windMax > 0) {
+        float w = 1 - m->wind / m->windMax;
+        iqmSample(q, r->clip[CL_ATTACK], w * ATTACK_HIT, 0, other);
+        iqmBlend(pose, other, q->njoint, w * 4);
+    } else if (m->strike > 0) {
+        float e = 1 - m->strike / STRIKE_TIME;
+        iqmSample(q, r->clip[CL_ATTACK], ATTACK_HIT + e * ((float)(q->anim[r->clip[CL_ATTACK]].n - 1) - ATTACK_HIT), 0, other);
+        iqmBlend(pose, other, q->njoint, (1 - e) * 4);
+    }
+    if (m->pin > 0) {                                /* from the end of the pounce into the mauling, one loop per bite */
+        clipAt(r, CL_LEAP, 1, pose);
+        clipAt(r, CL_MAUL, sinceBite(m), other);
+        iqmBlend(pose, other, q->njoint, (PIN_TIME - m->pin) / 0.25f);
+    } else if (m->leapT > 0) {
+        float k, u;
+        leapPhase(m, &k, &u);
+        clipAt(r, CL_CROUCH, 1, pose);
+        clipAt(r, CL_LEAP, u, other);
+        iqmBlend(pose, other, q->njoint, k);
+    } else if (m->crouch > 0) {
+        clipAt(r, CL_CROUCH, fminf(1, (CROUCH_TIME - m->crouch) / CROUCH_TIME), other);
+        iqmBlend(pose, other, q->njoint, (CROUCH_TIME - m->crouch) / 0.1f);
+    }
+    if (m->pain > 0) {
+        float p = fminf(1, m->pain / 0.18f);
+        clipAt(r, CL_PAIN, 1 - p, other);
+        iqmBlend(pose, other, q->njoint, p);
+    }
+}
+
+/* the clip, plus what depends on the game: your punch snaps the head away, standing it looks at you */
+static void dogSkin(const Rig *r, const Mon *m, IqmMat *skin) {
+    float pose[IQM_MAXJOINTS * IQM_POSE];
+    dogClip(r, m, pose);
+    iqmSkin(r->q, pose, skin);
+    if (!m->alive) return;
+    float ang = 0, roll = 0, ay = 0;
+    if (m->pin > 0) {
+        float pp = 1 - shoveT / 0.4f, hit = shoveT > 0 && pp > 0.22f ? sinf((pp - 0.22f) / 0.6f * 3.14159f) * (pp < 0.82f) : 0;   /* the punch lands (player.c) */
+        ang = -0.25f * hit;
+        roll = -0.35f * hit;
+    } else if (m->seen) {
+        float a = atan2f(playerX - m->x, playerZ - m->z) - m->faceA;
+        ay = fmaxf(-0.5f, fminf(0.5f, atan2f(sinf(a), cosf(a))));
+    }
+    static const int HEAD[] = {DG_HEAD, DG_JAW, DG_TONGUE, DG_TONGUE2, DG_EARL, DG_EARR, DG_GRIP};
+    float at[3];
+    iqmPoint(skin[r->jt[DG_HEAD]], r->q->joint[r->jt[DG_HEAD]].head, at);
+    IqmMat turn, out;
+    about(turn, at, ang, roll, ay);
+    for (int i = 0; i < 7; i++) {
+        iqmMul(out, turn, skin[r->jt[HEAD[i]]]);
+        memcpy(skin[r->jt[HEAD[i]]], out, sizeof(IqmMat));
+    }
+}
+
+/* model point v of the pinning dog's head, moved to where its bite holds (dogPt); 0 = no skeleton */
+static int dogGrip(const Mon *m, float v[3]) {
+    const Rig *r = monRig(MON_DOG);
+    if (!r) return 0;
+    IqmMat skin[IQM_MAXJOINTS];
+    float out[3];
+    dogSkin(r, m, skin);
+    iqmPoint(skin[r->jt[DG_GRIP]], v, out);
+    memcpy(v, out, sizeof(out));
+    return 1;
+}
+
 static void dogPose(const Rig *r, Mon *m, const LegPose *legs, IqmMat *skin) {
     const Iqm *q = r->q;
     const int *jt = r->jt;
-    float swing, pose, painP, ang, roll, ay;
-    animInputs(m, &swing, &pose, &painP);
-    float t = levelTime - (m->alive ? 0 : DIE_TIME - m->die), ph = m->x * 1.7f + m->z;
-    float run = m->alive ? m->moving : 0, breath = m->alive ? sinf(t * 3 + ph) : 0;
-    for (int j = 0; j < q->njoint; j++) { static const float o[3]; about(skin[j], o, 0, 0, 0); }
-
-    float open = 0, env = 0, worry = 0, held = 0;                      /* the mauling (pinBite) */
-    if (m->alive && m->pin > 0) {
-        pinBite(m, &open, &env, &worry);
-        held = fminf(1, (PIN_TIME - m->pin) / 0.3f);
-    }
-
-    animXform(AN_BODY, m, swing, pose, painP, &ang, &roll, &ay);
-    about(skin[jt[DG_BODY]], q->joint[jt[DG_BODY]].head, ang, roll, ay);
-    float flex = 0.08f * run * sinf(m->walkT * 1.6f);                  /* the back arches in the gallop */
-    float arch = 0.10f * env - 0.12f * open;                           /* rears up to bite, then hunches into it */
-    follow(q, skin, jt[DG_CHEST], skin[jt[DG_BODY]], flex + 0.015f * breath + arch, 0.10f * worry);
-    follow(q, skin, jt[DG_PELVIS], skin[jt[DG_BODY]], -flex - arch, -0.20f * worry);   /* hips swing against the head */
-
-    animXform(AN_HEAD, m, swing, pose, painP, &ang, &roll, &ay);
-    if (m->alive && m->seen && m->pin <= 0) {                          /* eyes on you */
-        float a = atan2f(playerX - m->x, playerZ - m->z) - m->faceA;
-        ay += fmaxf(-0.5f, fminf(0.5f, atan2f(sinf(a), cosf(a))));
-    }
-    about(skin[jt[DG_HEAD]], q->joint[jt[DG_HEAD]].head, ang, roll, ay);
-    float jaw, unused;
-    animXform(AN_JAW, m, swing, pose, painP, &jaw, &unused, &unused);
-    follow(q, skin, jt[DG_JAW], skin[jt[DG_HEAD]], jaw, 0);
-    follow(q, skin, jt[DG_TONGUE], skin[jt[DG_JAW]], 0.10f * breath + 0.12f * run * sinf(m->walkT * 1.6f) + 0.3f * worry, 0);
-    follow(q, skin, jt[DG_TONGUE2], skin[jt[DG_TONGUE]], 0.25f * (m->alive ? sinf(t * 5 + ph) : 0), 0);
-    for (int i = 0; i < 2; i++)                                        /* ears flattened when it attacks, twitching */
-        follow(q, skin, jt[DG_EARL + i], skin[jt[DG_HEAD]], -0.5f * fabsf(pose) - 0.35f * twitch(t * 1.6f + ph + i * 2) - 0.6f * held, 0);
-
-    animXform(AN_TAIL, m, swing, pose, painP, &ang, &roll, &ay);
-    ay += 0.5f * held * sinf(t * 11 + ph);                             /* lashing while it has you */
-    follow(q, skin, jt[DG_TAIL1], skin[jt[DG_PELVIS]], 0, ay);
-    follow(q, skin, jt[DG_TAIL2], skin[jt[DG_TAIL1]], 0, m->alive ? 0.35f * sinf(t * 3 + ph - 1.2f) : 0);
-    follow(q, skin, jt[DG_TAIL3], skin[jt[DG_TAIL2]], 0, m->alive ? 0.45f * sinf(t * 3 + ph - 2.4f) : 0);
+    dogSkin(r, m, skin);
 
     static const float X[3] = {1, 0, 0}, Z[3] = {0, 0, 1};
-    for (int l = 0; l < nLegs[m->type]; l++) {
+    int airborne = m->alive && (m->leapT > 0 || m->pin > 0);           /* off the ground: the legs are the clip's */
+    for (int l = 0; l < nLegs[m->type] && !airborne; l++) {
         const LegGeo *g = &legGeo[m->type][l];
         const LegPose *p = &legs[l];
         const int *leg = &jt[DG_LEG + 3 * ((g->hz > 0 ? 0 : 2) + (g->hx > 0 ? 0 : 1))];
         float hip[3] = {g->hx, g->hy, g->hz}, knee[3] = {g->hx, g->ky, g->kz}, ankle[3] = {g->hx, g->ay, g->az};
-        float swingHip = 0, bend = 0;
-        if (held > 0 && g->hz > 0) {                                   /* front paws rake you, one after the other */
-            float c = fmodf(t * 1.4f + (g->hx > 0 ? 0.5f : 0), 1.0f), lift = c < 0.5f ? sinf(c * 6.2831853f) : 0;
-            swingHip = held * (-0.8f * lift + 0.25f * sinf(c * 6.2831853f));   /* raised forward, dragged back */
-            bend = held * 1.1f * lift;
-        } else if (held > 0) {                                         /* hind paws scrabble for grip as it tears */
-            float sc = env * sinf(t * 25 + (g->hx > 0 ? 3.14159f : 0));
-            swingHip = 0.25f * sc;
-            bend = -0.35f * fabsf(sc) * g->bend;
-        }
         IqmMat a, b, c;
-        iqmRotation(a, Z, p->roll, hip); iqmRotation(b, X, p->hip + swingHip, hip);
+        iqmRotation(a, Z, p->roll, hip); iqmRotation(b, X, p->hip, hip);
         iqmMul(skin[leg[0]], a, b);
-        iqmRotation(a, X, p->knee + bend, knee);
+        iqmRotation(a, X, p->knee, knee);
         iqmMul(skin[leg[1]], skin[leg[0]], a);
         iqmRotation(a, Z, p->footRoll, ankle); iqmRotation(b, X, p->foot, ankle);
         iqmMul(c, a, b);

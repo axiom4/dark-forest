@@ -86,6 +86,7 @@ typedef struct {
     float crouch, leapT, pin;   /* dog: crouching (s left), airborne in the pounce (s), on top of you on the ground (s) */
 } Mon;
 #define CROUCH_TIME 0.4f
+#define LEAP_TIME 0.9f      /* dog: longest time in the air */
 #define PIN_TIME 8.0f       /* the dog pins you until you throw it off (at most, s): pin counts down */
 Mon *heldDog(void);                              /* game.c: the dog you hold in your hands (on the ground, pin > 0), or NULL */
 extern float heldPull[3];

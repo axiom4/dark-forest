@@ -4,9 +4,11 @@ Usage (from the project folder):
   /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/gen_anim_dog.py
 
 Exporter and helpers of gen_anim_grunt.py and gen_anim_knight.py. The game
-animates the dog's bones by itself (model.c, dogPose): the actions of the blend
-(idle, walk, attack, pain) are only a preview, editing them does not change the
-game. A corpse falls by physics, so there is no death action.
+plays the actions of the blend (idle, walk, attack, pain, crouch, leap, maul;
+30 fps): edit them there. On top of them it only plants the paws on the terrain
+(not in the leap and in the mauling), turns the head towards you and lets the
+corpse fall by physics, so there is no death action. The bone "grip" is where
+your arm is while the dog pins you.
 If dog_zombie.blend exists it is only exported; add "-- --rebuild" to make mesh
 and blend again (also writes dog_zombie.obj, which the game still reads for the
 legs and the head, and draws without dog_zombie.iqm).
@@ -23,6 +25,7 @@ import bpy
 from mathutils import Vector
 
 import gen_anim_grunt as base
+from gen_anim_grunt import FPS
 from gen_anim_knight import Flesh
 
 # joints of each leg: hip, knee (hock behind), ankle, toes. Blender space: front +Y, up +Z, the game's left x < 0
@@ -38,6 +41,7 @@ def bones():
            ("chest", "body", (0, .30, .85), (0, .50, .90)),
            ("pelvis", "body", (0, -.40, .85), (0, -.55, .85)),
            ("head", "chest", (0, .62, .95), (0, .90, .95)),
+           ("grip", "chest", (0, .62, .95), (0, .62, 1.15)),
            ("jaw", "head", (0, .80, .86), (0, 1.10, .68)),
            ("tongue", "jaw", (0, .90, .76), (0, 1.14, .66)),
            ("tongue2", "tongue", (0, 1.14, .66), (.02, 1.22, .48))]
@@ -256,7 +260,7 @@ def dress():
 
 
 # ------------------------------------------------------------- animations ----
-# preview of what model.c does, see the top. Pose: {bone: (pitch, yaw, roll)}, see gen_anim_grunt.py
+# the game plays these, see the top. Pose: {bone: (pitch, yaw, roll)}, see gen_anim_grunt.py
 
 def pose(t, run=0.0, gape=0.0, head=0.0, crouch=0.0):
     """t: 0..1, loops; run: trot; gape: open mouth; head: > 0 up; crouch: paws folded"""
@@ -277,18 +281,99 @@ def pose(t, run=0.0, gape=0.0, head=0.0, crouch=0.0):
     return p
 
 
+# the game's rhythm: LEAP frames from take-off to coming down; MAUL is one second, frame 0 is the bite
+LEAP, MAUL, CROUCH = 20, 30, 12
+# leg angles of the pounce (thigh, shin, foot; > 0 = paw backwards) at take-off, mid air, coming down
+POUNCE = {"F": [(-.89, 1.80, -.45), (-.82, .18, .64), (-.65, .18, .47)],
+          "B": [(.38, .17, -.45), (.71, -.54, -.17), (.36, -1.29, .90)]}
+
+
+def via(a, b, c, u):
+    """a value going a -> b -> c as u goes 0 -> 0.5 -> 1"""
+    return a + (b - a) * u * 2 if u < .5 else b + (c - b) * (u * 2 - 1)
+
+
+# below, angles are written as model.c counts them (> 0: muzzle down, paw backwards) and turned into keys by key()
+def key(pitch, yaw=0.0, roll=0.0):
+    return (-pitch, yaw, roll)
+
+
+def crouch(f):
+    t = f / FPS
+    cr = min(1.0, t / .25)
+    p = {"body": key(.16 * cr), "head": key(.12 - .22 * cr - .16 * cr),   # the body already tips it
+         "jaw": key(-.18 + (-.10 + .05 * math.sin(t * 30)) * cr),           # snarls
+         "pelvis": key(0, .14 * cr * math.sin(t * 24)),                     # haunches wagging before the spring
+         "ear.L": key(-.6 * cr), "ear.R": key(-.6 * cr), "tail1": key(-.25 * cr)}
+    for q in LEGS:                                                          # preview only: the game plants the paws
+        fold = (-.5 if q[0] == "F" else .5) * cr
+        p["thigh." + q], p["shin." + q], p["foot." + q] = key(-fold), key(2 * fold), key(-fold)
+    p["grip"] = p["head"]
+    return p
+
+
+def leap(f):
+    u = f / LEAP
+    arch = via(-.20, -.05, .22, u)                                          # stretches taking off, curls onto you
+    body = via(-.50, -.10, .35, u)
+    p = {"body": key(body), "chest": key(arch), "pelvis": key(-arch),
+         "head": key(.12 + via(-.15, -.25, .10, u) - body - arch), "jaw": key(via(-.40, -.05, .30, u)),
+         "tongue": key(.10), "ear.L": key(-.6), "ear.R": key(-.6), "tail1": key(via(.55, .35, .10, u))}
+    for q in LEGS:
+        at = POUNCE[q[0]]
+        for i, bone in enumerate(("thigh.", "shin.", "foot.")):
+            p[bone + q] = key(via(at[0][i], at[1][i], at[2][i], u))
+    p["grip"] = p["head"]
+    return p
+
+
+def maul(f):
+    """on top of you: clamped and thrashing, then the head cocks aside, jaws wide, and snaps back"""
+    u = f / MAUL                                                            # seconds since the bite
+    spread = min(math.sin(min(1.0, (u - .6) / .28) * math.pi / 2), (1 - u) / .1) if u > .6 else 0.0
+    env = math.sin((u - .1) / .55 * math.pi) if .1 < u < .65 else 0.0
+    worry = env * math.sin((u - .1) * 40)                                   # the head whipping side to side
+    arch = .10 * env - .12 * spread
+    jaw = -.50 + .80 * spread + .22 * env * abs(math.sin(u * 5 * math.pi))
+    p = {"chest": key(arch, .10 * worry), "pelvis": key(-arch, -.20 * worry),
+         "head": key(.90 - .60 * spread, .35 * worry + .65 * spread, .30 * worry + .45 * spread),
+         "jaw": key(jaw), "tongue": key(.3 * worry), "tongue2": key(.25 * math.sin(u * 2 * math.pi)),
+         "ear.L": key(-.6), "ear.R": key(-.6),
+         "tail1": key(0, .5 * math.sin(u * 4 * math.pi)), "tail2": key(0, .35 * math.sin(u * 4 * math.pi - 1.2)),
+         "tail3": key(0, .45 * math.sin(u * 4 * math.pi - 2.4)),
+         # where your arm is (model.c, dogPt): follows the thrashing but not the wind-up
+         "grip": key(.90, .35 * worry, .30 * worry)}
+    for q in LEGS:
+        if q[0] == "F":                                                     # the front paws rake you in turn
+            c = (u + (.5 if q[1] == "L" else 0)) % 1
+            lift = math.sin(c * 2 * math.pi) if c < .5 else 0.0
+            hip, knee = -.8 * lift + .25 * math.sin(c * 2 * math.pi), 1.1 * lift
+        else:                                                               # the hind paws scrabble
+            sc = env * math.sin(u * 8 * math.pi + (math.pi if q[1] == "L" else 0))
+            hip, knee = .25 * sc, .35 * abs(sc)
+        p["thigh." + q], p["shin." + q] = key(hip), key(knee)
+    return p
+
+
 def clips():
     idle = {f: pose(f / 90, gape=0.08 + 0.06 * math.sin(f / 90 * 6 * math.pi)) for f in range(0, 91, 9)}
     walk = {f: pose(f / 24, run=1.0, gape=0.2 + 0.1 * math.sin(f / 24 * 4 * math.pi)) for f in range(0, 25, 3)}
-    attack = {0: pose(0), 8: pose(0.1, head=0.25, gape=0.65, crouch=0.6), 14: pose(0.2, head=-0.1, gape=0.75),
-              17: pose(0.3, head=-0.25, gape=-0.2), 24: pose(0.5, head=-0.05, gape=0.45),
-              27: pose(0.6, head=-0.25, gape=-0.2), 36: pose(1)}
+    attack = {0: pose(0), 10: pose(0.1, head=0.25, gape=0.65, crouch=0.6), 18: pose(0.2, head=-0.1, gape=0.75),
+              22: pose(0.3, head=-0.25, gape=-0.2), 36: pose(1)}            # 18: model.c ATTACK_HIT
     pain = {0: pose(0, head=0.55, gape=0.5, crouch=0.5), 6: pose(0.2, head=0.2, gape=0.3, crouch=0.25), 12: pose(1)}
-    return {"idle": idle, "walk": walk, "attack": attack, "pain": pain}
+    out = {"idle": idle, "walk": walk, "attack": attack, "pain": pain}
+    for name in out:
+        for p in out[name].values():
+            p["grip"] = p["head"]
+    for name, fn, n in (("crouch", crouch, CROUCH), ("leap", leap, LEAP), ("maul", maul, MAUL)):
+        out[name] = {f: fn(f) for f in range(n + 1)}
+    return out
 
+
+CLIPS = ("idle", "walk", "attack", "pain", "crouch", "leap", "maul")
 
 if __name__ == "__main__":
-    base.NAME, base.SKIP, base.CLIPS = "dog_zombie", (), ("idle", "walk", "attack", "pain")
+    base.NAME, base.SKIP, base.CLIPS = "dog_zombie", (), CLIPS
     base.BONES, base.weights, base.dress = bones(), weights, dress
     base.clips = clips
     base.run()
