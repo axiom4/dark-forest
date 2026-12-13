@@ -1,5 +1,5 @@
 /* Generator of the world's static models: writes assets/models/props/<name>.obj
- * (+ props.mtl) for firs, dead trees, tombstones, boulders, lantern, stump,
+ * (+ props.mtl) for  tombstones, boulders, lantern, stump,
  * log, mushrooms, bones, gate, menhir and the mound of the buried.
  *
  *   cc -O2 tools/gen_props.c -o build/gen_props -lm && ./build/gen_props
@@ -184,121 +184,13 @@ static void blob(float r, float squash, float rough, int lat, int lon) {
     }
 }
 
-static void branch(V3 p, V3 d, float len, float r, int depth) {
-    int segs = depth >= 2 ? 3 : 2, sides = depth >= 2 ? 6 : 4;
-    for (int s = 0; s < segs; s++) {
-        V3 nd = vnorm(vadd(d, v3((rr() - 0.5f) * 0.55f,
-                                 (rr() - 0.5f) * 0.2f - (depth < 2 ? 0.1f : 0),
-                                 (rr() - 0.5f) * 0.55f)));
-        V3 e = vadd(p, vscl(nd, len / segs));
-        float ra = r * (1 - 0.3f * s / segs), rb = r * (1 - 0.3f * (s + 1) / segs);
-        cyl(p, e, ra, rb, sides);
-        p = e; d = nd;
-    }
-    if (depth == 0) return;
-    int nc = 2 + (rr() < 0.45f);
-    V3 a = fabsf(d.y) < 0.9f ? v3(0, 1, 0) : v3(1, 0, 0);
-    V3 u = vnorm(vcross(d, a)), w = vcross(d, u);
-    for (int c = 0; c < nc; c++) {
-        float tilt = 0.45f + rr() * 0.5f, phi = c * 6.2831853f / nc + rr();
-        V3 side = vadd(vscl(u, cosf(phi)), vscl(w, sinf(phi)));
-        V3 nd = vnorm(vadd(vscl(d, cosf(tilt)), vscl(side, sinf(tilt))));
-        nd.y += 0.12f;
-        branch(p, vnorm(nd), len * (0.62f + rr() * 0.15f), r * 0.6f, depth - 1);
-    }
-}
-
-static GLuint L_pine[3], L_dead[3], L_grave[3], L_rock[3], L_lantern, L_stump, L_log, L_mush, L_bones, L_gate, L_menhir, L_mound;
+static GLuint L_grave[3], L_rock[3], L_lantern, L_stump, L_log, L_mush, L_bones, L_gate, L_menhir, L_mound;
 static GLuint whiteT;
 
 static void buildModels(void) {
     whiteT = texGet("white");
     GLuint barkT = texGet("bark"), stoneT = texGet("stone"), rockT = texGet("rock");
     for (int v = 0; v < 3; v++) {
-        /* black fir: trunk + whorls of drooping boughs with upturned tips */
-        rs = 100 + v * 7;
-        L_pine[v] = glGenLists(1);
-        glNewList(L_pine[v], GL_COMPILE);
-        glBindTexture(GL_TEXTURE_2D, barkT);
-        glColor3f(0.50f, 0.46f, 0.42f);
-        cyl(v3(0, -0.4f, 0), v3(0, 8.6f, 0), 0.34f, 0.05f, 7);
-        glBindTexture(GL_TEXTURE_2D, whiteT);   /* = no texture, for the shader too */
-        int layers = 11 + v;
-        for (int k = 0; k < layers; k++) {
-            float f = (float)k / layers, y = 1.5f + k * (6.8f / layers), R = 2.7f * (1 - 0.92f * f) + 0.2f;
-            /* dark heart: the trunk does not show through the whole crown */
-            glBegin(GL_TRIANGLES);
-            for (int q = 0; q < 7; q++) {
-                glColor3f(0.030f, 0.052f, 0.045f);
-                glNormal3f(0, 1, 0);
-                glVertex3f(0, y + 1.0f, 0);
-                for (int e = 0; e < 2; e++) {
-                    float an = (q + e) * 6.2831853f / 7 + k;
-                    glNormal3f(cosf(an), 0.6f, sinf(an));
-                    glVertex3f(cosf(an) * R * 0.42f, y - 0.05f, sinf(an) * R * 0.42f);
-                }
-            }
-            glEnd();
-            int nb = 9 - (int)(f * 4);
-            float a0 = rr() * 6.2831853f;
-            for (int b = 0; b < nb; b++) {
-                float an = a0 + b * 6.2831853f / nb + (rr() - 0.5f) * 0.45f, ca = cosf(an), sa = sinf(an);
-                float len = R * (0.75f + 0.45f * rr()), droop = len * (0.22f + 0.22f * rr()), g = 0.75f + 0.5f * rr();
-                float y0 = y + 0.30f + (rr() - 0.5f) * 0.25f;
-                /* spine at t: out along the bough, down, then up again at the tip */
-#define SPY(t) (y0 - droop * (2.0f * (t) - 1.25f * (t) * (t)))
-                glBegin(GL_TRIANGLES);
-                for (int i = 0; i < 6; i++) {                       /* twigs, narrower towards the tip */
-                    float t0 = i * 0.16f, t1 = t0 + 0.20f, tm = t0 + 0.25f;
-                    float w = len * 0.28f * (1 - 0.65f * t0);
-                    for (int side = -1; side <= 1; side += 2) {
-                        float tx = ca * len * tm - sa * side * w, tz = sa * len * tm + ca * side * w;
-                        glColor3f(0.050f * g, 0.090f * g, 0.078f * g);
-                        glNormal3f(ca * 0.45f - sa * side * 0.35f, 0.85f, sa * 0.45f + ca * side * 0.35f);
-                        glVertex3f(ca * len * t0, SPY(t0), sa * len * t0);
-                        glVertex3f(ca * len * t1, SPY(t1), sa * len * t1);
-                        glColor3f(0.105f * g, 0.180f * g, 0.135f * g);          /* young needles at the ends */
-                        glVertex3f(tx, SPY(tm) - w * 0.45f, tz);
-                    }
-                }
-                glColor3f(0.075f * g, 0.130f * g, 0.105f * g);
-                glNormal3f(ca * 0.5f, 0.85f, sa * 0.5f);
-                glVertex3f(ca * len * 0.80f - sa * len * 0.05f, SPY(0.80f), sa * len * 0.80f + ca * len * 0.05f);
-                glVertex3f(ca * len * 0.80f + sa * len * 0.05f, SPY(0.80f), sa * len * 0.80f - ca * len * 0.05f);
-                glColor3f(0.120f * g, 0.200f * g, 0.150f * g);
-                glVertex3f(ca * len * 1.12f, SPY(1.12f), sa * len * 1.12f);
-                glEnd();
-#undef SPY
-            }
-        }
-        /* spire */
-        glBegin(GL_TRIANGLES);
-        for (int q = 0; q < 6; q++) {
-            glColor3f(0.075f, 0.130f, 0.105f);
-            glNormal3f(0, 1, 0);
-            glVertex3f(0, 9.3f, 0);
-            for (int e = 0; e < 2; e++) {
-                float an = (q + e) * 6.2831853f / 6;
-                glNormal3f(cosf(an), 0.5f, sinf(an));
-                glVertex3f(cosf(an) * 0.34f, 7.9f, sinf(an) * 0.34f);
-            }
-        }
-        glEnd();
-        glEndList();
-
-        /* dead tree: recursive twisted branches + roots */
-        rs = 300 + v * 13;
-        L_dead[v] = glGenLists(1);
-        glNewList(L_dead[v], GL_COMPILE);
-        glBindTexture(GL_TEXTURE_2D, barkT);
-        glColor3f(0.42f, 0.40f, 0.38f);
-        branch(v3(0, -0.4f, 0), v3(0, 1, 0), 3.4f, 0.40f, 4);
-        for (int k = 0; k < 4; k++) {
-            float a = k * 1.5708f + rr();
-            cyl(v3(0, 0.5f, 0), v3(cosf(a) * 1.3f, -0.3f, sinf(a) * 1.3f), 0.24f, 0.04f, 5);
-        }
-        glEndList();
-
         /* tombstones: 0 rounded stele, 1 cross, 2 obelisk */
         rs = 500 + v;
         L_grave[v] = glGenLists(1);
@@ -512,10 +404,10 @@ static void writeObj(GLuint l, const char *name) {
 int main(void) {
     mkdir("assets/models/props", 0755);
     buildModels();
-    static const char *nm[] = {"pine", "dead", "grave", "rock"};
-    GLuint *L[] = {L_pine, L_dead, L_grave, L_rock};
+    static const char *nm[] = {"grave", "rock"};          /* trees: tools/gen_trees.py */
+    GLuint *L[] = {L_grave, L_rock};
     char name[32];
-    for (int k = 0; k < 4; k++)
+    for (int k = 0; k < 2; k++)
         for (int v = 0; v < 3; v++) { snprintf(name, sizeof(name), "%s%d", nm[k], v); writeObj(L[k][v], name); }
     writeObj(L_lantern, "lantern"); writeObj(L_stump, "stump"); writeObj(L_log, "log");
     writeObj(L_mush, "mushrooms"); writeObj(L_bones, "bones"); writeObj(L_gate, "gate");

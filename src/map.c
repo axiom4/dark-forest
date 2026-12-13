@@ -218,7 +218,7 @@ void setMsg(const char *m) { snprintf(hudMsg, sizeof(hudMsg), "%s", m); msgT = 2
 static Prop *addProp(int type, float x, float z, float r, float s) {
     if (nprop >= MAXPROP) return 0;
     Prop *p = &props[nprop];
-    p->type = type; p->var = rand() % 3;
+    p->type = type; p->var = rand() % (type == PR_PINE || type == PR_DEAD ? TREEVARS : 3);
     p->x = x; p->z = z; p->r = r * s; p->s = s;
     p->rot = rndf() * 360.0f;
     switch (type) {                  /* height that can be jumped over */

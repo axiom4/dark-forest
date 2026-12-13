@@ -256,18 +256,18 @@ static V3 vnorm(V3 a) { float l = vlen(a); return l > 1e-6f ? vscl(a, 1 / l) : v
 /* ------------------------------------------------------------------ */
 /* MODELS (display lists built once)                                   */
 
-static GLuint L_pine[3], L_dead[3], L_grave[3], L_rock[3], L_lantern, L_stump,
+static GLuint L_pine[TREEVARS], L_dead[TREEVARS], L_grave[3], L_rock[3], L_lantern, L_stump,
               L_log, L_mush, L_bones, L_gate, L_menhir;
 static GLuint terrList, decorList, grassList, shoreList;   /* shore = grass and mushrooms near water: only these are reflected */
 static int modelsBuilt;
 
 static void buildModels(void) {
-    /* models are in assets/models/props/<name>.obj (tools/gen_props.c) */
+    /* models are in assets/models/props/<name>.obj (tools/gen_props.c, the trees tools/gen_trees.py) */
     static const char *nm[4] = {"pine", "dead", "grave", "rock"};
     GLuint *L[4] = {L_pine, L_dead, L_grave, L_rock};
     char name[32];
     for (int k = 0; k < 4; k++)
-        for (int v = 0; v < 3; v++) { snprintf(name, sizeof(name), "props/%s%d", nm[k], v); L[k][v] = objList(name); }
+        for (int v = 0; v < (k < 2 ? TREEVARS : 3); v++) { snprintf(name, sizeof(name), "props/%s%d", nm[k], v); L[k][v] = objList(name); }
     L_lantern = objList("props/lantern"); L_stump = objList("props/stump"); L_log = objList("props/log");
     L_mush = objList("props/mushrooms"); L_bones = objList("props/bones"); L_gate = objList("props/gate"); L_menhir = objList("props/menhir");
     modelsBuilt = 1;
@@ -1185,6 +1185,14 @@ static void drawFlames(void) {
 
 static int mirrorPass;                          /* 1 while drawing the reflection in water */
 
+/* on a slope a tree stands on the lowest ground under its foot, or its downhill side hangs in the air */
+static float footH(float x, float z, float r) {
+    float h = groundH(x, z);
+    for (int k = 0; k < 4; k++)
+        h = fminf(h, groundH(x + (k < 2 ? r : 0) * (k & 1 ? -1 : 1), z + (k < 2 ? 0 : r) * (k & 1 ? -1 : 1)));
+    return h;
+}
+
 void drawWorld(void) {
     setupLights();
     glEnable(GL_LIGHTING);
@@ -1225,7 +1233,7 @@ void drawWorld(void) {
         if (d2 > far2 || d2 > near2) continue;
         if (d2 > 64 && hf < 1.5f && fabsf(dx * fz - dz * fx) * ch - (dx * fx + dz * fz) * sh > 6 * p->s) continue;
         glPushMatrix();
-        glTranslatef(p->x, groundH(p->x, p->z), p->z);
+        glTranslatef(p->x, footH(p->x, p->z, 0.7f * p->s), p->z);
         /* they bend downwind and sway more with gusts */
         float lean = wx.windS * 0.25f + sinf(wt * (0.7f + wx.windS * 0.12f) + p->x * 0.3f + p->z * 0.2f)
                                         * (0.6f + wx.windS * 0.25f);

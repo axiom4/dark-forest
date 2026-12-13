@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DARK FOREST textures in assets/textures/.
 
-Ground, bark, stone, ruins, rock, grass, fog, clouds, moon,
+Ground, bark, birch bark, stone, ruins, rock, grass, fog, clouds, moon,
 rotten monster skin, skull projectile, potion, ammo crate,
 Colt rust and wood, gauntlet steel.
 Pillow only, noise from gen_textures.
@@ -548,10 +548,41 @@ def steel():
     return img
 
 
+def birch():
+    """grey-white paper bark: horizontal lenticels, dark eyes where boughs were, peeling strips.
+    Around the trunk across, two meters up"""
+    n = field(3, 4, 601)
+    peel = field(2, 4, 613, sx=1, sy=8)                     # stretched flat
+    img = new_img()
+    p = img.load()
+    for y in range(S):
+        for x in range(S):
+            c = mix((196, 192, 180), (226, 222, 210), n[y][x])
+            c = mix(c, (172, 150, 128), sstep(0.58, 0.74, peel[y][x]) * 0.8)       # tan where it peels
+            c = mix(c, (128, 126, 120), sstep(0.60, 0.80, n[y][x]) * 0.5)          # grey weathering
+            p[x, y] = (clamp(c[0]), clamp(c[1]), clamp(c[2]), 255)
+    d = ImageDraw.Draw(img)
+    r = random.Random(607)
+    for _ in range(170):                                    # lenticels: thin dark dashes
+        x, y, w, h = r.randrange(S), r.randrange(S), r.choice((5, 8, 11, 18, 30)), r.choice((1, 2, 2, 3))
+        col = r.choice(((58, 50, 44), (92, 82, 72), (40, 36, 34))) + (255,)
+        wrap_draw(d, lambda dx, dy: d.ellipse((x + dx, y + dy, x + dx + w, y + dy + h), fill=col))
+    for _ in range(6):                                      # eyes: a dark knot under two drooping brows
+        x, y, w = r.randrange(S), r.randrange(S), r.randrange(18, 40)
+        def eye(dx, dy):
+            cx, cy = x + dx, y + dy
+            d.polygon([(cx - w, cy + w * 0.35), (cx, cy - w * 0.38), (cx + w, cy + w * 0.35),
+                       (cx, cy + w * 0.02)], fill=(34, 30, 28, 255))
+            d.ellipse((cx - w * 0.28, cy - w * 0.05, cx + w * 0.28, cy + w * 0.3), fill=(52, 42, 34, 255))
+        wrap_draw(d, eye)
+    return img.filter(ImageFilter.GaussianBlur(0.6))
+
+
 def main():
     print("generating forest textures...")
     save(ground(), "ground")
     save(bark(), "bark")
+    save(birch(), "birch")
     save(stone(), "stone")
     save(ruin(), "ruin")
     save(stone(131, (86, 84, 80), (36, 36, 38)), "rock")

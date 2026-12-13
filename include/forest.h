@@ -116,6 +116,7 @@ void sfxShove(int hit, float x, float z);
 /* forest objects: trees, tombstones, boulders, lanterns... */
 enum { PR_PINE, PR_DEAD, PR_GRAVE, PR_ROCK, PR_LANTERN, PR_STUMP, PR_LOG,
        PR_COLL };        /* PR_COLL = collision only (invisible) */
+#define TREEVARS 6      /* models per kind of tree (tools/gen_trees.py) */
 typedef struct {
     int type, var;       /* var = model variant */
     float x, z, r;       /* r = collision radius (0 = passable) */
