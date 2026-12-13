@@ -3,7 +3,8 @@
 A first-person horror shooter in a haunted forest, written in C with SDL2 and
 legacy OpenGL. Free the souls and find the portal.
 
-- Four levels, from the Path of Crows to the Ruined Abbey
+- Seven levels, from the Path of Crows to the Heart of the Forest
+- Monster hordes in every level
 - Ghouls, brutes, zombie dogs, wraiths, crows and vampire bats
 - Axe, pistol and double-barrel shotgun
 - Dynamic weather: fog, rain, storms and snow

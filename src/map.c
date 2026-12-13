@@ -12,6 +12,8 @@ typedef struct {
     LvP par;
     char grid[MAPH][MAPW + 1];
     const char *rows[MAPH];
+    char wave[MAXWAVES][WAVELEN + 1];
+    int nwave;
 } LevelDef;
 
 static LevelDef lvls[MAXLEVELS];
@@ -80,6 +82,11 @@ static int loadLevel(const char *path, LevelDef *L) {
         else if (!strcmp(line, "lantern")) good = readVec(v, L->par.lant, 3, 0, 2);
         else if (!strcmp(line, "moon")) good = readVec(v, L->par.moon, 3, 0, 2);
         else if (!strcmp(line, "weather")) good = readWeather(v, &L->par);
+        else if (!strcmp(line, "wave")) {
+            size_t n = strlen(v);
+            good = L->nwave < MAXWAVES && n > 0 && n <= WAVELEN && strspn(v, "EKDSRV") == n;
+            if (good) memcpy(L->wave[L->nwave++], v, n);
+        }
         else if (!strcmp(line, "map")) row = 0;
         else { fprintf(stderr, "%s:%d: unknown key '%s'\n", path, ln, line); ok = 0; }
         if (!good) { fprintf(stderr, "%s:%d: invalid values for '%s'\n", path, ln, line); ok = 0; }
@@ -105,6 +112,10 @@ int loadLevels(void) {
 }
 
 const char *levelName(int l) { return nlevels ? lvls[(l < 0 ? 0 : l) % nlevels].name : ""; }
+const char *levelWave(int l, int k) {
+    const LevelDef *L = &lvls[nlevels ? l % nlevels : 0];
+    return k >= 0 && k < L->nwave ? L->wave[k] : NULL;
+}
 const LvP *levelParams(void) { return &lvls[nlevels ? level % nlevels : 0].par; }
 
 const char **levelMap;
@@ -282,6 +293,67 @@ static void spawnProps(void) {
         }
 }
 
+/* monster of map letter c, in the slot of a sunk corpse or a new one; NULL = full */
+static Mon *addMon(char c, float x, float z) {
+    int i = 0;
+    while (i < nmon && (mons[i].alive || mons[i].die > 0)) i++;
+    if (i == MAXMON) return NULL;
+    if (i == nmon) nmon++;
+    Mon *m = &mons[i];
+    memset(m, 0, sizeof(*m));
+    m->type = (int)(strchr("EKDSRV", c) - "EKDSRV");
+    m->x = x; m->z = z; m->alive = 1;
+    m->hp = m->maxhp = monStats[m->type].health;
+    m->wanderA = rndf() * 6.28f;
+    m->faceA = rndf() * 6.28f;
+    m->rise = monStats[m->type].ghost || monStats[m->type].fly ? 0 : 1;   /* wraiths and winged beasts are not buried */
+    const MonStats *st = &monStats[m->type];
+    m->mode = st->ghost ? BODY_GHOST : st->fly ? BODY_FLY : BODY_WALK;
+    m->mass = st->mass; m->r = st->radius; m->h = st->height;
+    m->accel = st->accel; m->brake = fmaxf(st->accel, 7);   /* braking is easier than starting */
+    m->quad = m->type == 2; m->ground = 1;
+    m->phase = rndf() * 5.0f;
+    m->groanT = 2 + rndf() * 6;
+    m->roost = -rndf() * 20;             /* perchers do not all do it as a flock */
+    return m;
+}
+
+/* A horde: one monster per letter of w, on random free cells the player can
+ * reach, 10 to 30 m away. They rise at once and already know where you are. */
+void spawnHorde(const char *w) {
+    static int q[MAPW * MAPH], cand[MAPW * MAPH];
+    static char seen[MAPW * MAPH];
+    memset(seen, 0, sizeof(seen));
+    int n = 1, nc = 0;
+    q[0] = (int)(playerZ / T) * MAPW + (int)(playerX / T);
+    seen[q[0]] = 1;
+    for (int h = 0; h < n; h++)                      /* flood from the player: the border is all wall */
+        for (int d = 0; d < 4; d++) {
+            int i = q[h] % MAPW + (d == 0) - (d == 1), j = q[h] / MAPW + (d == 2) - (d == 3);
+            if (!cellWall(i, j) && !seen[j * MAPW + i]) { seen[j * MAPW + i] = 1; q[n++] = j * MAPW + i; }
+        }
+    for (float lo = 10, hi = 30; nc < (int)strlen(w) && lo >= 4; lo -= 6, hi += 200) {   /* cramped: anywhere not on top of you */
+        nc = 0;
+        for (int h = 0; h < n; h++) {
+            float cx = (q[h] % MAPW + 0.5f) * T, cz = (q[h] / MAPW + 0.5f) * T, d = hypotf(cx - playerX, cz - playerZ);
+            if (d > lo && d < hi && cellFree(cx, cz)) cand[nc++] = q[h];
+        }
+    }
+    for (; *w && nc > 0; w++) {
+        int k = rand() % nc, c = cand[k];
+        cand[k] = cand[--nc];
+        Mon *m = addMon(*w, (c % MAPW + 0.5f) * T, (c / MAPW + 0.5f) * T);
+        if (!m) break;
+        m->y = groundH(m->x, m->z) + monStats[m->type].altitude;
+        m->seen = 1;
+        if (m->rise > 0) {
+            m->rising = 1;
+            fxBurst(FX_DIRT, m->x, groundH(m->x, m->z), m->z, 30);
+            sfxRise(m->x, m->z);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* LEVEL / RESET                                                       */
 
@@ -316,24 +388,7 @@ void resetLevel(void) {
             } else if (c == 'a' && npick < MAXPICK) {
                 picks[npick].type = 1; picks[npick].x = cx; picks[npick].z = cz;
                 picks[npick].taken = 0; picks[npick].respawn = 0; npick++;
-            } else if ((c == 'E' || c == 'K' || c == 'D' || c == 'S' || c == 'R' || c == 'V') && nmon < MAXMON) {
-                Mon *m = &mons[nmon++];
-                memset(m, 0, sizeof(*m));
-                m->type = (c == 'E') ? 0 : (c == 'K') ? 1 : (c == 'D') ? 2 : (c == 'S') ? 3 : (c == 'R') ? 4 : 5;
-                m->x = cx; m->z = cz; m->alive = 1;
-                m->hp = m->maxhp = monStats[m->type].health;
-                m->wanderA = rndf() * 6.28f;
-                m->faceA = rndf() * 6.28f;
-                m->rise = monStats[m->type].ghost || monStats[m->type].fly ? 0 : 1;   /* wraiths and winged beasts are not buried */
-                const MonStats *st = &monStats[m->type];
-                m->mode = st->ghost ? BODY_GHOST : st->fly ? BODY_FLY : BODY_WALK;
-                m->mass = st->mass; m->r = st->radius; m->h = st->height;
-                m->accel = st->accel; m->brake = fmaxf(st->accel, 7);   /* braking is easier than starting */
-                m->quad = m->type == 2; m->ground = 1;
-                m->phase = rndf() * 5.0f;
-                m->groanT = 2 + rndf() * 6;
-                m->roost = -rndf() * 20;             /* perchers do not all do it as a flock */
-            }
+            } else if (c && strchr("EKDSRV", c)) addMon(c, cx, cz);
         }
     worldBuild();
     weatherReset();

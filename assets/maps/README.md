@@ -21,6 +21,9 @@ moon     0.50 0.62 0.82              moonlight (0..2)
 weather  fog rain storm              weather rotating in the level, the first is the
                                      starting one: clear fog rain storm snow
                                      (without this line: all, at random)
+wave     EEEDDV                      a horde, one letter per monster (E K D S R V, at
+                                     most 24). Up to 8 lines: when no enemy is left
+                                     the next one rises around you
 map
 ```
 
@@ -38,7 +41,7 @@ Exactly one start `P` is required; without a portal `x` the level cannot be fini
 | `d` | iron gate (rises) |
 | `~` | shallow water: a row of cells is a stream, wide groups a pond (wadeable, slows you; diagonal neighbors count as joined) |
 | `P` | start |
-| `x` | portal (opens once all enemies are dead) |
+| `x` | portal (opens once all enemies and hordes are dead) |
 | `T` | black fir |
 | `t` | dead tree |
 | `g` | tombstone |

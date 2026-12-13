@@ -7,6 +7,9 @@ tint 0.74 0.86 0.66
 lantern 0.45 0.7 1
 moon 0.48 0.66 0.5
 weather rain storm fog snow
+wave EERRVV
+wave DDEESSRR
+wave KKEEDDSSVVRR
 map
 ################################
 #P..T.t..T..##....T..t..T...####

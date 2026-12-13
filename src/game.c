@@ -15,6 +15,8 @@
 /* GLOBAL STATE                                                        */
 
 Mon mons[MAXMON];      int nmon;
+int horde;
+static float hordeT;              /* seconds since the last soul of the previous one */
 Pickup picks[MAXPICK]; int npick;
 Door doors[MAXDOOR];   int ndoor;
 Proj projs[MAXPROJ];   int nproj;
@@ -649,8 +651,22 @@ void updateMons(float dt) {
     }
     musicTension += ((tension > 0 ? 1.0f : 0.0f) - musicTension) * fminf(1, dt * 0.8f);
 
-    /* all souls freed: the portal opens */
-    if (alive == 0 && !portalOpen && state == ST_PLAY) {
+    /* all souls freed: the next horde comes; after the last one the portal opens */
+    const char *wave = levelWave(level, horde);
+    if (alive == 0 && wave && state == ST_PLAY) {
+        if (hordeT == 0) { setMsg("A HORDE IS COMING"); msgT = 4; }
+        hordeT += dt;
+        if (hordeT >= 5) {
+            int total = horde;
+            while (levelWave(level, total)) total++;
+            spawnHorde(wave);
+            char t[32];
+            snprintf(t, sizeof(t), "HORDE %d OF %d", ++horde, total);
+            setMsg(t);
+            msgT = 3;
+            hordeT = 0;
+        }
+    } else if (alive == 0 && !portalOpen && state == ST_PLAY) {
         portalOpen = 1;
         setMsg("THE PORTAL HAS OPENED");
         msgT = 4;
@@ -968,6 +984,7 @@ void resetPlayerMotion(void) {
     jumpY = knee = kneeV = 0;
     viewKick = viewRoll = shake = limpDip = 0; stamina = 1;
     downT = downK = 0; held = 0; grabT = 25;
+    horde = 0; hordeT = 0;
     fendK = shoveT = shoveAmp = biteT = struggleK = 0;
     memset(grabs, 0, sizeof(grabs));
     magAmmo[1] = MAG_PISTOL; magAmmo[2] = MAG_SHOTGUN;

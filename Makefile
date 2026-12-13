@@ -72,6 +72,8 @@ test: | build
 	./build/test_audio
 	$(CC) $(CFLAGS) $(SAN) tools/test_settings.c -o build/test_settings $(TESTLIBS)
 	./build/test_settings
+	$(CC) $(CFLAGS) $(SAN) tools/test_maps.c src/map.c -o build/test_maps -lm $(TESTLIBS)
+	./build/test_maps
 
 .PHONY: models all run clean test
 

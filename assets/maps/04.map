@@ -9,6 +9,9 @@ tint 0.76 0.74 0.88
 lantern 1 0.3 0.18
 moon 0.62 0.64 0.86
 weather snow fog clear storm
+wave EEEDDVVR
+wave EEEDDDSSRRKK
+wave EEEEDDDKKSSSRRVV
 map
 ################################
 #########O.tt.ttt.tT..T.T...####

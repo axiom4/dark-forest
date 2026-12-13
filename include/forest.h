@@ -152,7 +152,9 @@ int monArm(int type, float *shx, float *shy, float *arm, float *fore);   /* mode
 void monHead(int type, float head[3], float *r, float horn[3]);   /* model.c: head and horns */
 const char *monName(int type);   /* model.c: name of the monster's files */
 
-#define MAXMON 32
+#define MAXMON 64          /* hordes: living ones plus the corpses not yet sunk */
+#define MAXWAVES 8         /* hordes per map ("wave" lines) */
+#define WAVELEN 24         /* monsters per horde */
 #define MAXPICK 16
 #define MAXDOOR 16
 #define MAXPROJ 16
@@ -258,6 +260,9 @@ void setMsg(const char *m);
 void resetLevel(void);
 const char *levelName(int l);
 int loadLevels(void);          /* 0 = no valid map */
+const char *levelWave(int l, int k);    /* monsters of horde k as map letters, NULL = no more */
+void spawnHorde(const char *w);         /* they rise around the player */
+extern int horde;                       /* hordes already released in this level */
 const LvP *levelParams(void);
 float groundH(float x, float z);
 float waterDepth(float x, float z);   /* world.c: water above the bed, 0 = dry */
