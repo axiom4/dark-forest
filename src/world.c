@@ -1692,6 +1692,104 @@ static void drawGlow(void) {
     glColor4f(1, 1, 1, 1);
 }
 
+/* a soft round light facing the player: bright in the middle, gone at the rim */
+static void orb(float x, float y, float z, float rad, float r, float g, float b, float a) {
+    float rx = cosf(playerYaw), rz = -sinf(playerYaw);
+    glBegin(GL_TRIANGLE_FAN);
+    glColor4f(r, g, b, a);
+    glVertex3f(x, y, z);
+    glColor4f(r, g, b, 0);
+    for (int i = 0; i <= 16; i++) {
+        float t = i * 6.2831853f / 16;
+        glVertex3f(x + rx * cosf(t) * rad, y + sinf(t) * rad, z + rz * cosf(t) * rad);
+    }
+    glEnd();
+}
+
+/* H: a will-o'-the-wisp leaves from just in front of you and flies off the way to walk */
+static void drawGuide(void) {
+    static float born = -100, yaw0;
+    float ang;
+    if (!showGuide || state != ST_PLAY || !monArrow(&ang)) return;
+    const float life = 3.0f;
+    if (levelTime - born >= life || levelTime < born) { born = levelTime; yaw0 = playerYaw; }
+    float u = (levelTime - born) / life, turn = remainderf(playerYaw - ang - yaw0, 6.2831853f);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    glDepthMask(GL_FALSE);
+    glShadeModel(GL_SMOOTH);
+    fogAdditive(1);
+    for (int k = 14; k >= 0; k--) {                  /* itself and the sparks it leaves behind */
+        float v = u - k * 0.012f;
+        if (v < 0) continue;
+        float e = fminf(1, v * 1.2f), r = 3.4f + 5 * v * v;
+        float a = yaw0 + turn * e * e * (3 - 2 * e);     /* swings round you, never through your eyes */
+        float x = playerX - sinf(a) * r, z = playerZ - cosf(a) * r;
+        float y = groundH(x, z) + 1.6f + 0.12f * sinf(v * 19);
+        float al = 0.6f * fminf(1, fminf(u * 8, (1 - u) * 4)) * (1 - k / 15.0f);
+        if (k) { orb(x, y, z, 0.055f * (1 - k / 18.0f), 0.35f, 1.0f, 0.75f, al * 0.6f); continue; }
+        orb(x, y, z, 0.32f, 0.25f, 0.9f, 0.7f, al * 0.25f);                /* halo */
+        orb(x, y, z, 0.10f, 0.5f, 1.0f, 0.8f, al * 0.75f);
+        orb(x, y, z, 0.038f, 0.9f, 1.0f, 0.95f, al * 0.9f);                        /* core: drives the bloom */
+    }
+    fogAdditive(0);
+    glDepthMask(GL_TRUE);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    glShadeModel(GL_FLAT);
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
+}
+
+/* The soul leaves a fresh corpse as a light on a thread of smoke: it climbs, the smoke thins away, the light implodes */
+static void drawSouls(void) {
+    /* seconds after death: starts to fall in on itself, is gone; it never stops climbing */
+    const float LIGHT = 1.7f, GONE = 2.2f, FLASH = 0.18f;
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    glShadeModel(GL_SMOOTH);
+    for (int i = 0; i < nmon; i++) {
+        const Mon *m = &mons[i];
+        float age = DIE_TIME - m->die;
+        if (m->alive || m->die <= 0 || age > GONE + FLASH) continue;
+        float big = fminf(1.3f, 0.6f + 0.3f * m->h), up = fminf(1, age / GONE);
+        /* from the chest, wherever the falling corpse has taken it, then straight up */
+        float lean = sqrtf(m->tx * m->tx + m->tz * m->tz), off = lean > 1e-3f ? sinf(lean) / lean * m->h * 0.6f : 0;
+        float x = m->x + m->tx * off, z = m->z + m->tz * off;
+        float chest = fmaxf(m->y, groundH(m->x, m->z)) + fmaxf(0.12f, cosf(lean) * m->h * 0.6f);
+        float y = chest + (1.0f + 0.25f * m->h) * up * up * (3 - 2 * up);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);                              /* light: additive, fades with the fog */
+        fogAdditive(1);
+        glDisable(GL_TEXTURE_2D);
+        if (age >= GONE) {
+            float f = (age - GONE) / FLASH;                              /* the last wink */
+            orb(x, y, z, 0.2f * big * (1 - f), 0.85f, 0.97f, 1.0f, 1 - f);
+            fogAdditive(0);
+            continue;
+        }
+        float in = fminf(1, age * 1.4f);
+        float thin = fminf(1, age / LIGHT), smoke = fminf(1, age * 3) * (1 - thin * thin);
+        for (int k = 0; k < 18; k++) {                       /* the smoke it drags out of the body */
+            float t = (k + 0.5f) / 18, sway = sinf(age * 4 - t * 8) * 0.09f * big * sinf(3.14159f * t);
+            orb(x + sway, chest + (y - chest) * t, z + sway, big * (0.22f - 0.12f * t), 0.45f, 0.75f, 0.85f, 0.2f * smoke);
+        }
+        float c = fmaxf(0, (age - LIGHT) / (GONE - LIGHT)), squeeze = 1 - c * c * c * 0.85f;   /* caves in faster and faster */
+        orb(x, y, z, 0.24f * big * squeeze, 0.4f, 0.8f, 1.0f, 0.45f * in);
+        orb(x, y, z, 0.1f * big * squeeze, 0.8f, 0.97f, 1.0f, in);
+        orb(x, y, z, 0.04f * big * squeeze, 1.0f, 1.0f, 1.0f, in);
+        fogAdditive(0);
+    }
+    glDepthMask(GL_TRUE);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    glShadeModel(GL_FLAT);
+    glEnable(GL_TEXTURE_2D);
+    glColor4f(1, 1, 1, 1);
+}
+
 /* leaves and solid particles, in the reflection too */
 static void drawBits(void) {
     float rx = cosf(playerYaw), rz = -sinf(playerYaw);
@@ -1819,6 +1917,8 @@ void drawFx(void) {
         drawGlow();
         drawBits();
     }
+    drawGuide();
+    drawSouls();
     drawWeather();
 
     /* flash: white-blue veil over the whole screen */

@@ -58,6 +58,7 @@ folder next to `dark-forest.exe`.
 | `Space` | Jump |
 | `R` | Reload; restart after death or victory |
 | `1` `2` `3` / mouse wheel | Switch weapon |
+| `H` | Call / dismiss a will-o'-the-wisp that leads to the nearest monster, then to the exit |
 | `Esc` | Pause menu |
 | `F11` / `Alt`+`Enter` | Toggle fullscreen |
 | `F10` | Change resolution |

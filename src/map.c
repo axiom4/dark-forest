@@ -294,6 +294,64 @@ static void spawnProps(void) {
 }
 
 /* monster of map letter c, in the slot of a sunk corpse or a new one; NULL = full */
+int showGuide;
+
+static int stone(int i, int j) {                 /* what the guide goes round: doors open, so they pass */
+    int c = cellChar(i, j);
+    return c == '#' || c == 'C';
+}
+
+/* can a body go straight from a to b without clipping a wall */
+static int straight(float ax, float az, float bx, float bz) {
+    float dx = bx - ax, dz = bz - az, d = hypotf(dx, dz);
+    if (d < 1e-3f) return 1;
+    float sx = -dz / d * 0.4f, sz = dx / d * 0.4f;
+    for (int k = 0, n = (int)(d * 4) + 1; k <= n; k++) {
+        float x = ax + dx * k / n, z = az + dz * k / n;
+        for (int s = -1; s <= 1; s++)
+            if (stone((int)((x + s * sx) / T), (int)((z + s * sz) / T))) return 0;
+    }
+    return 1;
+}
+
+int monArrow(float *ang) {
+    static int q[MAPW * MAPH], prev[MAPW * MAPH], who[MAPW * MAPH];
+    for (int c = 0; c < MAPW * MAPH; c++) prev[c] = who[c] = -1;
+    Mon *m = 0;
+    float best = 1e30f;
+    for (int i = 0; i < nmon; i++) {                     /* a faded wraith or a buried ghoul counts too */
+        if (!mons[i].alive) continue;
+        int c = (int)(mons[i].z / T) * MAPW + (int)(mons[i].x / T);
+        if (c >= 0 && c < MAPW * MAPH) who[c] = i;
+        float d = hypotf(mons[i].x - playerX, mons[i].z - playerZ);
+        if (d < best) { best = d; m = &mons[i]; }      /* as the crow flies, if none can be walked to */
+    }
+    if (!m && !portalOpen) return 0;                  /* between two hordes: nowhere to go */
+    float tx = m ? m->x : portalX, tz = m ? m->z : portalZ;
+    int way = m ? -1 : (int)(portalZ / T) * MAPW + (int)(portalX / T);   /* all freed: the exit */
+    int start = (int)(playerZ / T) * MAPW + (int)(playerX / T);
+    q[0] = prev[start] = start;
+    for (int h = 0, n = 1; h < n; h++) {             /* flood from the player: the first monster met is the nearest on foot */
+        int c = q[h];
+        if (who[c] >= 0 || c == way) {
+            if (who[c] >= 0) { tx = mons[who[c]].x; tz = mons[who[c]].z; }
+            /* head for the farthest point of the path in a straight line */
+            for (; c != start && !straight(playerX, playerZ, tx, tz); c = prev[c]) {
+                tx = (c % MAPW + 0.5f) * T; tz = (c / MAPW + 0.5f) * T;
+                if (prev[c] == start || straight(playerX, playerZ, tx, tz)) break;
+            }
+            break;
+        }
+        for (int d = 0; d < 4; d++) {
+            int i = c % MAPW + (d == 0) - (d == 1), j = c / MAPW + (d == 2) - (d == 3);
+            if (!stone(i, j) && prev[j * MAPW + i] < 0) { prev[j * MAPW + i] = c; q[n++] = j * MAPW + i; }
+        }
+    }
+    float fx = -sinf(playerYaw), fz = -cosf(playerYaw), dx = tx - playerX, dz = tz - playerZ;
+    *ang = atan2f(dx * -fz + dz * fx, dx * fx + dz * fz);
+    return 1;
+}
+
 Mon *addMon(char c, float x, float z) {
     int i = 0;
     while (i < nmon && (mons[i].alive || mons[i].die > 0)) i++;

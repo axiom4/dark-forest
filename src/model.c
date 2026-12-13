@@ -1333,6 +1333,50 @@ static void rigDraw(const Rig *r, int type, int pass, float pulse, float painP, 
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
 }
 
+/* a soft light of the aura, facing the camera: bright in the middle, gone at the rim.
+ * right, up: the screen axes in the monster's space */
+static void mist(const float c[3], const float right[3], const float up[3], float w, float h, float a) {
+    glBegin(GL_TRIANGLE_FAN);
+    glColor4f(0.40f, 0.95f, 0.75f, a);
+    glVertex3fv(c);
+    glColor4f(0.20f, 0.70f, 0.75f, 0);
+    for (int i = 0; i <= 10; i++) {
+        float t = i * 6.2831853f / 10, x = cosf(t) * w, y = sinf(t) * h;
+        glVertex3f(c[0] + right[0] * x + up[0] * y, c[1] + right[1] * x + up[1] * y, c[2] + right[2] * x + up[2] * y);
+    }
+    glEnd();
+}
+
+/* Whatever possesses a monster shows round it: tongues of pale vapor that leave the skin,
+ * swirl and climb, over a faint glow. No outline. */
+static void aura(const Rig *r, const Mon *m, float k) {
+    const Iqm *q = r->q;
+    float mv[16], size = fminf(1.5f, 0.3f + 0.42f * m->h), mid[3] = {0, 0, 0};
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    float right[3] = {mv[0], mv[4], mv[8]}, up[3] = {mv[1], mv[5], mv[9]};
+    int fog = glIsEnabled(GL_FOG);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_FOG);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    glDepthMask(GL_FALSE);
+    for (int i = 0; i < 80; i++) {
+        int v = (i * q->nvert / 80 + i * 131) % q->nvert;      /* spread over the skin, always the same */
+        float ph = fmodf(levelTime * (0.45f + 0.03f * (i % 7)) + i * 0.618f, 1.0f);
+        float out = size * (0.03f + 0.14f * ph), swirl = levelTime * 1.5f + i * 2.4f, c[3];
+        for (int j = 0; j < 3; j++) { c[j] = r->pos[v * 3 + j] + r->nrm[v * 3 + j] * out * 0.6f; mid[j] += r->pos[v * 3 + j] / 80; }
+        c[0] += cosf(swirl) * out * 0.6f; c[1] += ph * 0.3f * size; c[2] += sinf(swirl) * out * 0.6f;
+        float w = size * (0.05f + 0.09f * ph);
+        mist(c, right, up, w, w * 1.6f, sinf(3.14159f * ph) * 0.16f * k);
+    }
+    mist(mid, right, up, size * 0.85f, size * 1.15f, 0.17f * k);
+    glDepthMask(GL_TRUE);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+    if (fog) glEnable(GL_FOG);
+}
+
 /* Draws the animated 3D monster. The modelview must already translate/rotate
  * the model to the monster position (see drawMons in render.c).
  * Pass 0: lit body. Pass 1: additive spectral halo. */
@@ -1452,6 +1496,10 @@ void drawMonModel(Mon *m) {
     }
     if (sh && custom) worldShaderDetail(0, 0);
     if (sh) worldShaderEnd();
+    if (skinned && !(m->pin > 0 || m == pullMon)) {         /* not on top of you: it would veil the view */
+        glDisable(GL_TEXTURE_2D);
+        aura(r, m, fade * (0.85f + 0.15f * sinf(levelTime * 1.6f + m->x) + 0.6f * painP));
+    }
     glDisable(GL_TEXTURE_GEN_S);
     glDisable(GL_TEXTURE_GEN_T);
     glDisable(GL_TEXTURE_2D);

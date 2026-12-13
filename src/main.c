@@ -334,6 +334,7 @@ int main(int argc, char **argv) {
                     if (state == ST_WIN) { level = 0; playTime = 0; }
                     resetLevel(); state = ST_PLAY;
                 }
+                if (k == SDL_SCANCODE_H && state == ST_PLAY) showGuide = !showGuide;
                 if (k == SDL_SCANCODE_1) requestWeapon(0);
                 if (k == SDL_SCANCODE_2) requestWeapon(1);
                 if (k == SDL_SCANCODE_3) requestWeapon(2);

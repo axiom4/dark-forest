@@ -262,6 +262,8 @@ void resetLevel(void);
 const char *levelName(int l);
 int loadLevels(void);          /* 0 = no valid map */
 const char *levelWave(int l, int k);    /* monsters of horde k as map letters, NULL = no more */
+extern int showGuide;                   /* H: a will-o'-the-wisp leads to the nearest monster, then to the exit */
+int monArrow(float *ang);               /* monster or open exit; 0 if neither; ang: where to walk, 0 ahead, > 0 to the right */
 int soulsLeft(void);                    /* living monsters plus the hordes still to come */
 void spawnHorde(const char *w);         /* they rise around the player */
 Mon *addMon(char c, float x, float z);  /* monster of map letter c; NULL = no room */
