@@ -21,7 +21,7 @@ GLuint texGet(const char *name) {
 
     /* the name also comes from the model .parts files (model.c): only open a file that really
      * exists in assets/textures, with the name read from the folder, so no path gets out of there */
-    char path[160] = "", want[64];
+    char path[288] = "", want[64];
     snprintf(want, sizeof(want), "%s.png", name);
     DIR *dir = opendir("assets/textures");
     for (struct dirent *e; dir && (e = readdir(dir));)

@@ -160,6 +160,12 @@ int main(int argc, char **argv) {
                                        SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     SDL_GLContext glc = SDL_GL_CreateContext(win);
     (void)glc;
+#ifdef _WIN32
+    if (!glWinLoad()) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenGL 3.0 driver required", NULL);
+        return 1;
+    }
+#endif
     startHandBuild();
     if (fullscreen) applyVideo(win); else syncSize(win);
 

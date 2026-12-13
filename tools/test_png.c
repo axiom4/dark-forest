@@ -16,7 +16,8 @@ static void be32put(uint32_t v) {
 static void chunk(const char *type, const uint8_t *data, uint32_t len) {
     be32put(len);
     memcpy(buf + blen, type, 4); blen += 4;
-    memcpy(buf + blen, data, len); blen += len;
+    if (len) memcpy(buf + blen, data, len);    /* data is NULL for empty chunks */
+    blen += len;
     be32put(0);                                   /* CRC: the reader does not check it */
 }
 static void start(void) {

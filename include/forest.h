@@ -8,9 +8,20 @@
 
 #define GL_SILENCE_DEPRECATION
 #include <SDL2/SDL.h>
+#ifdef __APPLE__
 #include <OpenGL/gl.h>
+#else
+#ifndef _WIN32
+#define GL_GLEXT_PROTOTYPES
+#endif
+#include <SDL2/SDL_opengl.h>
+#ifdef _WIN32
+#include "glwin.h"
+#endif
+#endif
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 

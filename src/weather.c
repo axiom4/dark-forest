@@ -15,7 +15,7 @@ Weather wx;
 int weatherForce = -1;
 
 static const char *NAMES[WX_N] = {"clear", "fog", "rain", "storm", "snow"};
-static const char *MSG[WX_N] = {"THE SKY CLEARS", "A FOG ROLLS IN", "IT BEGINS TO RAIN",
+static const char *WX_MSG[WX_N] = {"THE SKY CLEARS", "A FOG ROLLS IN", "IT BEGINS TO RAIN",
                                 "A STORM IS COMING", "SNOW BEGINS TO FALL"};
 
 enum { T_RAIN, T_SNOW, T_FOG, T_COVER, T_STORM, T_WIND, NT };
@@ -87,7 +87,7 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 void weatherUpdate(float dt) {
     if ((phaseT -= dt) <= 0) {
         int k = nextKind();
-        if (k != wx.kind) setMsg(MSG[k]);
+        if (k != wx.kind) setMsg(WX_MSG[k]);
         setPhase(k);
     }
     float *cur[NT] = {&wx.rain, &wx.snow, &wx.fog, &wx.cover, &wx.storm, &windK};

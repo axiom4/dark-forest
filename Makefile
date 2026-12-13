@@ -5,26 +5,47 @@
 # make models = regenerate the static models in assets/models (props, hands, arm from the ground)
 # make clean  = remove build/ and the binary
 
-CC      = clang
-CFLAGS  = -O2 -Wall -Wextra -Iinclude -I/opt/homebrew/include
-LDFLAGS = -L/opt/homebrew/lib
-LIBS    = -lSDL2 -framework OpenGL -framework Cocoa -lm -lz
+# The target is taken from the compiler:
+#   macOS    brew install sdl2                          make
+#   Linux    apt install build-essential libsdl2-dev libgl-dev zlib1g-dev ; make
+#   Windows  MSYS2 MINGW64 shell: pacman -S make mingw-w64-x86_64-{gcc,SDL2,zlib} ; make
+#   cross    make CC=x86_64-w64-mingw32-gcc
+# On Windows ship SDL2.dll and zlib1.dll next to the .exe, with the assets/ folder.
 
-BIN     = dark-forest
+TARGET := $(shell $(CC) -dumpmachine)
+CFLAGS  = -O2 -Wall -Wextra -Iinclude
+SAN     = -fsanitize=address,undefined
+ifneq (,$(findstring darwin,$(TARGET)))
+  CFLAGS += -I/opt/homebrew/include
+  LDFLAGS = -L/opt/homebrew/lib
+  GL      = -framework OpenGL
+  LIBS    = -lSDL2 $(GL) -framework Cocoa -lm -lz
+else ifneq (,$(findstring mingw,$(TARGET)))
+  EXE     = .exe
+  SAN     =
+  GL      = -lopengl32
+  LIBS    = -lmingw32 -lSDL2main -lSDL2 $(GL) -lm -lz -static-libgcc
+else
+  GL      = -lGL
+  LIBS    = -lSDL2 $(GL) -lm -lz
+endif
+
+BIN     = dark-forest$(EXE)
+O       = build/$(TARGET)
 SRC     = $(wildcard src/*.c)
-OBJ     = $(patsubst src/%.c,build/%.o,$(SRC))
-DEP     = $(patsubst src/%.c,build/%.d,$(SRC))
+OBJ     = $(patsubst src/%.c,$(O)/%.o,$(SRC))
+DEP     = $(patsubst src/%.c,$(O)/%.d,$(SRC))
 
 all: $(BIN)
 
 $(BIN): $(OBJ)
 	$(CC) $(OBJ) -o $@ $(LDFLAGS) $(LIBS)
 
-build/%.o: src/%.c | build
+$(O)/%.o: src/%.c | $(O)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
-build:
-	mkdir -p build
+build $(O):
+	mkdir -p $@
 
 run: $(BIN)
 	./$(BIN)
@@ -35,19 +56,19 @@ models: | build
 	python3 tools/gen_grasp_hand.py
 
 clean:
-	rm -rf build $(BIN)
+	rm -rf build dark-forest dark-forest.exe
 
 # physics and OBJ reader test, without a window
 test: | build
-	$(CC) $(CFLAGS) tools/test_physics.c src/physics.c src/legs.c -framework OpenGL -o build/test_physics -lm
+	$(CC) $(CFLAGS) tools/test_physics.c src/physics.c src/legs.c $(GL) -o build/test_physics -lm $(TESTLIBS)
 	./build/test_physics
-	$(CC) $(CFLAGS) -fsanitize=address,undefined tools/test_model.c -framework OpenGL -o build/test_model -lm
+	$(CC) $(CFLAGS) $(SAN) tools/test_model.c $(GL) -o build/test_model -lm $(TESTLIBS)
 	./build/test_model
-	$(CC) $(CFLAGS) -fsanitize=address,undefined tools/test_png.c src/png.c -o build/test_png -lz
+	$(CC) $(CFLAGS) $(SAN) tools/test_png.c src/png.c -o build/test_png -lz $(TESTLIBS)
 	./build/test_png
-	$(CC) $(CFLAGS) -fsanitize=address,undefined tools/test_weather.c -o build/test_weather -lm
+	$(CC) $(CFLAGS) $(SAN) tools/test_weather.c -o build/test_weather -lm $(TESTLIBS)
 	./build/test_weather
-	$(CC) $(CFLAGS) -fsanitize=address,undefined tools/test_audio.c -o build/test_audio -lm
+	$(CC) $(CFLAGS) $(SAN) tools/test_audio.c -o build/test_audio -lm $(TESTLIBS)
 	./build/test_audio
 
 .PHONY: models all run clean test
