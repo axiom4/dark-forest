@@ -10,6 +10,7 @@ int nprop;
 Mon mons[MAXMON];
 int nmon;
 float camY = 1.8f;
+Settings cfg = {.master = 10, .effects = 10, .ambience = 10};
 float groundH(float x, float z) { (void)x; (void)z; return 0; }
 static int wall;                                /* 1 = stone ruin in the column of cells x 12..16 m */
 int cellWall(int i, int j) { (void)j; return wall && i == 3; }

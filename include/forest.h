@@ -399,5 +399,43 @@ void worldShaderEnd(void);
 void worldShaderDetail(GLuint tex, float rep);   /* world.c: rust/grain on the weapons */
 GLuint glslProgram(const char *name, const char *vs, const char *fs);   /* shader.c: 0 if it fails */   /* post.c: glow around lights */
 void drawOverlay(int s, const char *l1, const char *l2, const char *l3);
+void drawMenu(void);
+/* row i of a menu: center at MENU_Y(i), virtual coordinates */
+#define MENU_Y(i) (screenH / 2 - 110 + (i) * 38)
+
+/* settings.c — video, audio and control choices (kept in video.cfg) and the menu tree */
+#define NWIN 9
+#define NFS 10
+extern const int WINRES[NWIN][2], FSH[NFS];
+typedef struct {
+    int winRes, fsRes, fullscreen;                 /* indices into WINRES / FSH */
+    int bloom, shaders, reflections, fog, blending; /* 0 / 1 */
+    int msaa;                                      /* antialiasing: off, 2x, 4x, 8x (needs a restart) */
+    int master, effects, ambience;                 /* volumes 0..10 */
+    int sensitivity, invertY;                      /* mouse: 1..20 (10 = normal), 0 / 1 */
+} Settings;
+extern Settings cfg;
+/* menu rows: first the values (SET_*), then actions (ACT_*) and submenus (GO_*) */
+enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
+       SET_SENS, SET_INVERT, SET_WEATHER, SET_N,
+       ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK,
+       GO_SETTINGS, GO_VIDEO, GO_AUDIO, GO_CONTROLS, GO_GAME, ITEM_N };
+enum { PG_TITLE, PG_PAUSE, PG_SETTINGS, PG_VIDEO, PG_AUDIO, PG_CONTROLS, PG_GAME, PG_N };
+void menuReset(int page);             /* opens a root page: PG_TITLE or PG_PAUSE */
+int menuPage(void);
+int menuCount(void);
+int menuItem(int row);                /* SET_*, ACT_* or GO_* */
+int menuSel(void);
+void menuSelect(int row);
+void menuMove(int dir);
+int menuBack(void);                   /* 0 = already at the root */
+int menuActivate(void);               /* opens submenus; returns the ACT_* to perform, else -1 */
+/* screen size in window points (w, h) and in pixels (pw, ph): bigger resolutions are not offered */
+void settingsScreen(int w, int h, int pw, int ph);
+void settingsLoad(const char *path);
+void settingsSave(const char *path);
+void settingsChange(int row, int dir);
+const char *settingsLabel(int row);
+void settingsValue(int row, char *out, size_t n);
 
 #endif /* FOREST_H */

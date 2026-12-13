@@ -57,9 +57,21 @@ folder next to `dark-forest.exe`.
 | `Space` | Jump |
 | `R` | Reload; restart after death or victory |
 | `1` `2` `3` / mouse wheel | Switch weapon |
-| `Esc` | Pause |
+| `Esc` | Pause menu |
 | `F11` / `Alt`+`Enter` | Toggle fullscreen |
 | `F10` | Change resolution |
+
+## Menu
+
+The title and pause screens are menus: move with the arrows and `Enter`, or with
+the mouse. `Esc` goes back.
+
+| Settings page | Options |
+|---------------|---------|
+| Video | Display mode, resolution, antialiasing (applied at next start), bloom, shaders, water reflections, fog, blending effects (mist, glows, particles, ghosts) |
+| Audio | Master, sound effects, music and ambience volume |
+| Controls | Mouse sensitivity, invert Y |
+| Game | Weather (lasts until you quit) |
 
 ## Options
 
@@ -69,13 +81,13 @@ folder next to `dark-forest.exe`.
 ./dark-forest --weather storm          # clear, fog, rain, storm or snow
 ```
 
-Video settings are saved in `video.cfg`. Set `FOREST_NOSHADER=1` to disable
+Video and audio settings are saved in `video.cfg`. Set `FOREST_NOSHADER=1` to disable
 shaders.
 
 ## Development
 
 ```sh
-make test      # physics, model reader, PNG, weather and audio tests
+make test      # physics, model reader, PNG, weather, audio and settings tests
 make models    # regenerate props and hands (needs Python 3)
 make clean
 ```

@@ -5,12 +5,12 @@
  * SPACE = jump | R = reload (when dead: restart) | 1/2/3 or wheel = weapon
  * 1/2/3 or wheel = switch weapon | ESC = pause | R = restart
  * F11 / ALT+ENTER = fullscreen | F10 = change resolution
+ * Title and pause menus: arrows + ENTER or mouse, ESC goes back
  *
  * Options: --fullscreen  --window  --res 1280x720 (in fullscreen only the height counts)
- * Video choices are kept in video.cfg (launch folder).
+ * Video and audio choices are kept in video.cfg (launch folder).
  */
 #include "forest.h"
-#include <fcntl.h>
 #include <unistd.h>
 
 int screenW = 960, screenH = 600, winW = 960, winH = 600;
@@ -20,35 +20,9 @@ int screenW = 960, screenH = 600, winW = 960, winH = 600;
  * Fullscreen: always "desktop" (no monitor mode changes, which on
  * macOS do not really happen); F10 changes the internal resolution: the scene
  * is drawn at rW×rH and then scaled up to the whole screen. */
-static const int WINRES[][2] = {{960, 600}, {1280, 720}, {1280, 800}, {1600, 900},
-                                {1920, 1080}, {2560, 1440}};
-#define NWIN ((int)(sizeof(WINRES) / sizeof(WINRES[0])))
-static const int FSH[] = {0, 540, 600, 720, 900, 1080, 1440};   /* heights; 0 = native */
-#define NFS ((int)(sizeof(FSH) / sizeof(FSH[0])))
-static int winRes = 0, fsRes = 0, fullscreen = 0;
 static int rW = 960, rH = 600;                  /* rendering resolution */
 static const char *CFG = "video.cfg";
 static double playTime;                         /* run duration (s): does not restart on death, pause does not count */
-
-static void loadVideoCfg(void) {
-    FILE *f = fopen(CFG, "r");
-    if (!f) return;
-    int a, b, c;
-    if (fscanf(f, "window %d\nfullres %d\nfullscreen %d", &a, &b, &c) == 3) {
-        if (a >= 0 && a < NWIN) winRes = a;
-        if (b >= 0 && b < NFS) fsRes = b;
-        fullscreen = c != 0;
-    }
-    fclose(f);
-}
-
-static void saveVideoCfg(void) {
-    int fd = open(CFG, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    FILE *f = fd < 0 ? 0 : fdopen(fd, "w");
-    if (!f) { if (fd >= 0) close(fd); return; }
-    fprintf(f, "window %d\nfullres %d\nfullscreen %d\n", winRes, fsRes, fullscreen);
-    fclose(f);
-}
 
 /* recompute real pixels, rendering resolution and virtual HUD space */
 static void syncSize(SDL_Window *win) {
@@ -56,8 +30,8 @@ static void syncSize(SDL_Window *win) {
     if (winW < 1) winW = 1;
     if (winH < 1) winH = 1;
     rW = winW; rH = winH;
-    if (fullscreen && FSH[fsRes] && FSH[fsRes] < winH) {
-        rH = FSH[fsRes];
+    if (cfg.fullscreen && FSH[cfg.fsRes] && FSH[cfg.fsRes] < winH) {
+        rH = FSH[cfg.fsRes];
         rW = (int)((float)rH * winW / winH + 0.5f);
     }
     screenH = 600;
@@ -66,19 +40,19 @@ static void syncSize(SDL_Window *win) {
 }
 
 static void applyVideo(SDL_Window *win) {
-    if (fullscreen) SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    if (cfg.fullscreen) SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
     else {
         SDL_SetWindowFullscreen(win, 0);
-        SDL_SetWindowSize(win, WINRES[winRes][0], WINRES[winRes][1]);
+        SDL_SetWindowSize(win, WINRES[cfg.winRes][0], WINRES[cfg.winRes][1]);
         SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
     syncSize(win);
-    saveVideoCfg();
+    settingsSave(CFG);
 }
 
 static void videoMsg(void) {
     char m[64];
-    if (fullscreen) snprintf(m, sizeof(m), "FULLSCREEN %dX%d%s", rW, rH, FSH[fsRes] ? "" : " NATIVE");
+    if (cfg.fullscreen) snprintf(m, sizeof(m), "FULLSCREEN %dX%d%s", rW, rH, FSH[cfg.fsRes] ? "" : " NATIVE");
     else snprintf(m, sizeof(m), "WINDOW %dX%d", winW, winH);
     setMsg(m);
 }
@@ -117,6 +91,66 @@ static void upscale(void) {
     glEnable(GL_DEPTH_TEST);
 }
 
+static int running = 1, paused;
+
+static void startGame(void) { level = 0; playTime = 0; resetLevel(); state = ST_PLAY; paused = 0; }
+static void toTitle(void) {
+    level = 0; playTime = 0; resetLevel(); state = ST_TITLE; paused = 0;
+    menuReset(PG_TITLE);
+}
+
+static void menuChange(SDL_Window *win, int item, int dir) {
+    if (item >= SET_N) return;
+    settingsChange(item, dir);
+    if (item == SET_DISPLAY || item == SET_RES) applyVideo(win);    /* also saves */
+    else if (item == SET_WEATHER) { if (state != ST_TITLE) weatherReset(); }
+    else settingsSave(CFG);
+    sfxClick();                                 /* lets you hear the new volume */
+}
+
+static void menuEnter(SDL_Window *win) {
+    int item = menuItem(menuSel());
+    if (item < SET_N) { menuChange(win, item, 1); return; }
+    sfxClick();
+    switch (menuActivate()) {
+    case ACT_PLAY:    startGame(); break;
+    case ACT_RESUME:  paused = 0; break;
+    case ACT_RESTART: resetLevel(); state = ST_PLAY; paused = 0; break;
+    case ACT_TITLE:   toTitle(); break;
+    case ACT_QUIT:    running = 0; break;
+    }
+}
+
+static void menuEvent(SDL_Window *win, const SDL_Event *ev) {
+    if (ev->type == SDL_KEYDOWN) {
+        SDL_Scancode k = ev->key.keysym.scancode;
+        if (k == SDL_SCANCODE_UP || k == SDL_SCANCODE_W) { menuMove(-1); sfxClick(); }
+        else if (k == SDL_SCANCODE_DOWN || k == SDL_SCANCODE_S) { menuMove(1); sfxClick(); }
+        else if (k == SDL_SCANCODE_LEFT || k == SDL_SCANCODE_A) menuChange(win, menuItem(menuSel()), -1);
+        else if (k == SDL_SCANCODE_RIGHT || k == SDL_SCANCODE_D) menuChange(win, menuItem(menuSel()), 1);
+        else if (ev->key.repeat) return;
+        else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_SPACE) menuEnter(win);
+        else if (k == SDL_SCANCODE_ESCAPE && !menuBack()) {
+            if (paused) paused = 0;
+            else running = 0;                   /* ESC on the title quits */
+        }
+    }
+    if (ev->type == SDL_MOUSEMOTION || (ev->type == SDL_MOUSEBUTTONDOWN && ev->button.button == SDL_BUTTON_LEFT)) {
+        int w, h, motion = ev->type == SDL_MOUSEMOTION;
+        SDL_GetWindowSize(win, &w, &h);
+        float x = (motion ? ev->motion.x : ev->button.x) * (float)screenW / w - screenW / 2;
+        float y = (motion ? ev->motion.y : ev->button.y) * (float)screenH / h;
+        for (int i = 0; i < menuCount(); i++)
+            if (y > MENU_Y(i) - 20 && y <= MENU_Y(i) + 20) {
+                menuSelect(i);
+                if (motion) break;
+                if (menuItem(i) >= SET_N) menuEnter(win);
+                else menuChange(win, menuItem(i), x > 50 && x < 130 ? -1 : 1);    /* on "<" */
+                break;
+            }
+    }
+}
+
 float viewTan = 0.7673f;                     /* tan(37.5°), see forest.h */
 
 int main(int argc, char **argv) {
@@ -124,25 +158,25 @@ int main(int argc, char **argv) {
     /* assets and video.cfg are relative: start from the binary's folder, from Finder too */
     char *base = SDL_GetBasePath();
     if (base) { if (chdir(base)) perror(base); SDL_free(base); }
-    loadVideoCfg();
+    settingsLoad(CFG);
     int arg = 1;
     while (arg < argc) {
         const char *opt = argv[arg++];
         int rw, rh;
-        if (!strcmp(opt, "--fullscreen")) fullscreen = 1;
-        else if (!strcmp(opt, "--window")) fullscreen = 0;
+        if (!strcmp(opt, "--fullscreen")) cfg.fullscreen = 1;
+        else if (!strcmp(opt, "--window")) cfg.fullscreen = 0;
         else if (!strcmp(opt, "--weather") && arg < argc) {   /* fixed phase, for trying it out */
             weatherForce = weatherKind(argv[arg++]);
             if (weatherForce < 0) fprintf(stderr, "unknown weather: use clear, fog, rain, storm or snow\n");
         }
         else if (!strcmp(opt, "--res") && arg < argc && sscanf(argv[arg++], "%dx%d", &rw, &rh) == 2) {
             int ok = 0;                            /* window: size; fullscreen: internal height */
-            for (int k = 0; k < NWIN; k++) if (WINRES[k][0] == rw && WINRES[k][1] == rh) { winRes = k; ok = 1; }
-            for (int k = 1; k < NFS; k++) if (FSH[k] == rh) { fsRes = k; ok = 1; }
+            for (int k = 0; k < NWIN; k++) if (WINRES[k][0] == rw && WINRES[k][1] == rh) { cfg.winRes = k; ok = 1; }
+            for (int k = 1; k < NFS; k++) if (FSH[k] == rh) { cfg.fsRes = k; ok = 1; }
             if (!ok) fprintf(stderr, "resolution %dx%d not in the list\n", rw, rh);
         }
     }
-    if (argc > 1) saveVideoCfg();                   /* command-line options remain */
+    if (argc > 1) settingsSave(CFG);                   /* command-line options remain */
     if (!loadMonStats()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST",
                                  "Missing or invalid monster stats in assets/models/monsters/*.stats (details in the terminal)", NULL);
@@ -154,10 +188,21 @@ int main(int argc, char **argv) {
                                  "No valid map in assets/maps/ (01.map, 02.map, ...)", NULL);
         return 1;
     }
+#ifdef SDL_HINT_WINDOWS_DPI_AWARENESS
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");    /* real pixels, not a stretched bitmap */
+#endif
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
-    SDL_Window *win = SDL_CreateWindow("DARK FOREST", SDL_WINDOWPOS_CENTERED,
-                                       SDL_WINDOWPOS_CENTERED, WINRES[winRes][0], WINRES[winRes][1],
-                                       SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+    SDL_Window *win = NULL;
+    /* antialiasing is fixed when the window is created; if the driver refuses it, go without */
+    for (int samples = cfg.msaa ? 1 << cfg.msaa : 0; !win; samples = 0) {
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
+        win = SDL_CreateWindow("DARK FOREST", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                               WINRES[cfg.winRes][0], WINRES[cfg.winRes][1],
+                               SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE |
+                               SDL_WINDOW_ALLOW_HIGHDPI);       /* without it macOS caps at half resolution */
+        if (!samples) break;
+    }
     SDL_GLContext glc = SDL_GL_CreateContext(win);
     (void)glc;
 #ifdef _WIN32
@@ -166,8 +211,16 @@ int main(int argc, char **argv) {
         return 1;
     }
 #endif
+    SDL_DisplayMode dm;
+    if (!SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(win), &dm)) {
+        int pw, ph, ww, wh;
+        SDL_GL_GetDrawableSize(win, &pw, &ph);
+        SDL_GetWindowSize(win, &ww, &wh);
+        float scale = ww > 0 ? (float)pw / ww : 1;               /* pixels per point */
+        settingsScreen(dm.w, dm.h, (int)(dm.w * scale + 0.5f), (int)(dm.h * scale + 0.5f));
+    }
     startHandBuild();
-    if (fullscreen) applyVideo(win); else syncSize(win);
+    if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 
     level = 0;
     resetLevel();
@@ -207,11 +260,10 @@ int main(int argc, char **argv) {
     glClearColor(0.05f, 0.08f, 0.10f, 1);
     glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
 
-    SDL_SetRelativeMouseMode(SDL_TRUE);
-    SDL_ShowCursor(SDL_FALSE);
+    menuReset(PG_TITLE);
+    int captured = -1;                          /* mouse captured while playing, free in the menus */
 
     Uint32 last = SDL_GetTicks();
-    int running = 1, paused = 0;
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -223,48 +275,41 @@ int main(int argc, char **argv) {
                 if (ev.key.repeat) continue;         /* key held down: no rapid-fire pause/video nor autofire */
                 if (k == SDL_SCANCODE_F11 ||
                     (k == SDL_SCANCODE_RETURN && (ev.key.keysym.mod & KMOD_ALT))) {
-                    fullscreen = !fullscreen;
+                    cfg.fullscreen = !cfg.fullscreen;
                     applyVideo(win); videoMsg();
                     continue;                        /* ALT+ENTER must not start the game */
                 }
                 if (k == SDL_SCANCODE_F10) {         /* next resolution of the current mode */
-                    if (fullscreen) fsRes = (fsRes + 1) % NFS;
-                    else winRes = (winRes + 1) % NWIN;
+                    settingsChange(SET_RES, 1);
                     applyVideo(win); videoMsg();
                 }
+                if (state == ST_TITLE || paused) { menuEvent(win, &ev); continue; }
                 if (k == SDL_SCANCODE_ESCAPE) {
-                    if (state == ST_PLAY) {
-                        paused = !paused;
-                        SDL_SetRelativeMouseMode(paused ? SDL_FALSE : SDL_TRUE);
-                        SDL_ShowCursor(paused ? SDL_TRUE : SDL_FALSE);
-                    } else running = 0;
+                    if (state == ST_PLAY) { paused = 1; menuReset(PG_PAUSE); }
+                    else toTitle();
+                    continue;
                 }
                 if (k == SDL_SCANCODE_R && state == ST_PLAY && !paused) reloadWeapon();
                 else if (k == SDL_SCANCODE_R && (state == ST_DEAD || state == ST_WIN)) {
                     if (state == ST_WIN) { level = 0; playTime = 0; }
-                    resetLevel(); state = ST_PLAY; paused = 0;
-                    SDL_SetRelativeMouseMode(SDL_TRUE);
-                    SDL_ShowCursor(SDL_FALSE);
+                    resetLevel(); state = ST_PLAY;
                 }
                 if (k == SDL_SCANCODE_1) requestWeapon(0);
                 if (k == SDL_SCANCODE_2) requestWeapon(1);
                 if (k == SDL_SCANCODE_3) requestWeapon(2);
-                if ((k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_SPACE) &&
-                    state == ST_TITLE) {
-                    level = 0; playTime = 0; resetLevel(); state = ST_PLAY;
-                }
-                if (k == SDL_SCANCODE_LCTRL && state == ST_PLAY && !paused)
+                if (k == SDL_SCANCODE_LCTRL && state == ST_PLAY)
                     fireWeapon();
             }
-            if (ev.type == SDL_MOUSEMOTION && state == ST_PLAY && !paused && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
-                playerYaw -= ev.motion.xrel * 0.0025f;
-                pitch += ev.motion.yrel * 0.0025f;
+            if (state == ST_TITLE || paused) { menuEvent(win, &ev); continue; }
+            if (ev.type == SDL_MOUSEMOTION && state == ST_PLAY && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
+                float k = 0.00025f * cfg.sensitivity;
+                playerYaw -= ev.motion.xrel * k;
+                pitch += ev.motion.yrel * (cfg.invertY ? -k : k);
                 if (pitch > 1.5f) pitch = 1.5f;
                 if (pitch < -1.5f) pitch = -1.5f;
             }
             if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-                if (state == ST_TITLE) { level = 0; playTime = 0; resetLevel(); state = ST_PLAY; }
-                else if (state == ST_PLAY && !paused) fireWeapon();
+                if (state == ST_PLAY) fireWeapon();
                 else if (state == ST_DEAD || state == ST_WIN) {
                     if (state == ST_WIN) { level = 0; playTime = 0; }
                     resetLevel(); state = ST_PLAY;
@@ -275,6 +320,13 @@ int main(int argc, char **argv) {
                 do w = (w + (ev.wheel.y > 0 ? 2 : 1)) % 3; while (!owned[w]);
                 requestWeapon(w);
             }
+        }
+
+        int inMenu = state == ST_TITLE || paused;
+        if (captured == inMenu || captured < 0) {
+            captured = !inMenu;
+            SDL_SetRelativeMouseMode(captured ? SDL_TRUE : SDL_FALSE);
+            SDL_ShowCursor(captured ? SDL_FALSE : SDL_TRUE);
         }
 
         Uint32 now = SDL_GetTicks();
@@ -326,18 +378,17 @@ int main(int argc, char **argv) {
         drawMons();
         drawPlayerBody(0);
         drawWater();
-        drawGhosts();
+        if (cfg.blending) drawGhosts();
         drawFx();
 
         /* 2D */
         if (state != ST_TITLE) drawViewModel();
-        postBloom(rW, rH, 2.0f);                     /* before the HUD: text stays sharp */
+        if (cfg.bloom) postBloom(rW, rH, 2.0f);      /* before the HUD: text stays sharp */
         if (state != ST_TITLE) {
             drawHUD();
         }
-        if (state == ST_TITLE)
-            drawOverlay(11, "DARK FOREST", "FREE THE SOULS - FIND THE PORTAL",
-                        "CLICK OR PRESS ENTER  -  F11 FULLSCREEN");
+        if (state == ST_TITLE || paused)
+            drawMenu();
         else if (state == ST_DEAD)
             drawOverlay(7, "YOU DIED", "R OR CLICK TO RETRY", levelName(level));
         else if (state == ST_WIN) {
@@ -345,8 +396,7 @@ int main(int argc, char **argv) {
             int m = (int)playTime / 60, s = (int)playTime % 60;   /* the whole run, deaths included */
             sprintf(t, "TIME %d:%02d", m, s);
             drawOverlay(6, "THE FOREST IS FREE", t, "PRESS R TO RESTART");
-        } else if (paused)
-            drawOverlay(6, "PAUSED", "ESC TO RESUME", "F10 RESOLUTION   F11 FULLSCREEN");
+        }
 
         upscale();
         /* test hook: FOREST_SHOT=file.ppm saves the frame after 6 s and exits */

@@ -1,0 +1,150 @@
+/* SETTINGS AND MENU — the menu tree, the values it changes and their file, video.cfg
+ * (one "key value" per line, so files written by older versions still load). */
+#include "forest.h"
+#include <fcntl.h>
+#include <unistd.h>
+
+const int WINRES[NWIN][2] = {{960, 600}, {1280, 720}, {1280, 800}, {1600, 900},
+                             {1920, 1080}, {2560, 1440},
+                             {2560, 1600}, {3440, 1440}, {3840, 2160}};      /* new ones go last: saved by index */
+const int FSH[NFS] = {0, 540, 600, 720, 900, 1080, 1440, 1600, 1800, 2160};   /* heights; 0 = native */
+
+static int winMaxW = 1 << 30, winMaxH = 1 << 30, pixW, pixH = 1 << 30;
+
+void settingsScreen(int w, int h, int pw, int ph) { winMaxW = w; winMaxH = h; pixW = pw; pixH = ph; }
+
+Settings cfg = {.bloom = 1, .shaders = 1, .reflections = 1,
+                .fog = 1, .blending = 1, .master = 10, .effects = 10,
+                .ambience = 10, .sensitivity = 10};
+
+/* key NULL = not saved here (resolution has two keys, weather lasts one session) */
+static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] = {
+    [SET_DISPLAY]  = {"fullscreen",  "DISPLAY",           &cfg.fullscreen,  0, 1},
+    [SET_RES]      = {NULL,          "RESOLUTION", NULL, 0, 0},
+    [SET_MSAA]     = {"msaa",        "ANTIALIASING (RESTART)", &cfg.msaa,        0, 3},
+    [SET_BLOOM]    = {"bloom",       "BLOOM",             &cfg.bloom,       0, 1},
+    [SET_SHADERS]  = {"shaders",     "SHADERS",           &cfg.shaders,     0, 1},
+    [SET_REFLECT]  = {"reflections", "WATER REFLECTIONS", &cfg.reflections, 0, 1},
+    [SET_FOG]      = {"fog",         "FOG",               &cfg.fog,         0, 1},
+    [SET_BLEND]    = {"blending",    "BLENDING EFFECTS",  &cfg.blending,    0, 1},
+    [SET_MASTER]   = {"master",      "MASTER VOLUME",     &cfg.master,      0, 10},
+    [SET_EFFECTS]  = {"effects",     "SOUND EFFECTS",     &cfg.effects,     0, 10},
+    [SET_AMBIENCE] = {"ambience",    "MUSIC & AMBIENCE",  &cfg.ambience,    0, 10},
+    [SET_SENS]     = {"sensitivity", "MOUSE SENSITIVITY", &cfg.sensitivity, 1, 20},
+    [SET_INVERT]   = {"inverty",     "INVERT MOUSE Y",    &cfg.invertY,     0, 1},
+    [SET_WEATHER]  = {NULL,          "WEATHER",           &weatherForce,   -1, WX_N - 1},
+    [ACT_PLAY]     = {NULL, "PLAY", NULL, 0, 0},
+    [ACT_RESUME]   = {NULL, "RESUME", NULL, 0, 0},
+    [ACT_RESTART]  = {NULL, "RESTART LEVEL", NULL, 0, 0},
+    [ACT_TITLE]    = {NULL, "QUIT TO TITLE", NULL, 0, 0},
+    [ACT_QUIT]     = {NULL, "QUIT GAME", NULL, 0, 0},
+    [ACT_BACK]     = {NULL, "BACK", NULL, 0, 0},
+    [GO_SETTINGS]  = {NULL, "SETTINGS", NULL, 0, 0},
+    [GO_VIDEO]     = {NULL, "VIDEO", NULL, 0, 0},
+    [GO_AUDIO]     = {NULL, "AUDIO", NULL, 0, 0},
+    [GO_CONTROLS]  = {NULL, "CONTROLS", NULL, 0, 0},
+    [GO_GAME]      = {NULL, "GAME", NULL, 0, 0},
+};
+
+#define MAXROWS 9
+static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
+    [PG_TITLE]    = {3, {ACT_PLAY, GO_SETTINGS, ACT_QUIT}},
+    [PG_PAUSE]    = {5, {ACT_RESUME, GO_SETTINGS, ACT_RESTART, ACT_TITLE, ACT_QUIT}},
+    [PG_SETTINGS] = {5, {GO_VIDEO, GO_AUDIO, GO_CONTROLS, GO_GAME, ACT_BACK}},
+    [PG_VIDEO]    = {9, {SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT,
+                      SET_FOG, SET_BLEND, ACT_BACK}},
+    [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
+    [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
+    [PG_GAME]     = {2, {SET_WEATHER, ACT_BACK}},
+};
+
+/* the path from the root to the page on screen, with the selected row of each */
+static struct { int page, sel; } path[4];
+static int depth;
+
+void menuReset(int page) { depth = 0; path[0].page = page; path[0].sel = 0; }
+int menuPage(void) { return path[depth].page; }
+int menuCount(void) { return PAGES[menuPage()].n; }
+int menuItem(int row) { return PAGES[menuPage()].item[row]; }
+int menuSel(void) { return path[depth].sel; }
+void menuSelect(int row) { if (row >= 0 && row < menuCount()) path[depth].sel = row; }
+void menuMove(int dir) { path[depth].sel = (menuSel() + dir + menuCount()) % menuCount(); }
+int menuBack(void) { if (!depth) return 0; depth--; return 1; }
+
+int menuActivate(void) {
+    int item = menuItem(menuSel());
+    if (item >= GO_SETTINGS) {
+        depth++;
+        path[depth].page = PG_SETTINGS + (item - GO_SETTINGS);
+        path[depth].sel = 0;
+        return -1;
+    }
+    if (item == ACT_BACK) { menuBack(); return -1; }
+    return item >= SET_N ? item : -1;
+}
+
+static void setKey(const char *key, int v) {
+    if (!strcmp(key, "window")) { if (v >= 0 && v < NWIN) cfg.winRes = v; return; }
+    if (!strcmp(key, "fullres")) { if (v >= 0 && v < NFS) cfg.fsRes = v; return; }
+    for (int i = 0; i < SET_N; i++)
+        if (ROWS[i].key && !strcmp(key, ROWS[i].key) && v >= ROWS[i].min && v <= ROWS[i].max) *ROWS[i].v = v;
+}
+
+void settingsLoad(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char key[16];
+    int v;
+    while (fscanf(f, "%15s %d", key, &v) == 2) setKey(key, v);
+    fclose(f);
+}
+
+void settingsSave(const char *path) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    FILE *f = fd < 0 ? 0 : fdopen(fd, "w");
+    if (!f) { if (fd >= 0) close(fd); return; }
+    fprintf(f, "window %d\nfullres %d\n", cfg.winRes, cfg.fsRes);
+    for (int i = 0; i < SET_N; i++)
+        if (ROWS[i].key) fprintf(f, "%s %d\n", ROWS[i].key, *ROWS[i].v);
+    fclose(f);
+}
+
+/* dir -1 / +1: switches and lists wrap around, volumes and sensitivity stop at the ends */
+void settingsChange(int row, int dir) {
+    if (row == SET_RES) {
+        /* skip what the screen cannot show; the first entry of each list always fits */
+        if (cfg.fullscreen)
+            do cfg.fsRes = (cfg.fsRes + dir + NFS) % NFS;
+            while (cfg.fsRes && FSH[cfg.fsRes] >= pixH);
+        else
+            do cfg.winRes = (cfg.winRes + dir + NWIN) % NWIN;
+            while (cfg.winRes && (WINRES[cfg.winRes][0] > winMaxW || WINRES[cfg.winRes][1] > winMaxH));
+        return;
+    }
+    if (row < 0 || row >= SET_N) return;
+    int *v = ROWS[row].v, min = ROWS[row].min, max = ROWS[row].max;
+    int wrap = max - min == 1 || row == SET_WEATHER;
+    *v += dir;
+    if (*v < min) *v = wrap ? max : min;
+    if (*v > max) *v = wrap ? min : max;
+}
+
+const char *settingsLabel(int row) { return ROWS[row].label; }
+
+void settingsValue(int row, char *out, size_t n) {
+    static const char *const WEATHER[WX_N + 1] = {"FROM MAP", "CLEAR", "FOG", "RAIN", "STORM", "SNOW"};
+    out[0] = 0;
+    if (row < 0 || row >= SET_N) return;
+    if (row == SET_DISPLAY) snprintf(out, n, "%s", cfg.fullscreen ? "FULLSCREEN" : "WINDOW");
+    else if (row == SET_RES) {
+        if (!cfg.fullscreen) snprintf(out, n, "%dX%d", WINRES[cfg.winRes][0], WINRES[cfg.winRes][1]);
+        else if (FSH[cfg.fsRes]) snprintf(out, n, "%dP", FSH[cfg.fsRes]);
+        else if (pixW) snprintf(out, n, "NATIVE %dX%d", pixW, pixH);
+        else snprintf(out, n, "NATIVE");
+    } else if (row == SET_MSAA) {
+        static const char *const MSAA[4] = {"OFF", "2X", "4X", "8X"};
+        snprintf(out, n, "%s", MSAA[cfg.msaa]);
+    } else if (row == SET_WEATHER) snprintf(out, n, "%s", WEATHER[weatherForce + 1]);
+    else if (ROWS[row].max == 1) snprintf(out, n, "%s", *ROWS[row].v ? "ON" : "OFF");
+    else snprintf(out, n, "%d", *ROWS[row].v);
+}

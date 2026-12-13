@@ -70,6 +70,8 @@ test: | build
 	./build/test_weather
 	$(CC) $(CFLAGS) $(SAN) tools/test_audio.c -o build/test_audio -lm $(TESTLIBS)
 	./build/test_audio
+	$(CC) $(CFLAGS) $(SAN) tools/test_settings.c -o build/test_settings $(TESTLIBS)
+	./build/test_settings
 
 .PHONY: models all run clean test
 

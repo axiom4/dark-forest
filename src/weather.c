@@ -122,6 +122,7 @@ void weatherApply(LvP *o, const LvP *in) {
     float oc = fmaxf(0, (wx.cover - 0.25f) / 0.75f);       /* 0 = level sky, 1 = overcast */
     *o = *in;
     o->fogEnd = fmaxf(12, in->fogEnd * (1 - 0.6f * wx.fog) * (1 - 0.25f * wx.rain) * (1 - 0.3f * wx.snow));
+    if (!cfg.fog) o->fogEnd = 1000;      /* fog off: pushed past the map, so nothing is culled by it */
     for (int c = 0; c < 3; c++) {
         float f = in->fog[c] + wx.fog * 0.03f;
         f += (RAINC[c] - f) * wx.rain * 0.5f;              /* rain: grey */

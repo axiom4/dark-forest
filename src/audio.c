@@ -65,6 +65,7 @@ typedef struct {
     float gL, gR, wet, dlc, dl;          /* pan, reverb, distance low-pass */
     int pos; float sx, sz, occ, base;    /* source in the world (0 = in the head), behind an obstacle, volume at 1 m */
     int tag;                             /* sound it belongs to (to make its echo) */
+    int amb;                             /* music & ambience volume instead of sound effects */
     float sy, pk;                        /* source height; presence: + in front, - behind */
     Svf pf, pn;                          /* outer ear: presence at 3.5 kHz, notch that rises with height */
     float itd, shc, sh, dlb[32]; int dli; /* delay and head shadow on the far ear */
@@ -73,6 +74,7 @@ typedef struct {
 #define NVOICE 64
 static Voice voices[NVOICE];
 static unsigned nseed = 22222;
+static int ambVoice;                 /* set while musicEvents creates its voices */
 static float nrand(void) { nseed = nseed * 1664525u + 1013904223u; return (float)(nseed >> 8) / 8388608.0f - 1.0f; }
 static float urand(void) { return nrand() * 0.5f + 0.5f; }
 
@@ -131,6 +133,7 @@ static Voice *V(int wave, float f0, float f1, float dur, float vol, float delay)
             v->gL = v->gR = 1; v->wet = 0.25f;               /* in the head: centered, full */
             v->dlc = 1.0f - expf(-TAU * 18000.0f / SR);
             v->tag = curTag;
+            v->amb = ambVoice;
             if (ctxPos) { v->sy = ctxY; svfSet(&v->pf, 3500, 0.9f); }
             if (ctxPos) {                        /* reverb fixed at birth: some sounds choose it by hand */
                 v->pos = 1; v->sx = ctxX; v->sz = ctxZ; v->occ = ctxOcc; v->base = vol; spatial(v);
@@ -384,7 +387,10 @@ void audioCB(void *u, Uint8 *stream, int len) {
     int16_t *out = (int16_t *)stream;
     int n = len / 4;                              /* 16-bit stereo */
     const float dt = 1.0f / SR;
+    ambVoice = 1;
     musicEvents(n * dt);
+    ambVoice = 0;
+    float master = cfg.master / 10.0f, fxVol = cfg.effects / 10.0f, ambVol = cfg.ambience / 10.0f;
     float sy = sinf(playerYaw), cy = cosf(playerYaw);
     /* the wind comes from where it blows: louder on the exposed ear */
     float wl = sqrtf(wx.windX * wx.windX + wx.windZ * wx.windZ);
@@ -461,6 +467,8 @@ void audioCB(void *u, Uint8 *stream, int len) {
             L += ch * crG[c][0]; R += ch * crG[c][1];
         }
 
+        L *= ambVol; R *= ambVol; wet *= ambVol;     /* drone, wind, rain, stream, crickets */
+
         /* voices */
         for (int k = 0; k < NVOICE; k++) {
             Voice *v = &voices[k];
@@ -524,6 +532,8 @@ void audioCB(void *u, Uint8 *stream, int len) {
                 v->sh += (far - v->sh) * v->shc;
                 if (v->itd > 0) oL = v->sh; else oR = v->sh;
             }
+            float bus = v->amb ? ambVol : fxVol;
+            oL *= bus; oR *= bus; o *= bus;
             L += oL * v->gL * (1 - v->wet * 0.4f);
             R += oR * v->gR * (1 - v->wet * 0.4f);
             wet += o * v->wet;
@@ -535,8 +545,8 @@ void audioCB(void *u, Uint8 *stream, int len) {
         R += reverb(1, rin);
         L = L / (1 + fabsf(L));                         /* soft clip */
         R = R / (1 + fabsf(R));
-        out[2 * i] = (int16_t)(L * 28000);
-        out[2 * i + 1] = (int16_t)(R * 28000);
+        out[2 * i] = (int16_t)(L * 28000 * master);
+        out[2 * i + 1] = (int16_t)(R * 28000 * master);
     }
 }
 

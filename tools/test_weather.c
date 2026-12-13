@@ -31,6 +31,8 @@ static unsigned run(float seconds) {
     return seen;
 }
 
+Settings cfg = {.fog = 1};
+
 int main(void) {
     assert(weatherKind("rain") == WX_RAIN && weatherKind("snow") == WX_SNOW);
     assert(weatherKind("Rain") < 0 && weatherKind("") < 0);

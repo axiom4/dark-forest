@@ -406,3 +406,39 @@ void drawOverlay(int s, const char *l1, const char *l2, const char *l3) {
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_FOG);
 }
+
+void drawMenu(void) {
+    static const char *const HEAD[PG_N] = {"DARK FOREST", "PAUSED", "SETTINGS", "VIDEO", "AUDIO", "CONTROLS", "GAME"};
+    int page = menuPage(), n = menuCount(), s = page == PG_TITLE ? 11 : 6;
+    drawOverlay(6, "", "", "");                        /* dims the scene, sets up 2D */
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_FOG);
+    glColor3f(0.45f, 1.0f, 0.70f);
+    textGhost(screenW / 2, MENU_Y(0) - 60 - s * 6, s, HEAD[page]);
+    for (int i = 0; i < n; i++) {
+        int item = menuItem(i), on = i == menuSel();
+        float y = MENU_Y(i) - 9;
+        if (on) glColor3f(0.45f, 1.0f, 0.70f);
+        else glColor3f(0.75f, 0.72f, 0.64f);
+        if (item >= SET_N) {
+            textC(screenW / 2, y, 3, settingsLabel(item));
+            if (on) {
+                textC(screenW / 2 - 130, y, 3, ">");
+                textC(screenW / 2 + 130, y, 3, "<");
+            }
+        } else {
+            char v[32];
+            settingsValue(item, v, sizeof(v));
+            text(screenW / 2 - 260, y, 3, settingsLabel(item));
+            textC(screenW / 2 + 180, y, 3, v);
+            if (on) {
+                textC(screenW / 2 + 80, y, 3, "<");
+                textC(screenW / 2 + 280, y, 3, ">");
+            }
+        }
+    }
+    glColor3f(0.75f, 0.72f, 0.64f);
+    textC(screenW / 2, MENU_Y(n) + 10, 2, "ARROWS AND ENTER, OR MOUSE  -  ESC TO GO BACK");
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_FOG);
+}

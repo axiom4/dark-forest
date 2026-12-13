@@ -860,7 +860,7 @@ static void uploadHeights(void) {
  * (weapons, hands, wraith): no patches, specular from the material.
  * Returns 0 if not available. */
 int worldShaderBegin(int mode) {
-    if (!progWorld) return 0;
+    if (!progWorld || !cfg.shaders) return 0;
     int texGen = mode == 1;
     glUseProgram(progWorld);
     glUniform1i(uWorldTex, 0);
@@ -878,7 +878,7 @@ int worldShaderBegin(int mode) {
     glUniform1f(uWorldTexGen, texGen ? 1.0f : 0.0f);
     glUniform1f(uWorldUnlit, 0);
     glUniform1f(uWorldTime, wt);
-    glUniform1f(uWorldMist, 0.35f + 0.55f * wx.fog + 0.15f * wx.rain);
+    glUniform1f(uWorldMist, cfg.fog ? 0.35f + 0.55f * wx.fog + 0.15f * wx.rain : 0);
     glUniform2f(uWorldMistOff, wx.mistX, wx.mistZ);
     glUniform1f(uWorldWet, mode == 0 ? wx.wet : 0);           /* world only: monsters stay dry */
     glUniform1f(uWorldSnow, mode == 0 ? wx.snowCover : 0);
@@ -923,7 +923,7 @@ void drawSky(void) {
     /* dome: fog at the horizon → blue-black at the zenith */
     float fl = flashLv * 0.35f;
     initShaders();
-    if (progSky) {
+    if (progSky && cfg.shaders) {
         V3 md = vnorm(v3(MOON[0], MOON[1], MOON[2]));
         glUseProgram(progSky);
         glUniform3f(uSky[0], P->fog[0], P->fog[1], P->fog[2]);
@@ -954,7 +954,7 @@ void drawSky(void) {
     if (progSky) glUseProgram(0);
 
     /* stars (with the shader they are in the sky itself) */
-    if (!progSky) {
+    if (!progSky || !cfg.shaders) {
     glPointSize(1.6f);
     glBegin(GL_POINTS);
     for (int k = 0; k < 260; k++) {
@@ -1011,7 +1011,7 @@ void drawSky(void) {
 
     /* drifting clouds, lit by lightning */
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    if (progSky) {                       /* procedural clouds in front of the moon */
+    if (progSky && cfg.shaders) {        /* procedural clouds in front of the moon */
         glDisable(GL_TEXTURE_2D);
         glUseProgram(progSky);
         glUniform1f(uSky[6], 1);
@@ -1267,7 +1267,7 @@ static float visibleWater(void) {
 void drawReflection(int w, int h) {
     static int tw, th;
     reflY = -1e9f;
-    if (!hasWater || !progWater) return;
+    if (!hasWater || !progWater || !cfg.shaders || !cfg.reflections) return;
     float y = visibleWater();
     if (y < -1e8f || camY < y) return;
     reflY = y; reflW = w; reflH = h;
@@ -1324,7 +1324,7 @@ void drawWater(void) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-    if (progWater) {
+    if (progWater && cfg.shaders) {
         glUseProgram(progWater);
 #define UW(n) glGetUniformLocation(progWater, n)
         glActiveTexture(GL_TEXTURE0);
@@ -1785,10 +1785,11 @@ static void drawWeather(void) {
 
 void drawFx(void) {
     drawPrints();
-    drawMist();
-
-    drawGlow();
-    drawBits();
+    if (cfg.blending) {
+        if (cfg.fog) drawMist();
+        drawGlow();
+        drawBits();
+    }
     drawWeather();
 
     /* flash: white-blue veil over the whole screen */
