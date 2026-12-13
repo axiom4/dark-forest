@@ -318,6 +318,15 @@ Mon *addMon(char c, float x, float z) {
     return m;
 }
 
+/* souls still to free before the portal opens: the living ones and the hordes to come */
+int soulsLeft(void) {
+    int left = 0;
+    for (int i = 0; i < nmon; i++) left += mons[i].alive;
+    const char *w;
+    for (int k = horde; (w = levelWave(level, k)); k++) left += (int)strlen(w);
+    return left;
+}
+
 /* A horde: one monster per letter of w, on random free cells the player can
  * reach, 10 to 30 m away. They rise at once and already know where you are. */
 void spawnHorde(const char *w) {

@@ -14,12 +14,15 @@ int main(void) {
     assert(loadLevels() == files);                       /* none discarded */
     for (level = 0; level < nlevels; level++) {
         resetLevel();
+        int total = soulsLeft();                        /* must not change when a horde comes out */
         for (const char *w; (w = levelWave(level, horde)); horde++) {
-            for (int i = 0; i < nmon; i++) mons[i].alive = 0;
+            for (int i = 0; i < nmon; i++) total -= mons[i].alive, mons[i].alive = 0;
+            assert(soulsLeft() == total);
             int before = 0, after = 0;
             spawnHorde(w);
             for (int i = 0; i < nmon; i++) after += mons[i].alive;
             assert(after - before == (int)strlen(w));
+            horde++; assert(soulsLeft() == total); horde--;
         }
         printf("map %02d: %d hordes\n", level + 1, horde);
         horde = 0;

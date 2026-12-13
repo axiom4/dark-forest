@@ -261,6 +261,7 @@ void resetLevel(void);
 const char *levelName(int l);
 int loadLevels(void);          /* 0 = no valid map */
 const char *levelWave(int l, int k);    /* monsters of horde k as map letters, NULL = no more */
+int soulsLeft(void);                    /* living monsters plus the hordes still to come */
 void spawnHorde(const char *w);         /* they rise around the player */
 Mon *addMon(char c, float x, float z);  /* monster of map letter c; NULL = no room */
 extern int saveArmed;                   /* slot waiting for the overwrite to be confirmed, -1 = none */

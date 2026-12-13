@@ -339,10 +339,8 @@ void drawHUD(void) {
     }
 
     /* souls left + level */
-    int left = 0;
-    for (int i = 0; i < nmon; i++) left += mons[i].alive;
     glColor3f(0.70f, 0.68f, 0.60f);
-    sprintf(num, "SOULS %d", left);
+    sprintf(num, "SOULS %d", soulsLeft());
     text(330, y + 30, 3, num);
     sprintf(num, "LEVEL %d", level + 1);
     text(520, y + 30, 3, num);
