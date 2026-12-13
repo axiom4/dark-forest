@@ -442,10 +442,10 @@ extern Settings cfg;
 enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND,
        SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
        SET_SENS, SET_INVERT, SET_WEATHER, SET_DIFFICULTY, SET_GOD, SET_N,
-       ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK,
+       ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK, ACT_EXIT,
        ACT_SLOT, ACT_SLOT_LAST = ACT_SLOT + NSLOTS - 1,
        GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, GO_SAVE, GO_LOAD, ITEM_N };
-enum { PG_TITLE, PG_PAUSE, PG_SETTINGS, PG_VIDEO, PG_EFFECTS, PG_AUDIO, PG_CONTROLS, PG_GAME, PG_SAVE, PG_LOAD, PG_N };
+enum { PG_TITLE, PG_PAUSE, PG_SETTINGS, PG_VIDEO, PG_EFFECTS, PG_AUDIO, PG_CONTROLS, PG_GAME, PG_SAVE, PG_LOAD, PG_CONFIRM, PG_N };
 void menuReset(int page);             /* opens a root page: PG_TITLE or PG_PAUSE */
 int menuPage(void);
 int menuCount(void);
@@ -454,6 +454,7 @@ int menuSel(void);
 void menuSelect(int row);
 void menuMove(int dir);
 int menuBack(void);                   /* 0 = already at the root */
+void menuQuit(void);                  /* opens the "quit the game?" page over the current one */
 int menuActivate(void);               /* opens submenus; returns the ACT_* to perform, else -1 */
 /* screen size in window points (w, h) and in pixels (pw, ph): bigger resolutions are not offered */
 void settingsScreen(int w, int h, int pw, int ph);

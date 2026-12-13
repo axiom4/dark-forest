@@ -48,6 +48,7 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [ACT_TITLE]    = {NULL, "QUIT TO TITLE", NULL, 0, 0},
     [ACT_QUIT]     = {NULL, "QUIT GAME", NULL, 0, 0},
     [ACT_BACK]     = {NULL, "BACK", NULL, 0, 0},
+    [ACT_EXIT]     = {NULL, "YES, QUIT", NULL, 0, 0},
     [ACT_SLOT]     = {NULL, "SLOT", NULL, 0, 0},           /* drawn with saveLabel */
     [ACT_SLOT + 1] = {NULL, "SLOT", NULL, 0, 0},
     [ACT_SLOT + 2] = {NULL, "SLOT", NULL, 0, 0},
@@ -76,6 +77,7 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_GAME]     = {4, {SET_DIFFICULTY, SET_GOD, SET_WEATHER, ACT_BACK}},
     [PG_SAVE]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
     [PG_LOAD]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
+    [PG_CONFIRM]  = {2, {ACT_BACK, ACT_EXIT}},        /* BACK first: two quick ENTERs do not quit */
 };
 
 /* the path from the root to the page on screen, with the selected row of each */
@@ -91,6 +93,13 @@ void menuSelect(int row) { if (row >= 0 && row < menuCount()) path[depth].sel = 
 void menuMove(int dir) { path[depth].sel = (menuSel() + dir + menuCount()) % menuCount(); }
 int menuBack(void) { if (!depth) return 0; depth--; return 1; }
 
+void menuQuit(void) {
+    if (menuPage() == PG_CONFIRM) return;
+    depth++;
+    path[depth].page = PG_CONFIRM;
+    path[depth].sel = 0;
+}
+
 int menuActivate(void) {
     int item = menuItem(menuSel());
     if (item >= GO_SETTINGS) {
@@ -100,6 +109,7 @@ int menuActivate(void) {
         return -1;
     }
     if (item == ACT_BACK) { menuBack(); return -1; }
+    if (item == ACT_QUIT) { menuQuit(); return -1; }
     return item >= SET_N ? item : -1;
 }
 

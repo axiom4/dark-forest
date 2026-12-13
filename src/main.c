@@ -134,7 +134,7 @@ static void menuEnter(SDL_Window *win) {
     case ACT_RESUME:  paused = 0; break;
     case ACT_RESTART: resetLevel(); state = ST_PLAY; paused = 0; break;
     case ACT_TITLE:   toTitle(); break;
-    case ACT_QUIT:    running = 0; break;
+    case ACT_EXIT:    running = 0; break;
     }
 }
 
@@ -149,7 +149,7 @@ static void menuEvent(SDL_Window *win, const SDL_Event *ev) {
         else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_SPACE) menuEnter(win);
         else if (k == SDL_SCANCODE_ESCAPE && !menuBack()) {
             if (paused) paused = 0;
-            else running = 0;                   /* ESC on the title quits */
+            else menuQuit();                    /* ESC on the title asks to quit */
         }
     }
     if (ev->type == SDL_MOUSEMOTION || (ev->type == SDL_MOUSEBUTTONDOWN && ev->button.button == SDL_BUTTON_LEFT)) {
@@ -299,7 +299,13 @@ int main(int argc, char **argv) {
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_QUIT) running = 0;
+            if (ev.type == SDL_QUIT) {               /* window closed: asks first; closed again, quits */
+                if ((state == ST_TITLE || paused) && menuPage() == PG_CONFIRM) running = 0;
+                else {
+                    if (state != ST_TITLE && !paused) { paused = 1; menuReset(PG_PAUSE); }
+                    menuQuit();
+                }
+            }
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
                 syncSize(win);                       /* also when resizing with the mouse */
             if (ev.type == SDL_KEYDOWN) {

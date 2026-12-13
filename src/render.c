@@ -408,7 +408,7 @@ void drawOverlay(int s, const char *l1, const char *l2, const char *l3) {
 int saveArmed = -1;
 
 void drawMenu(void) {
-    static const char *const HEAD[PG_N] = {"DARK FOREST", "PAUSED", "SETTINGS", "VIDEO", "EFFECTS", "AUDIO", "CONTROLS", "GAME", "SAVE GAME", "LOAD GAME"};
+    static const char *const HEAD[PG_N] = {"DARK FOREST", "PAUSED", "SETTINGS", "VIDEO", "EFFECTS", "AUDIO", "CONTROLS", "GAME", "SAVE GAME", "LOAD GAME", "QUIT THE GAME?"};
     int page = menuPage(), n = menuCount(), s = page == PG_TITLE ? 11 : 6;
     drawOverlay(6, "", "", "");                        /* dims the scene, sets up 2D */
     glDisable(GL_DEPTH_TEST);

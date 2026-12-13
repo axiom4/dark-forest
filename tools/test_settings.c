@@ -36,6 +36,13 @@ static void testMenu(void) {
     }
     for (int i = 0; i < SET_N; i++) assert(seen[i]);
     menuReset(PG_TITLE); assert(menuActivate() == ACT_PLAY);
+
+    /* quitting asks first, BACK preselected; asking twice does not stack pages */
+    menuSelect(menuCount() - 1); assert(menuItem(menuSel()) == ACT_QUIT && menuActivate() == -1);
+    menuQuit();
+    assert(menuPage() == PG_CONFIRM && menuItem(menuSel()) == ACT_BACK);
+    menuSelect(1); assert(menuActivate() == ACT_EXIT);
+    assert(menuBack() && menuPage() == PG_TITLE && !menuBack());
 }
 
 int main(void) {
