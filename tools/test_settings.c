@@ -46,7 +46,7 @@ static void testMenu(void) {
 }
 
 int main(void) {
-    const char *path = "build/test_video.cfg";
+    const char *path = "build/test_settings.cfg";
     char v[32];
 
     /* limits: volumes stop at the ends, switches and lists wrap */

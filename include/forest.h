@@ -419,7 +419,7 @@ void drawFps(int fps);
 /* row i of a menu: center at MENU_Y(i), virtual coordinates */
 #define MENU_Y(i) (screenH / 2 - 110 + (i) * 38)
 
-/* settings.c — video, audio and control choices (kept in video.cfg) and the menu tree */
+/* settings.c — video, audio and control choices (kept in settings.cfg) and the menu tree */
 #define NWIN 9
 #define NFS 10
 #define NFPS 6

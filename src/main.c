@@ -8,7 +8,7 @@
  * Title and pause menus: arrows + ENTER or mouse, ESC goes back
  *
  * Options: --fullscreen  --window  --res 1280x720 (in fullscreen only the height counts)
- * Video and audio choices are kept in video.cfg (launch folder).
+ * Video and audio choices are kept in settings.cfg (launch folder).
  */
 #include "forest.h"
 #include <unistd.h>
@@ -21,7 +21,7 @@ int screenW = 960, screenH = 600, winW = 960, winH = 600;
  * macOS do not really happen); F10 changes the internal resolution: the scene
  * is drawn at rW×rH and then scaled up to the whole screen. */
 static int rW = 960, rH = 600;                  /* rendering resolution */
-static const char *CFG = "video.cfg";
+static const char *CFG = "settings.cfg";
 static double playTime;                         /* run duration (s): does not restart on death, pause does not count */
 
 /* recompute real pixels, rendering resolution and virtual HUD space */
@@ -186,9 +186,10 @@ float viewTan = 0.7673f;                     /* tan(37.5°), see forest.h */
 
 int main(int argc, char **argv) {
     srand(12345);
-    /* assets and video.cfg are relative: start from the binary's folder, from Finder too */
+    /* assets and settings.cfg are relative: start from the binary's folder, from Finder too */
     char *base = SDL_GetBasePath();
     if (base) { if (chdir(base)) perror(base); SDL_free(base); }
+    settingsLoad("video.cfg");                       /* the old name: keeps the choices of those who have it */
     settingsLoad(CFG);
     int arg = 1;
     while (arg < argc) {

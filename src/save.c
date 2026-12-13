@@ -1,4 +1,4 @@
-/* SAVE SLOTS — one text file per slot (save1.sav ...), next to video.cfg.
+/* SAVE SLOTS — one text file per slot (save1.sav ...), next to settings.cfg.
  * A save holds what changes while you play; the rest comes back from the map.
  * The file is read and checked in full before the game is touched. Not kept:
  * corpses, projectiles, breath, being knocked down, weather. */

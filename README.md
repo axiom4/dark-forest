@@ -90,7 +90,7 @@ over a used one takes a second press.
 ./dark-forest --weather storm          # clear, fog, rain, storm or snow
 ```
 
-Video and audio settings are saved in `video.cfg`. Set `FOREST_NOSHADER=1` to disable
+Video and audio settings are saved in `settings.cfg`. Set `FOREST_NOSHADER=1` to disable
 shaders.
 
 ## Development

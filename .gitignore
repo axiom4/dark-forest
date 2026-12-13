@@ -15,7 +15,7 @@
 build/
 /dark-forest
 /dark-forest.exe
-video.cfg
+settings.cfg
 *.sav
 save*.tmp
 __pycache__/

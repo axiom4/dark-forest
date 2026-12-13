@@ -1,4 +1,4 @@
-/* SETTINGS AND MENU — the menu tree, the values it changes and their file, video.cfg
+/* SETTINGS AND MENU — the menu tree, the values it changes and their file, settings.cfg
  * (one "key value" per line, so files written by older versions still load). */
 #include "forest.h"
 #include <fcntl.h>
