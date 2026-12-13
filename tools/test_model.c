@@ -11,6 +11,7 @@ MonStats monStats[NMONTYPES];
 float levelTime;
 const Mon *pullMon;
 float shoveT;
+float playerX, playerZ;
 float groundH(float x, float z) { (void)x; (void)z; return 0; }
 void bodyWorld(const Body *b, const float l[3], float out[3]) { (void)b; (void)l; (void)out; }
 float legsWalk(const LegFrame *f, const LegGeo *g, const LegGait *q, int n, float phase,
@@ -53,8 +54,51 @@ static void freeModel(Model *md) {
 
 #define V4 "v 1 0 2\nv 3 1 4\nv 5 2 6\nv 7 3 8\n"
 
+static float flat(float x, float z) { (void)x; (void)z; return 0; }
+
+/* skinned ghoul: fingers and pelvis move when walking; a limp leg falls keeping its length, knee forward */
+static void testRig(void) {
+    Iqm *q = ghoulRig();
+    assert(q && q->njoint <= IQM_MAXJOINTS);
+    int fin = iqmJoint(q, "fingers.L"), pel = iqmJoint(q, "pelvis");
+    assert(fin >= 0 && pel >= 0 && iqmJoint(q, "tips.R") >= 0 && iqmJoint(q, "thumb.R") >= 0);
+    float a[IQM_MAXJOINTS * IQM_POSE], b[IQM_MAXJOINTS * IQM_POSE], curl = 0, turn = 0;
+    iqmSample(q, rig.clip[CL_WALK], 0, 1, a);
+    iqmSample(q, rig.clip[CL_WALK], 12, 1, b);
+    for (int k = 3; k < 7; k++) {
+        curl += fabsf(a[fin * IQM_POSE + k] - b[fin * IQM_POSE + k]);
+        turn += fabsf(a[pel * IQM_POSE + k] - b[pel * IQM_POSE + k]);
+    }
+    assert(curl > 0.05f && turn > 0.02f);
+
+    float lo, hi;                               /* loads the parts: every skinned mesh has its color */
+    Mon g; memset(&g, 0, sizeof(g)); g.type = 0; g.h = 2.57f; g.alive = 1;
+    monSpan(&g, &lo, &hi);
+    modelGet(0);
+    for (int k = 0; k < q->nmesh; k++) {
+        int i = 0;
+        while (i < nPieces[0] && strcmp(pieceTab[0][i].part, q->mesh[k].name)) i++;
+        if (i == nPieces[0]) { printf("ghoul mesh %s has no .parts line\n", q->mesh[k].name); exit(1); }
+    }
+
+    float hip[3] = {0, 1, 0}, knee[3] = {0, 0.56f, 0.02f}, ankle[3] = {0, 0.14f, 0}, fwd[3] = {0, 0, 1};
+    Chain c;
+    chainInit(&c, hip, knee, ankle, 2);
+    hip[1] = 0.3f;                              /* the body drops: the leg has to fold */
+    for (int i = 0; i < 300; i++) chainStep(&c, hip, fwd, flat, 1.0f / 90);
+    float t = 0, sh = 0;
+    for (int k = 0; k < 3; k++) {
+        t += (c.p[0][k] - hip[k]) * (c.p[0][k] - hip[k]);
+        sh += (c.p[1][k] - c.p[0][k]) * (c.p[1][k] - c.p[0][k]);
+    }
+    assert(fabsf(sqrtf(t) - c.len[0]) < 0.03f && fabsf(sqrtf(sh) - c.len[1]) < 0.03f);
+    assert(c.p[0][1] >= 0.04f && c.p[1][1] >= 0.04f);
+    assert(c.p[0][2] >= (hip[2] + c.p[1][2]) * 0.5f - 0.01f);
+}
+
 int main(void) {
     int vi, ti, ni;
+    testRig();
 
     /* vertex indices: all OBJ forms, first token only */
     assert(*faceIdx("12/34/56", &vi, &ti, &ni) == 0 && vi == 12 && ti == 34 && ni == 56);
@@ -181,7 +225,7 @@ int main(void) {
         /* standing ghoul: from feet to head; lower while emerging */
         Mon g; memset(&g, 0, sizeof(g)); g.type = 0; g.h = 2.57f; g.alive = 1;
         monSpan(&g, &lo, &hi);
-        if (lo > 0.05f || hi < 2.5f || hi > 2.7f) { printf("standing ghoul: %.3f..%.3f\n", lo, hi); return 1; }
+        if (lo > 0.05f || hi < 2.4f || hi > 2.7f) { printf("standing ghoul: %.3f..%.3f\n", lo, hi); return 1; }
         float rhi = hi;
         g.rise = 0.4f; monSpan(&g, &lo, &hi);
         if (hi > rhi - 0.8f) { printf("emerging ghoul: top %.3f (standing %.3f)\n", hi, rhi); return 1; }

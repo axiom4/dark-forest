@@ -19,6 +19,7 @@ video.cfg
 *.sav
 save*.tmp
 __pycache__/
+*.blend1
 .DS_Store
 
 # tools

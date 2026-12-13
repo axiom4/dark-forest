@@ -62,7 +62,7 @@ clean:
 test: | build
 	$(CC) $(CFLAGS) tools/test_physics.c src/physics.c src/legs.c $(GL) -o build/test_physics -lm $(TESTLIBS)
 	./build/test_physics
-	$(CC) $(CFLAGS) $(SAN) tools/test_model.c $(GL) -o build/test_model -lm $(TESTLIBS)
+	$(CC) $(CFLAGS) $(SAN) tools/test_model.c src/iqm.c src/ragdoll.c $(GL) -o build/test_model -lm $(TESTLIBS)
 	./build/test_model
 	$(CC) $(CFLAGS) $(SAN) tools/test_png.c src/png.c -o build/test_png -lz $(TESTLIBS)
 	./build/test_png

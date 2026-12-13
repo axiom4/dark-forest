@@ -887,6 +887,8 @@ int worldShaderBegin(int mode) {
     glUniform1f(uWorldSnow, mode == 0 ? wx.snowCover : 0);
     return 1;
 }
+/* after worldShaderBegin(1): the caller gives texture coordinates instead of the object planes */
+void worldShaderTexcoords(void) { if (progWorld) glUniform1f(uWorldTexGen, 0); }
 void worldShaderUnlit(int mode) { if (progWorld) glUniform1f(uWorldUnlit, (float)mode); }
 /* detail texture in object space (weapons): tex 0 = none; rep = repeats per meter */
 void worldShaderDetail(GLuint tex, float rep) {

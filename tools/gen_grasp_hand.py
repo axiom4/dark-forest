@@ -15,8 +15,9 @@ import os
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SRC = os.path.join(ROOT, "assets", "models", "monsters", "grunt.obj")
 DST = os.path.join(ROOT, "assets", "models", "monsters", "grasp_hand.obj")
-PARTS = {"g_armL": (0.46, 0.54, 0.43), "g_handL": (0.42, 0.48, 0.38)}   # as in grunt.parts
-PIVOT = (0.47, 1.85, 0.0)                     # left shoulder, game coordinates (grunt.parts)
+PARTS = {"g_armL": (0.46, 0.54, 0.43), **{n: (0.42, 0.48, 0.38) for n in
+         ("g_handL", "g_digitL", "g_tipL", "g_thumbL", "g_clawL")}}   # as in grunt.parts
+PIVOT = (0.27, 1.85, 0.0)                     # left shoulder, game coordinates (grunt.parts)
 
 v, vn, faces, cur = [], [], [], None
 with open(SRC) as f:

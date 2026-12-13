@@ -1,4 +1,4 @@
-# ghoul: walking dead soldier, rotted uniform
+# ghoul: a zombie skeleton (skull, bones and rags: tools/gen_anim_grunt.py)
 # part   pivot_x pivot_y pivot_z  animation   r g b  light
 # animations: static legL legR armL armR head jaw torso body tail cloak reach wingL wingR
 # light: 0 normal, 1 glowing (unlit, pulses). Model space: front +Z.
@@ -6,22 +6,50 @@
 knee 0.56 0.14
 # elbow: elbow height (m); when dead the armL/armR parts bend there
 elbow 1.42
-g_legL       0.22 1.00 0  legL   0.22 0.25 0.20  0
-g_bootL      0.22 1.00 0  legL   0.12 0.12 0.10  0
-g_legR      -0.22 1.00 0  legR   0.20 0.23 0.19  0
-g_bootR     -0.22 1.00 0  legR   0.12 0.12 0.10  0
-g_torso      0.00 1.00 0  torso  0.27 0.31 0.24  0
-g_spine      0.00 1.00 0  torso  0.78 0.74 0.62  0
-g_ribs       0.00 1.00 0  torso  0.78 0.74 0.62  0
-g_belt       0.00 1.00 0  torso  0.40 0.12 0.10  0
-g_pauldronL  0.00 1.00 0  torso  0.22 0.25 0.21  0
-g_pauldronR  0.00 1.00 0  torso  0.22 0.25 0.21  0
-g_head       0.00 1.95 0  head   0.50 0.58 0.47  0
-g_jaw        0.00 1.95 0  head   0.42 0.30 0.28  0
-g_teeth      0.00 1.95 0  head   0.86 0.82 0.66  0
-g_eyeL       0.00 1.95 0  head   1.00 0.22 0.12  1
-g_eyeR       0.00 1.95 0  head   1.00 0.22 0.12  1
-g_armL       0.47 1.85 0  armL   0.46 0.54 0.43  0
-g_handL      0.47 1.85 0  armL   0.42 0.48 0.38  0
-g_armR      -0.47 1.85 0  armR   0.46 0.54 0.43  0
-g_handR     -0.47 1.85 0  armR   0.42 0.48 0.38  0
+# the pale halo of the other monsters would wash out the colors
+halo 0
+g_legL         0.12 1.00 0  legL   .66 .56 .39  0
+g_footL        0.12 1.00 0  legL   .52 .44 .30  0
+g_stripL       0.12 1.00 0  legL   .34 .05 .04  0
+g_legR        -0.12 1.00 0  legR   .66 .56 .39  0
+g_footR       -0.12 1.00 0  legR   .52 .44 .30  0
+g_stripR      -0.12 1.00 0  legR   .34 .05 .04  0
+g_pelvis       0.00 1.00 0  torso  .50 .42 .29  0
+g_spine        0.00 1.00 0  torso  .52 .43 .30  0
+g_ribs         0.00 1.00 0  torso  .66 .56 .39  0
+g_clavicle     0.00 1.00 0  torso  .66 .56 .39  0
+g_rags         0.00 1.00 0  torso  .20 .04 .04  0
+g_skull        0.00 1.95 0  head   .72 .62 .44  0
+g_socket       0.00 1.95 0  head   .03 .02 .02  0
+g_teeth        0.00 1.95 0  head   .90 .85 .64  0
+g_neck         0.00 1.95 0  head   .52 .43 .30  0
+g_flesh        0.00 1.95 0  head   .34 .05 .04  0
+g_eyeL         0.00 1.95 0  head   1.00 .30 .02  1
+g_eyeR         0.00 1.95 0  head   1.00 .30 .02  1
+g_jaw          0.00 1.95 0  jaw    .60 .50 .35  0
+g_jawteeth     0.00 1.95 0  jaw    .90 .85 .64  0
+g_humerusL     0.27 1.85 0  armL   .66 .56 .39  0
+g_ulnaL        0.27 1.85 0  armL   .66 .56 .39  0
+g_sinewL       0.27 1.85 0  armL   .34 .05 .04  0
+g_armL         0.27 1.85 0  armL   .66 .56 .39  0
+g_handL        0.27 1.85 0  armL   .66 .56 .39  0
+g_humerusR    -0.27 1.85 0  armR   .66 .56 .39  0
+g_ulnaR       -0.27 1.85 0  armR   .66 .56 .39  0
+g_sinewR      -0.27 1.85 0  armR   .34 .05 .04  0
+g_armR        -0.27 1.85 0  armR   .66 .56 .39  0
+g_handR       -0.27 1.85 0  armR   .66 .56 .39  0
+g_spikes        0.00 1.00 0  torso  .34 .26 .17  0
+g_clawL         0.27 1.85 0  armL   .16 .11 .08  0
+g_sinew_spurL   0.27 1.85 0  armL   .34 .26 .17  0
+g_talonL        0.12 1.00 0  legL   .16 .11 .08  0
+g_strip_spurL   0.12 1.00 0  legL   .34 .26 .17  0
+g_clawR        -0.27 1.85 0  armR   .16 .11 .08  0
+g_sinew_spurR  -0.27 1.85 0  armR   .34 .26 .17  0
+g_talonR       -0.12 1.00 0  legR   .16 .11 .08  0
+g_strip_spurR  -0.12 1.00 0  legR   .34 .26 .17  0
+g_digitL        0.27 1.85 0  armL   .66 .56 .39  0
+g_tipL          0.27 1.85 0  armL   .60 .50 .35  0
+g_thumbL        0.27 1.85 0  armL   .66 .56 .39  0
+g_digitR       -0.27 1.85 0  armR   .66 .56 .39  0
+g_tipR         -0.27 1.85 0  armR   .60 .50 .35  0
+g_thumbR       -0.27 1.85 0  armR   .66 .56 .39  0

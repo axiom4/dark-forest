@@ -308,7 +308,7 @@ typedef struct { char name[32]; int ntri; float *data; float *rgb; GLuint list; 
 void drawWraith(Mon *m);
 float wraithVis(Mon *m);
 void monSpan(Mon *m, float *lo, float *hi);   /* vertical extent for aiming, above and below m->y: winged ones follow the pose */
-typedef struct { int nparts; MPart parts[40]; } Model;
+typedef struct { int nparts; MPart parts[96]; } Model;
 Model *modelGet(int type);
 void drawMonModel(Mon *m);
 Model *weaponModel(int w);                       /* 0 axe, 1 pistol, 2 shotgun, 3 hero */
@@ -405,6 +405,7 @@ void postHurt(int w, int h);      /* blurred, narrowed sight when health is low;
 void texFit(GLuint *t, int *tw, int *th, int w, int h);   /* post.c: RGB texture of the given size */
 extern float moonSX, moonSY, moonVis;          /* world.c: moon on screen, for the rays */
 int worldShaderBegin(int mode);                 /* world.c: world shader for other objects */
+void worldShaderTexcoords(void);
 void worldShaderUnlit(int mode);               /* 0 lit, 1 unlit, 2 additive */
 void worldShaderEnd(void);
 void worldShaderDetail(GLuint tex, float rep);   /* world.c: rust/grain on the weapons */
