@@ -430,6 +430,7 @@ typedef struct {
     int fov;                                       /* 12..20, vertical field of view / 5 degrees */
     int vsync, fpsLimit, showFps;                  /* 0/1, index into FPS_LIMITS, 0/1 */
     int master, effects, ambience;                 /* volumes 0..10 */
+    int difficulty;                                /* 0 easy, 1 normal, 2 hard */
     int sensitivity, invertY;                      /* mouse: 1..20 (10 = normal), 0 / 1 */
 } Settings;
 extern Settings cfg;
@@ -437,7 +438,7 @@ extern Settings cfg;
 #define NSLOTS 5            /* save slots */
 enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND,
        SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
-       SET_SENS, SET_INVERT, SET_WEATHER, SET_N,
+       SET_SENS, SET_INVERT, SET_WEATHER, SET_DIFFICULTY, SET_N,
        ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK,
        ACT_SLOT, ACT_SLOT_LAST = ACT_SLOT + NSLOTS - 1,
        GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, GO_SAVE, GO_LOAD, ITEM_N };

@@ -393,7 +393,11 @@ static void updateWeapon(float dt) {
     }
 }
 
+/* per difficulty: easy, normal (the .stats values), hard */
+static const float DIFF_DAMAGE[3] = {0.5f, 1, 1.5f}, DIFF_SPEED[3] = {0.8f, 1, 1.15f}, DIFF_PAUSE[3] = {1.5f, 1, 0.7f};
+
 void hurtPlayer(int dmg) {
+    dmg = (int)lroundf(dmg * DIFF_DAMAGE[cfg.difficulty]);      /* every harm passes here */
     health -= dmg;
     hurtT = 0.35f;
     shake += 0.25f + dmg * 0.01f;
@@ -490,7 +494,7 @@ void updateMons(float dt) {
             if (d < 30) sfxGroan(m->type, m->x, m->z);
         }
 
-        float speed = st->speed;
+        float speed = st->speed * DIFF_SPEED[cfg.difficulty];
         /* staggering gait: advances in lurches, in time with the steps */
         if (st->stagger) speed *= 0.45f + 0.9f * fabsf(cosf(m->walkT * 0.8f));
         if (m->pain > 0) speed *= 0.2f;                  /* staggers when hit */
@@ -564,7 +568,7 @@ void updateMons(float dt) {
             if (m->wind <= 0) {
                 m->wind = 0;
                 m->strike = STRIKE_TIME;
-                m->atk = st->cooldown;
+                m->atk = st->cooldown * DIFF_PAUSE[cfg.difficulty];     /* pause between attacks */
                 if (st->ranged) {            /* hurls the skull */
                     if (nproj < MAXPROJ) {
                         projs[nproj].x = m->x; projs[nproj].z = m->z;

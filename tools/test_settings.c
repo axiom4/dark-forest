@@ -47,6 +47,9 @@ int main(void) {
     settingsChange(SET_WEATHER, -1); assert(weatherForce == WX_SNOW);     /* wraps to the last */
     settingsValue(SET_WEATHER, v, sizeof(v)); assert(!strcmp(v, "SNOW"));
     settingsChange(SET_WEATHER, 1);  assert(weatherForce == -1);
+    settingsValue(SET_DIFFICULTY, v, sizeof(v)); assert(!strcmp(v, "NORMAL"));
+    settingsChange(SET_DIFFICULTY, 1);  settingsValue(SET_DIFFICULTY, v, sizeof(v)); assert(!strcmp(v, "HARD"));
+    settingsChange(SET_DIFFICULTY, 1);  assert(cfg.difficulty == 0);                  /* wraps */
     for (int i = 0; i < 30; i++) settingsChange(SET_SENS, -1);
     assert(cfg.sensitivity == 1);
     settingsValue(SET_FOV, v, sizeof(v));    assert(!strcmp(v, "75"));

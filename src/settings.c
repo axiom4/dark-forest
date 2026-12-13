@@ -17,7 +17,7 @@ void settingsScreen(int w, int h, int pw, int ph) { winMaxW = w; winMaxH = h; pi
 
 Settings cfg = {.bloom = 1, .shaders = 1, .reflections = 1,
                 .fog = 1, .blending = 1, .master = 10, .effects = 10,
-                .ambience = 10, .sensitivity = 10, .brightness = 10, .fov = 15, .vsync = 1};
+                .ambience = 10, .difficulty = 1, .sensitivity = 10, .brightness = 10, .fov = 15, .vsync = 1};
 
 /* key NULL = not saved here (resolution has two keys, weather lasts one session) */
 static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] = {
@@ -40,6 +40,7 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [SET_SENS]     = {"sensitivity", "MOUSE SENSITIVITY", &cfg.sensitivity, 1, 20},
     [SET_INVERT]   = {"inverty",     "INVERT MOUSE Y",    &cfg.invertY,     0, 1},
     [SET_WEATHER]  = {NULL,          "WEATHER",           &weatherForce,   -1, WX_N - 1},
+    [SET_DIFFICULTY] = {"difficulty", "DIFFICULTY",      &cfg.difficulty,  0, 2},
     [ACT_PLAY]     = {NULL, "PLAY", NULL, 0, 0},
     [ACT_RESUME]   = {NULL, "RESUME", NULL, 0, 0},
     [ACT_RESTART]  = {NULL, "RESTART LEVEL", NULL, 0, 0},
@@ -71,7 +72,7 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_EFFECTS]  = {7, {SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, ACT_BACK}},
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
-    [PG_GAME]     = {2, {SET_WEATHER, ACT_BACK}},
+    [PG_GAME]     = {3, {SET_DIFFICULTY, SET_WEATHER, ACT_BACK}},
     [PG_SAVE]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
     [PG_LOAD]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
 };
@@ -141,7 +142,7 @@ void settingsChange(int row, int dir) {
     }
     if (row < 0 || row >= SET_N) return;
     int *v = ROWS[row].v, min = ROWS[row].min, max = ROWS[row].max;
-    int wrap = max - min == 1 || row == SET_WEATHER || row == SET_MSAA || row == SET_LIMIT;
+    int wrap = max - min == 1 || row == SET_WEATHER || row == SET_MSAA || row == SET_LIMIT || row == SET_DIFFICULTY;
     *v += dir;
     if (*v < min) *v = wrap ? max : min;
     if (*v > max) *v = wrap ? min : max;
@@ -168,6 +169,10 @@ void settingsValue(int row, char *out, size_t n) {
         if (FPS_LIMITS[cfg.fpsLimit]) snprintf(out, n, "%d", FPS_LIMITS[cfg.fpsLimit]);
         else snprintf(out, n, "OFF");
     } else if (row == SET_WEATHER) snprintf(out, n, "%s", WEATHER[weatherForce + 1]);
+    else if (row == SET_DIFFICULTY) {
+        static const char *const DIFF[3] = {"EASY", "NORMAL", "HARD"};
+        snprintf(out, n, "%s", DIFF[cfg.difficulty]);
+    }
     else if (ROWS[row].max == 1) snprintf(out, n, "%s", *ROWS[row].v ? "ON" : "OFF");
     else snprintf(out, n, "%d", *ROWS[row].v);
 }

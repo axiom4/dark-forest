@@ -77,7 +77,7 @@ over a used one takes a second press.
 | Effects | Antialiasing (applied at next start), bloom, shaders, water reflections (refraction comes with shaders), fog, blending effects (mist, glows, particles, ghosts) |
 | Audio | Master, sound effects, music and ambience volume |
 | Controls | Mouse sensitivity, invert Y |
-| Game | Weather (lasts until you quit) |
+| Game | Difficulty (easy, normal, hard: monster speed, attack rate and damage), weather (lasts until you quit) |
 
 ## Options
 
