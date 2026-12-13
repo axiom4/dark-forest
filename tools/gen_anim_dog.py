@@ -1,0 +1,294 @@
+"""Builds the zombie dog, rigs it and exports assets/models/monsters/dog_zombie.iqm.
+
+Usage (from the project folder):
+  /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/gen_anim_dog.py
+
+Exporter and helpers of gen_anim_grunt.py and gen_anim_knight.py. The game
+animates the dog's bones by itself (model.c, dogPose): the actions of the blend
+(idle, walk, attack, pain) are only a preview, editing them does not change the
+game. A corpse falls by physics, so there is no death action.
+If dog_zombie.blend exists it is only exported; add "-- --rebuild" to make mesh
+and blend again (also writes dog_zombie.obj, which the game still reads for the
+legs and the head, and draws without dog_zombie.iqm).
+"""
+import math
+import os
+import random
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bpy
+from mathutils import Vector
+
+import gen_anim_grunt as base
+from gen_anim_knight import Flesh
+
+# joints of each leg: hip, knee (hock behind), ankle, toes. Blender space: front +Y, up +Z, the game's left x < 0
+LEGS = {}
+for _side, _x in (("L", -1), ("R", 1)):
+    LEGS["F" + _side] = [(.18 * _x, .40, .80), (.18 * _x, .42, .46), (.18 * _x, .45, .07), (.18 * _x, .58, .03)]
+    LEGS["B" + _side] = [(.21 * _x, -.45, .85), (.21 * _x, -.56, .46), (.21 * _x, -.48, .07), (.21 * _x, -.35, .03)]
+TAIL = [(0, -.56, .82), (0, -.74, .76), (0, -.88, .62), (0, -.99, .30)]
+
+
+def bones():
+    out = [("body", None, (0, 0, .70), (0, 0, .95)),
+           ("chest", "body", (0, .30, .85), (0, .50, .90)),
+           ("pelvis", "body", (0, -.40, .85), (0, -.55, .85)),
+           ("head", "chest", (0, .62, .95), (0, .90, .95)),
+           ("jaw", "head", (0, .80, .86), (0, 1.10, .68)),
+           ("tongue", "jaw", (0, .90, .76), (0, 1.14, .66)),
+           ("tongue2", "tongue", (0, 1.14, .66), (.02, 1.22, .48))]
+    for side, x in (("L", -1), ("R", 1)):
+        out.append(("ear." + side, "head", (.07 * x, .68, 1.10), (.15 * x, .62, 1.28)))
+    out += [("tail1", "pelvis", TAIL[0], TAIL[1]), ("tail2", "tail1", TAIL[1], TAIL[2]),
+            ("tail3", "tail2", TAIL[2], TAIL[3])]
+    for q, p in LEGS.items():
+        out += [("thigh." + q, "pelvis" if q[0] == "B" else "chest", p[0], p[1]),
+                ("shin." + q, "thigh." + q, p[1], p[2]),
+                ("foot." + q, "shin." + q, p[2], p[3])]
+    return out
+
+
+def weights(part, v):
+    y, z = v.y, v.z
+    if part.startswith(("z_paws", "z_claws")):
+        return [("foot." + part[-2:], 1.0)]
+    if part.startswith("z_spine_"):
+        return [("shin." + part[-2:], 1.0)]
+    if part.startswith("z_leg"):
+        q = part[-2:]
+        if z < .20:
+            return base.ramp(z, .09, .04, "foot." + q, "shin." + q)
+        if z < .66:
+            return base.ramp(z, .46, .06, "shin." + q, "thigh." + q)
+        return base.ramp(z, .84, .10, "thigh." + q, "pelvis" if q[0] == "B" else "chest")
+    if part in ("z_body", "z_ribs", "z_spine", "z_strips", "z_fur", "z_mange"):
+        if y > .42:
+            return base.ramp(y, .56, .14, "chest", "head")
+        return base.ramp(y, -.05, .30, "pelvis", "chest")
+    if part in ("z_tail", "z_tailbone", "z_tailfur"):
+        if y > -.66:
+            return base.ramp(-y, .58, .05, "pelvis", "tail1")
+        if y > -.82:
+            return base.ramp(-y, .74, .05, "tail1", "tail2")
+        return base.ramp(-y, .88, .05, "tail2", "tail3")
+    if part in ("z_jaw", "z_jawteeth", "z_jawgore"):
+        return [("jaw", 1.0)]
+    if part == "z_tongue":
+        return base.ramp(y, 1.08, .05, "tongue", "tongue2")
+    if part in ("z_earL", "z_earR"):
+        return [("ear." + part[-1], 1.0)]
+    return [("head", 1.0)]
+
+
+# ------------------------------------------------------------------- mesh ----
+
+def body(rnd):
+    b = Flesh().ball((0, .28, .80), .23, .28, .26).ball((0, -.04, .81), .165, .32, .185).ball((0, -.42, .85), .195, .24, .20)
+    b.ball((0, .26, .95), .14, .22, .13).ball((0, -.20, .92), .09, .26, .08)
+    for x in (-1, 1):
+        b.ball((x * .14, .38, .84), .12, .12, .18)                     # shoulders
+        b.ball((x * .14, -.43, .80), .12, .17, .20)                    # haunches
+    b.limb([(0, .38, .88), (0, .56, .96), (0, .72, .98)], [.17, .12, .10])
+    b.make("z_body", keep=0.25, lumps=0.012, voxel=0.016)
+
+    s = base.Shape()                                # red flesh and shreds under the open ribs
+    r = base.Shape()
+    for x in (-1, 1):
+        w = Flesh().ball((x * .155, .10, .83), .045, .17, .16)
+        for v in w.bm.verts:
+            s.verts.append(tuple(v.co))
+        n = len(s.verts) - len(w.bm.verts)
+        s.faces += [tuple(n + v.index for v in f.verts) for f in w.bm.faces]
+        w.bm.free()
+        for i in range(4):
+            s.ribbon((x * .17, .0 + .07 * i, .70), rnd.uniform(.08, .22), .014, rnd)
+            y = -.01 + .075 * i                     # one rib
+            r.path([(x * .12, y - .03, 1.02), (x * .215, y, .92), (x * .225, y + .02, .80), (x * .18, y + .035, .68),
+                    (x * .10, y + .045, .64)], [.016, .02, .019, .014, .004])
+    s.make("z_strips", smooth=False)
+    r.make("z_ribs")
+
+    sp = base.Shape()                               # crest of bone
+    for i in range(17):
+        y = .50 - .065 * i
+        top = 1.09 if y > .10 else (1.00 if y > -.25 else 1.045)
+        ln = (.13 if 3 <= i <= 6 else .085) * rnd.uniform(.8, 1.15)
+        sp.rod((0, y, top - .05), (0, y - ln * .55, top + ln * .8), .024, .001, seg=5)
+    for x in (-1, 1):
+        sp.rod((x * .15, .42, .99), (x * .27, .34, 1.12), .032, .001)
+        sp.rod((x * .13, -.48, .98), (x * .22, -.58, 1.07), .026, .001)
+    sp.make("z_spine", smooth=False)
+
+
+def head():
+    h = Flesh().ball((0, .77, 1.00), .125, .135, .12).limb([(0, .86, .97), (0, 1.00, .90), (0, 1.13, .85)], [.098, .080, .058])
+    for x in (-1, 1):
+        h.ball((x * .085, .80, .93), .065, .08, .055)                  # cheeks
+        h.limb([(x * .115, .80, 1.045), (x * .07, .89, 1.055), (x * .02, .92, 1.02)], [.030, .034, .020])
+    h.make("z_head", keep=0.3, lumps=0.006, voxel=0.01)
+    base.Shape().ball((0, 1.178, .862), .036, .85).make("z_nose")
+    e = base.Shape()
+    br = base.Shape()
+    for x in (-1, 1):
+        e.ball((x * .083, .888, 1.012), .025, .7)
+        br.path([(x * .135, .83, 1.075), (x * .09, .91, 1.048), (x * .03, .95, 1.01)], [.010, .022, .008])
+    e.make("z_eyes")
+    br.make("z_brows")
+    for side, x in (("L", -1), ("R", 1)):
+        ear = base.Shape().path([(x * .065, .70, 1.06), (x * .11, .655, 1.18), (x * .155, .60, 1.29)], [.052, .032, .002])
+        if side == "L":
+            ear.rod((x * .12, .645, 1.19), (x * .17, .64, 1.21), .016, .001)    # torn
+        ear.make("z_ear" + side, smooth=False)
+
+    up = base.Shape()
+    for x in (-1, 1):
+        for i in range(7):
+            k = i / 6
+            y, w, z = .93 + .20 * k, .070 - .032 * k, .900 - .082 * k
+            fang = i in (1, 5)
+            up.rod((x * w, y, z), (x * w, y + .006, z - (.085 if fang else .035 + .008 * (i % 2))),
+                   .014 if fang else .009, .001, seg=5)
+    up.make("z_teeth", smooth=False)
+
+    j = Flesh().limb([(0, .80, .85), (0, .92, .74), (0, 1.02, .695), (0, 1.10, .675)], [.066, .054, .042, .030])
+    for x in (-1, 1):
+        j.limb([(x * .075, .80, .88), (x * .052, .96, .735), (x * .016, 1.09, .675)], [.028, .020, .012])
+    j.make("z_jaw", keep=0.3, lumps=0.004, voxel=0.009)
+    low = base.Shape()
+    for x in (-1, 1):
+        for i in range(6):
+            k = i / 5
+            y, w, z = .95 + .14 * k, .054 - .032 * k, .755 - .055 * k
+            low.rod((x * w, y, z), (x * w, y, z + (.062 if i == 4 else .030)), .012 if i == 4 else .008, .001, seg=5)
+    low.make("z_jawteeth", smooth=False)
+    base.Shape().path([(0, .87, .80), (0, .99, .735), (0, 1.09, .70), (.015, 1.165, .63), (.018, 1.175, .56),
+                       (.018, 1.165, .53)], [.022, .030, .028, .024, .016, .003]).make("z_tongue")
+
+
+def legs():
+    for q, (hip, knee, ankle, toe) in LEGS.items():
+        hip, knee, ankle = Vector(hip), Vector(knee), Vector(ankle)
+        x = hip.x
+        out = 1 if x > 0 else -1
+        f = Flesh()
+        if q[0] == "F":
+            f.limb([hip, hip.lerp(knee, .55), knee, ankle], [.105, .072, .062, .044])
+            f.ball(hip.lerp(knee, .2), .095, .115, .17)
+        else:
+            stifle = Vector((x, -.35, .64))
+            f.limb([hip, stifle, knee, ankle], [.13, .09, .057, .042])
+            f.ball(hip.lerp(stifle, .45), .10, .14, .17)
+        f.make("z_leg" + q, keep=0.3, lumps=0.005, voxel=0.011)
+
+        p = Flesh().ball((x, ankle.y + .025, .045), .060, .066, .044)
+        claws = base.Shape()
+        for i in (-1.5, -.5, .5, 1.5):
+            tx = x + i * .028
+            p.limb([(x + i * .018, ankle.y + .04, .040), (tx, ankle.y + .115, .027)], [.022, .019])
+            claws.path([(tx, ankle.y + .12, .040), (tx, ankle.y + .165, .036), (tx, ankle.y + .185, .003)],
+                       [.012, .007, .001])
+        p.make("z_paws_" + q, keep=0.35, lumps=0.003, voxel=0.008)
+        claws.make("z_claws_" + q, smooth=False)
+
+        s = base.Shape()                            # bone showing through, at the hock or the elbow
+        s.rod(knee + Vector((out * .02, -.01, 0)), knee + Vector((out * .05, -.09, .035)), .022, .001)
+        s.rod(knee.lerp(ankle, .2) + Vector((out * .034, 0, 0)), knee.lerp(ankle, .75) + Vector((out * .027, 0, 0)), .012)
+        s.make("z_spine_" + q, smooth=False)
+
+
+def tail():
+    t = Flesh().limb(TAIL[:3] + [(0, -.955, .47)], [.062, .046, .032, .020])
+    t.make("z_tail", keep=0.35, lumps=0.006, voxel=0.01)
+    b = base.Shape()
+    a, c = Vector((0, -.955, .47)), Vector(TAIL[3])
+    for i in range(5):
+        p = a.lerp(c, i / 4.5)
+        b.ball((p.x, p.y, p.z), .018 - .002 * i)
+    b.path([a, c], [.008, .004])
+    b.make("z_tailbone")
+
+
+def tufts(src, name, n, where, length, rnd):
+    """ragged hackles: spikes growing from src's skin, combed backwards"""
+    s = base.Shape()
+    spots = [v for v in bpy.data.objects[src].data.vertices if where(v.co, v.normal)]
+    for v in rnd.sample(spots, min(n, len(spots))):
+        d = (v.normal * .7 + Vector((0, -1, -.15))).normalized()
+        s.rod(v.co - d * .012, v.co + d * length * rnd.uniform(.6, 1.4), .013, .001, seg=3)
+    s.make(name, smooth=False)
+
+
+def patches(src, name, spots):
+    """bare or bloody skin: copies of src's faces around each (centre, radius), just above them"""
+    me = bpy.data.objects[src].data
+    s = base.Shape()
+    for f in me.polygons:
+        if any((f.center - Vector(c)).length < r for c, r in spots):
+            vs = [me.vertices[i] for i in f.vertices]
+            s.add([v.co + v.normal * .004 for v in vs], [tuple(range(len(vs)))])
+    s.make(name)
+
+
+def coat(rnd):
+    up = lambda co, n: n.z > -.1
+    tufts("z_body", "z_fur", 260, lambda co, n: up(co, n) and (co.y > .15 or co.z > .9), .085, rnd)
+    tufts("z_head", "z_mane", 90, lambda co, n: co.y < .80, .065, rnd)
+    tufts("z_tail", "z_tailfur", 70, lambda co, n: True, .075, rnd)
+    patches("z_body", "z_mange", [((.19, -.38, .92), .10), ((-.21, .36, .86), .09), ((-.15, -.46, .76), .075),
+                                  ((.08, .55, 1.04), .07), ((.17, .02, .95), .06)])
+    patches("z_head", "z_gore", [((0, 1.14, .80), .085), ((.05, 1.04, .84), .045), ((-.06, .98, .86), .035)])
+    patches("z_jaw", "z_jawgore", [((0, 1.09, .67), .085)])
+
+
+def dress():
+    rnd = random.Random(5)                          # same tears at every rebuild
+    for o in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(o)
+    body(rnd)
+    head()
+    legs()
+    tail()
+    coat(random.Random(9))
+
+
+# ------------------------------------------------------------- animations ----
+# preview of what model.c does, see the top. Pose: {bone: (pitch, yaw, roll)}, see gen_anim_grunt.py
+
+def pose(t, run=0.0, gape=0.0, head=0.0, crouch=0.0):
+    """t: 0..1, loops; run: trot; gape: open mouth; head: > 0 up; crouch: paws folded"""
+    a, b = math.sin(t * 2 * math.pi), math.sin(t * 4 * math.pi)
+    p = {"chest": (0.05 * run * b + 0.02 * a, 0, 0), "pelvis": (-0.08 * run * b, 0, 0),
+         "head": (head + 0.06 * a, 0.18 * a, 0.22 * a), "jaw": (-gape, 0, 0),
+         "tongue": (-0.10 * a - 0.3 * gape, 0.15 * b, 0), "tongue2": (-0.35 * abs(a), 0.2 * a, 0),
+         "ear.L": (0.25 * max(0.0, b) - 0.5 * gape, 0, 0), "ear.R": (0.25 * max(0.0, -b) - 0.5 * gape, 0, 0),
+         "tail1": (0, 0.45 * a, 0), "tail2": (0, 0.4 * math.sin(t * 2 * math.pi - 1.2), 0),
+         "tail3": (0, 0.5 * math.sin(t * 2 * math.pi - 2.4), 0)}
+    for q, phase in (("FL", 0), ("BR", 0), ("FR", 0.5), ("BL", 0.5)):      # trot: diagonal paws together
+        w = (t + phase) * 2 * math.pi
+        swing, lift = 0.45 * run * math.sin(w), run * max(0.0, math.cos(w))
+        knee = -1.2 * lift - crouch if q[0] == "F" else 0.9 * lift + crouch  # the front knee and the hock fold apart
+        p["thigh." + q] = (swing + (crouch * 0.5 if q[0] == "F" else -crouch * 0.5), 0, 0)
+        p["shin." + q] = (knee, 0, 0)
+        p["foot." + q] = (-knee * 0.4, 0, 0)
+    return p
+
+
+def clips():
+    idle = {f: pose(f / 90, gape=0.08 + 0.06 * math.sin(f / 90 * 6 * math.pi)) for f in range(0, 91, 9)}
+    walk = {f: pose(f / 24, run=1.0, gape=0.2 + 0.1 * math.sin(f / 24 * 4 * math.pi)) for f in range(0, 25, 3)}
+    attack = {0: pose(0), 8: pose(0.1, head=0.25, gape=0.65, crouch=0.6), 14: pose(0.2, head=-0.1, gape=0.75),
+              17: pose(0.3, head=-0.25, gape=-0.2), 24: pose(0.5, head=-0.05, gape=0.45),
+              27: pose(0.6, head=-0.25, gape=-0.2), 36: pose(1)}
+    pain = {0: pose(0, head=0.55, gape=0.5, crouch=0.5), 6: pose(0.2, head=0.2, gape=0.3, crouch=0.25), 12: pose(1)}
+    return {"idle": idle, "walk": walk, "attack": attack, "pain": pain}
+
+
+if __name__ == "__main__":
+    base.NAME, base.SKIP, base.CLIPS = "dog_zombie", (), ("idle", "walk", "attack", "pain")
+    base.BONES, base.weights, base.dress = bones(), weights, dress
+    base.clips = clips
+    base.run()

@@ -434,14 +434,26 @@ void dogTug(float out[3]) {
     for (int i = 0; i < 3; i++) out[i] = tugRnd(k - 1, i) + (tugRnd(k, i) - tugRnd(k - 1, i)) * e;
 }
 
+/* the rhythm of the mauling (game.c bites at 0.4 s, then every second): open 0..1 = jaws spreading for the next
+ * bite, env 0..1 = the thrashing right after one, worry -1..1 = the head whipping side to side in it (~6 Hz) */
+static void pinBite(const Mon *m, float *open, float *env, float *worry) {
+    float el = PIN_TIME - m->pin, u = el < 0.4f ? el + 0.6f : fmodf(el - 0.4f, 1.0f);   /* s since the last bite */
+    *open = u > 0.6f ? fminf(sinf(fminf(1, (u - 0.6f) / 0.28f) * 1.5708f), (1 - u) / 0.1f) : 0;   /* spreads, then snaps shut in 0.1 s */
+    *env = el > 0.4f && u > 0.1f && u < 0.65f ? sinf((u - 0.1f) / 0.55f * 3.14159f) : 0;
+    *worry = *env * sinf((u - 0.1f) * 40);
+}
+
 int monHeld(const Mon *m, float off[3]) {
     if (!m->quad || !m->alive || m->pin <= 0) return 0;
     float k = fmaxf(0, fminf(1, (PIN_TIME - m->pin - 0.12f) / 0.2f)), tg[3];
     dogTug(tg);
     float fx = sinf(m->faceA), fz = cosf(m->faceA);
-    float side = 0.06f * tg[0] * k, along = 0.06f * tg[1] * k;   /* pulls sideways, lunges and draws back */
+    float open, env, worry;
+    pinBite(m, &open, &env, &worry);
+    /* pulls sideways, lunges and draws back; thrashes your arm after each bite, tearing at it */
+    float side = (0.06f * tg[0] + 0.07f * worry) * k, along = (0.06f * tg[1] - 0.06f * env) * k;
     off[0] = fz * side + fx * along;
-    off[1] = 0.03f * tg[2] * k;
+    off[1] = (0.03f * tg[2] + 0.04f * env) * k;
     off[2] = -fx * side + fz * along;
     return 1;
 }
@@ -464,12 +476,14 @@ static void rotAxis(float v[3], float x, float y, float z, float a);
 /* head of the dog pinning you: bowed on the arm, shaking, snapping at each bite. Drawing (AN_HEAD) and head points (dogPt) */
 static float attackPose(Mon *m);
 static float dogTug_(int i) { float tg[3]; dogTug(tg); return tg[i]; }
-static void pinHead(const Mon *m, float *ang, float *roll) {
+static void pinHead(const Mon *m, float *ang, float *roll, float *yaw) {
+    float open, env, worry;
+    pinBite(m, &open, &env, &worry);
     *ang = PIN_HEAD * fminf(1, (PIN_TIME - m->pin) / 0.4f) + 0.6f * 0.15f * attackPose((Mon *)m) + 0.08f * dogTug_(2);
-    float sk = m->strike > 0 ? m->strike / STRIKE_TIME : 0;     /* a short shake at each bite, then the head follows the yank */
     float pp = 1 - shoveT / 0.4f, hit = shoveT > 0 && pp > 0.22f ? sinf((pp - 0.22f) / 0.6f * 3.14159f) * (pp < 0.82f) : 0;   /* your punch (player.c) lands: the head snaps away */
     *ang -= 0.25f * hit;
-    *roll = 0.20f * dogTug_(0) + 0.25f * sk * sinf((1 - sk) * 28) - 0.35f * hit;
+    *roll = 0.20f * dogTug_(0) + 0.30f * worry - 0.35f * hit;
+    *yaw = 0.35f * worry;
 }
 
 /* head point (head + (dx,dy,dz) in the model) in the world */
@@ -486,11 +500,12 @@ void dogPt(const Mon *m, float dx, float dy, float dz, float out[3]) {
         for (int i = 0; i < nPieces[m->type]; i++) {
             const Piece *pc = &pieceTab[m->type][i];
             if (pc->anim != AN_HEAD) continue;
-            float ang, roll;
-            pinHead(m, &ang, &roll);
+            float ang, roll, yaw;
+            pinHead(m, &ang, &roll, &yaw);
             v[0] -= pc->px; v[1] -= pc->py; v[2] -= pc->pz;
             rotAxis(v, 1, 0, 0, ang);
             rotAxis(v, 0, 0, 1, roll);
+            rotAxis(v, 0, 1, 0, yaw);
             v[0] += pc->px; v[1] += pc->py; v[2] += pc->pz;
             break;
         }
@@ -589,13 +604,23 @@ static void animXform(int anim, Mon *m, float swing, float pose, float painP,
              + 0.35f * twitch(t * 0.9f + ph)            /* head twitch */
              + (m->type == 2 ? 0.6f * pose - 0.12f : 0.15f * pose);
         *roll = 0.28f * sinf(t * 0.7f + ph) + 0.25f * twitch(t * 1.3f + ph * 2);
-        if (m->pin > 0) pinHead(m, ang, roll);         /* on top of you: head bowed on the gauntlet, shaking it; the arm follows (player.c) */
+        if (m->pin > 0) {
+            float open, env, worry;
+            pinHead(m, ang, roll, ay);
+            pinBite(m, &open, &env, &worry);
+            *ang -= 0.6f * open;      /* only drawn, not in dogPt: the jaws leave the arm, then slam back onto it */
+            *ay += 0.65f * open;      /* cocked sideways: head on, the nose would hide the open mouth */
+            *roll += 0.45f * open;
+        }                                             /* bowed on the gauntlet, shaking it; the arm follows (player.c) */
         break;
     case AN_JAW:
         *ang = -(0.18f + 0.14f * sinf(t * 9.0f + ph) * (m->seen ? 1 : 0.3f)
                  + 0.5f * fabsf(pose));                /* jaws gaping */
-        if (m->pin > 0)                                /* on top of you: the jaws close on the gauntlet and chew it; at each bite they reopen and snap */
-            *ang = -(0.20f + 0.03f * fabsf(sinf(levelTime * 25)) + 0.35f * fmaxf(0, m->strike) / STRIKE_TIME);
+        if (m->pin > 0) {                              /* on top of you: clamped on the gauntlet, chewing, then spread wide and snapped again */
+            float open, env, worry;
+            pinBite(m, &open, &env, &worry);
+            *ang = -0.50f + 0.80f * open + 0.22f * env * fabsf(sinf(levelTime * 14));
+        }
         break;
     case AN_TORSO:
         *ang = 0.22f + 0.3f * pose - 0.35f * painP + 0.05f * swing;
@@ -698,11 +723,18 @@ static const char *JTNAMES[JT_COUNT] = {"upperarm.L", "upperarm.R", "forearm.L",
                                         "pelvis", "chest", "head", "jaw"};
 #define ATTACK_HIT 18.0f        /* frame of the attack clip where the throw starts */
 
-#define NRIGS 2                 /* the ghoul and the brute, types 0 and 1 */
+#define NRIGS 3                 /* ghoul, brute and dog: types 0, 1, 2 */
+#define MON_DOG 2
+/* the dog: legs FL FR BL BR, thigh shin foot each */
+enum { DG_BODY, DG_CHEST, DG_PELVIS, DG_HEAD, DG_JAW, DG_TONGUE, DG_TONGUE2, DG_EARL, DG_EARR,
+       DG_TAIL1, DG_TAIL2, DG_TAIL3, DG_LEG, DG_COUNT = DG_LEG + 12 };
+static const char *DGNAMES[DG_COUNT] = {"body", "chest", "pelvis", "head", "jaw", "tongue", "tongue2", "ear.L", "ear.R",
+    "tail1", "tail2", "tail3", "thigh.FL", "shin.FL", "foot.FL", "thigh.FR", "shin.FR", "foot.FR",
+    "thigh.BL", "shin.BL", "foot.BL", "thigh.BR", "shin.BR", "foot.BR"};
 
 typedef struct {
     Iqm *q;
-    int ready, clip[CL_COUNT], jt[JT_COUNT];
+    int ready, clip[CL_COUNT], jt[DG_COUNT];
     float *pos, *nrm, *uv;      /* skinned vertices and skin texture coordinates */
 } Rig;
 
@@ -718,8 +750,9 @@ static Rig *monRig(int type) {
     Iqm *q = iqmLoad(path);
     if (!q) return 0;
     int ok = 1;
-    for (int i = 0; i < CL_COUNT; i++) ok &= (r->clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
-    for (int i = 0; i < JT_COUNT; i++) ok &= (r->jt[i] = iqmJoint(q, JTNAMES[i])) >= 0;
+    int dog = type == MON_DOG;                  /* no clips: the game moves its bones (dogPose) */
+    for (int i = 0; !dog && i < CL_COUNT; i++) ok &= (r->clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
+    for (int i = 0; i < (dog ? DG_COUNT : JT_COUNT); i++) ok &= (r->jt[i] = iqmJoint(q, dog ? DGNAMES[i] : JTNAMES[i])) >= 0;
     r->pos = malloc((size_t)q->nvert * 3 * sizeof(float));
     r->nrm = malloc((size_t)q->nvert * 3 * sizeof(float));
     r->uv = malloc((size_t)q->nvert * 2 * sizeof(float));
@@ -741,7 +774,7 @@ static Rig *monRig(int type) {
 #define LOOK_MAX 0.9f           /* how far the head turns towards the player */
 
 /* the legs and head of the corpses, one slot per body */
-static struct Corpse { const Mon *m; float t; Chain leg[2], head; } corpses[MAXMON];
+static struct Corpse { const Mon *m; float t; Chain leg[4], head, tail; } corpses[MAXMON];
 
 static struct Corpse *corpseSlot(const Mon *m, int take) {
     struct Corpse *free_ = 0;
@@ -758,7 +791,7 @@ static struct Corpse *corpseSlot(const Mon *m, int take) {
 /* model space to world, like the drawing in render.c */
 static void rigWorld(const Mon *m, const float l[3], float out[3]) {
     bodyWorld(&m->b, l, out);
-    out[1] += 0.02f + 0.2f * sinf(fminf(1.57f, sqrtf(m->tx * m->tx + m->tz * m->tz))) - monFold(m);
+    out[1] += 0.02f + (m->type == 1 ? 0.26f : 0.2f) * sinf(fminf(1.57f, sqrtf(m->tx * m->tx + m->tz * m->tz))) - monFold(m);
 }
 
 /* world direction from a to b, in model space */
@@ -768,56 +801,65 @@ static void rigDir(const Mon *m, const float a[3], const float b[3], float out[3
     dirLocal(&fr, w, out);
 }
 
+/* the corpse of m, advanced to now: steps of dt to run, fresh = it has just died */
+typedef struct { struct Corpse *c; int fresh, step; float dt, front[3]; } Fall;
+
+static Fall corpseFall(const Mon *m) {
+    Fall f = {.c = corpseSlot(m, 1)};
+    float o[3], fwd[3] = {0, 0, 1}, zero[3] = {0, 0, 0};
+    f.fresh = !f.c->m || levelTime < f.c->t;
+    float dt = f.fresh ? 0 : fminf(levelTime - f.c->t, 0.1f);
+    f.step = (int)ceilf(dt * 90);                               /* small steps: the constraints stay stiff */
+    f.dt = f.step ? dt / (float)f.step : 0;
+    f.c->m = m; f.c->t = levelTime;
+    bodyWorld(&m->b, zero, o);
+    bodyWorld(&m->b, fwd, f.front);
+    for (int k = 0; k < 3; k++) f.front[k] -= o[k];             /* where the knees may fold */
+    return f;
+}
+
+/* a limb of the corpse: the joints b and c (-1 = none) are weights hanging from a, resting on the ground.
+ * tip: the free end at rest; side: +1 the middle joint folds forward, -1 backwards, 0 any way */
+static void corpseLimb(const Fall *f, const Mon *m, const Iqm *q, IqmMat *skin, Chain *ch, int a, int b,
+                       const float tip[3], float side) {
+    const float *ha = q->joint[a].head, *hb = b >= 0 ? q->joint[b].head : tip;
+    float at[3], w[3][3], p[3], rest[3], u[3], bend[3];
+    iqmPoint(skin[a], ha, at);
+    rigWorld(m, at, w[0]);
+    if (f->fresh) {
+        iqmPoint(skin[a], hb, p);
+        rigWorld(m, p, w[1]);
+        if (b >= 0) { iqmPoint(skin[b], tip, p); rigWorld(m, p, w[2]); }
+        chainInit(ch, w[0], w[1], w[2], b >= 0 ? 2 : 1);
+    }
+    for (int k = 0; k < 3; k++) bend[k] = f->front[k] * side;
+    for (int s = 0; s < f->step; s++) chainStep(ch, w[0], side != 0 ? bend : 0, groundH, f->dt);
+    for (int k = 0; k < 3; k++) rest[k] = hb[k] - ha[k];
+    rigDir(m, w[0], ch->p[0], u);
+    iqmAim(skin[a], rest, u, ha, at);
+    if (b < 0) return;
+    for (int k = 0; k < 3; k++) rest[k] = tip[k] - hb[k];
+    rigDir(m, ch->p[0], ch->p[1], u);
+    iqmPoint(skin[a], hb, at);
+    iqmAim(skin[b], rest, u, hb, at);
+}
+
 /* dead: knees, ankles and head are weights hanging from the body, resting on the ground */
 static void rigCorpse(const Rig *r, const Mon *m, IqmMat *skin) {
     const Iqm *q = r->q;
-    struct Corpse *c = corpseSlot(m, 1);
-    int fresh = !c->m || levelTime < c->t;
-    float o[3], knee[3], end[3], w[3][3], front[3], fwd[3] = {0, 0, 1}, zero[3] = {0, 0, 0};
-    float dt = fresh ? 0 : fminf(levelTime - c->t, 0.1f);
-    int step = (int)ceilf(dt * 90);                             /* small steps: the constraints stay stiff */
-    c->m = m; c->t = levelTime;
-    bodyWorld(&m->b, zero, o);
-    bodyWorld(&m->b, fwd, front);
-    for (int k = 0; k < 3; k++) front[k] -= o[k];               /* where the knees may fold */
-
+    Fall f = corpseFall(m);
     for (int i = 0; i < 2; i++) {
         int th = r->jt[JT_THIGH + i], sh = r->jt[JT_SHIN + i], ft = r->jt[JT_FOOT + i];
-        const float *hh = q->joint[th].head, *hk = q->joint[sh].head, *ha = q->joint[ft].head;
-        float hip[3], rest1[3], rest2[3], u[3], v[3];
-        iqmPoint(skin[th], hh, hip);
-        rigWorld(m, hip, w[0]);
-        if (fresh) {
-            iqmPoint(skin[sh], hk, knee);
-            iqmPoint(skin[ft], ha, end);
-            rigWorld(m, knee, w[1]);
-            rigWorld(m, end, w[2]);
-            chainInit(&c->leg[i], w[0], w[1], w[2], 2);
-        }
-        for (int s = 0; s < step; s++) chainStep(&c->leg[i], w[0], front, groundH, dt / (float)step);
-        for (int k = 0; k < 3; k++) { rest1[k] = hk[k] - hh[k]; rest2[k] = ha[k] - hk[k]; }
-        rigDir(m, w[0], c->leg[i].p[0], u);
-        rigDir(m, c->leg[i].p[0], c->leg[i].p[1], v);
-        iqmAim(skin[th], rest1, u, hh, hip);
-        iqmPoint(skin[th], hk, knee);
-        iqmAim(skin[sh], rest2, v, hk, knee);
+        corpseLimb(&f, m, q, skin, &f.c->leg[i], th, sh, q->joint[ft].head, 1);
         memcpy(skin[ft], skin[sh], sizeof(IqmMat));
     }
-
     int hd = r->jt[JT_HEAD];
-    const float *hh = q->joint[hd].head, up[3] = {0, 1, 0};
-    float neck[3], top[3], u[3];
-    iqmPoint(skin[r->jt[JT_CHEST]], hh, neck);
-    rigWorld(m, neck, w[0]);
-    if (fresh) {
-        float crown[3] = {hh[0], hh[1] + 0.3f, hh[2]};
-        iqmPoint(skin[hd], crown, top);
-        rigWorld(m, top, w[1]);
-        chainInit(&c->head, w[0], w[1], 0, 1);
-    }
-    for (int s = 0; s < step; s++) chainStep(&c->head, w[0], 0, groundH, dt / (float)step);
-    rigDir(m, w[0], c->head.p[0], u);
-    iqmAim(skin[hd], up, u, hh, neck);
+    const float *hh = q->joint[hd].head;
+    float crown[3] = {hh[0], hh[1] + 0.3f, hh[2]};
+    IqmMat neck;                                                /* the head hangs where the chest carries it */
+    memcpy(neck, skin[r->jt[JT_CHEST]], sizeof(IqmMat));
+    memcpy(skin[hd], neck, sizeof(IqmMat));
+    corpseLimb(&f, m, q, skin, &f.c->head, hd, -1, crown, 0);
     memcpy(skin[r->jt[JT_JAW]], skin[hd], sizeof(IqmMat));
 }
 
@@ -839,9 +881,125 @@ static void rigLook(const Rig *r, const Mon *m, IqmMat *skin) {
     }
 }
 
+static void animInputs(Mon *m, float *swing, float *pose, float *painP);
+static void animXform(int anim, Mon *m, float swing, float pose, float painP, float *ang, float *roll, float *ay);
+static float twitch(float t);
+
+/* rotation around the point at, like applyRot: pitch first, then roll, then yaw */
+static void about(IqmMat out, const float at[3], float ang, float roll, float ay) {
+    static const float X[3] = {1, 0, 0}, Y[3] = {0, 1, 0}, Z[3] = {0, 0, 1};
+    IqmMat a, b, c;
+    iqmRotation(a, Y, ay, at); iqmRotation(b, Z, roll, at); iqmRotation(c, X, ang, at);
+    IqmMat ab;
+    iqmMul(ab, a, b);
+    iqmMul(out, ab, c);
+}
+
+/* joint j turns on top of what its parent does */
+static void follow(const Iqm *q, IqmMat *skin, int j, const float parent[12], float ang, float ay) {
+    IqmMat turn;
+    about(turn, q->joint[j].head, ang, 0, ay);
+    iqmMul(skin[j], parent, turn);
+}
+
+/* The dog has no clips: body, head, jaw and tail turn by the same angles as its rigid parts (the bite,
+ * the pounce and the pin depend on them); spine, ears, tongue and the three tail joints move on top. */
+static void dogPose(const Rig *r, Mon *m, const LegPose *legs, IqmMat *skin) {
+    const Iqm *q = r->q;
+    const int *jt = r->jt;
+    float swing, pose, painP, ang, roll, ay;
+    animInputs(m, &swing, &pose, &painP);
+    float t = levelTime - (m->alive ? 0 : DIE_TIME - m->die), ph = m->x * 1.7f + m->z;
+    float run = m->alive ? m->moving : 0, breath = m->alive ? sinf(t * 3 + ph) : 0;
+    for (int j = 0; j < q->njoint; j++) { static const float o[3]; about(skin[j], o, 0, 0, 0); }
+
+    float open = 0, env = 0, worry = 0, held = 0;                      /* the mauling (pinBite) */
+    if (m->alive && m->pin > 0) {
+        pinBite(m, &open, &env, &worry);
+        held = fminf(1, (PIN_TIME - m->pin) / 0.3f);
+    }
+
+    animXform(AN_BODY, m, swing, pose, painP, &ang, &roll, &ay);
+    about(skin[jt[DG_BODY]], q->joint[jt[DG_BODY]].head, ang, roll, ay);
+    float flex = 0.08f * run * sinf(m->walkT * 1.6f);                  /* the back arches in the gallop */
+    float arch = 0.10f * env - 0.12f * open;                           /* rears up to bite, then hunches into it */
+    follow(q, skin, jt[DG_CHEST], skin[jt[DG_BODY]], flex + 0.015f * breath + arch, 0.10f * worry);
+    follow(q, skin, jt[DG_PELVIS], skin[jt[DG_BODY]], -flex - arch, -0.20f * worry);   /* hips swing against the head */
+
+    animXform(AN_HEAD, m, swing, pose, painP, &ang, &roll, &ay);
+    if (m->alive && m->seen && m->pin <= 0) {                          /* eyes on you */
+        float a = atan2f(playerX - m->x, playerZ - m->z) - m->faceA;
+        ay += fmaxf(-0.5f, fminf(0.5f, atan2f(sinf(a), cosf(a))));
+    }
+    about(skin[jt[DG_HEAD]], q->joint[jt[DG_HEAD]].head, ang, roll, ay);
+    float jaw, unused;
+    animXform(AN_JAW, m, swing, pose, painP, &jaw, &unused, &unused);
+    follow(q, skin, jt[DG_JAW], skin[jt[DG_HEAD]], jaw, 0);
+    follow(q, skin, jt[DG_TONGUE], skin[jt[DG_JAW]], 0.10f * breath + 0.12f * run * sinf(m->walkT * 1.6f) + 0.3f * worry, 0);
+    follow(q, skin, jt[DG_TONGUE2], skin[jt[DG_TONGUE]], 0.25f * (m->alive ? sinf(t * 5 + ph) : 0), 0);
+    for (int i = 0; i < 2; i++)                                        /* ears flattened when it attacks, twitching */
+        follow(q, skin, jt[DG_EARL + i], skin[jt[DG_HEAD]], -0.5f * fabsf(pose) - 0.35f * twitch(t * 1.6f + ph + i * 2) - 0.6f * held, 0);
+
+    animXform(AN_TAIL, m, swing, pose, painP, &ang, &roll, &ay);
+    ay += 0.5f * held * sinf(t * 11 + ph);                             /* lashing while it has you */
+    follow(q, skin, jt[DG_TAIL1], skin[jt[DG_PELVIS]], 0, ay);
+    follow(q, skin, jt[DG_TAIL2], skin[jt[DG_TAIL1]], 0, m->alive ? 0.35f * sinf(t * 3 + ph - 1.2f) : 0);
+    follow(q, skin, jt[DG_TAIL3], skin[jt[DG_TAIL2]], 0, m->alive ? 0.45f * sinf(t * 3 + ph - 2.4f) : 0);
+
+    static const float X[3] = {1, 0, 0}, Z[3] = {0, 0, 1};
+    for (int l = 0; l < nLegs[m->type]; l++) {
+        const LegGeo *g = &legGeo[m->type][l];
+        const LegPose *p = &legs[l];
+        const int *leg = &jt[DG_LEG + 3 * ((g->hz > 0 ? 0 : 2) + (g->hx > 0 ? 0 : 1))];
+        float hip[3] = {g->hx, g->hy, g->hz}, knee[3] = {g->hx, g->ky, g->kz}, ankle[3] = {g->hx, g->ay, g->az};
+        float swingHip = 0, bend = 0;
+        if (held > 0 && g->hz > 0) {                                   /* front paws rake you, one after the other */
+            float c = fmodf(t * 1.4f + (g->hx > 0 ? 0.5f : 0), 1.0f), lift = c < 0.5f ? sinf(c * 6.2831853f) : 0;
+            swingHip = held * (-0.8f * lift + 0.25f * sinf(c * 6.2831853f));   /* raised forward, dragged back */
+            bend = held * 1.1f * lift;
+        } else if (held > 0) {                                         /* hind paws scrabble for grip as it tears */
+            float sc = env * sinf(t * 25 + (g->hx > 0 ? 3.14159f : 0));
+            swingHip = 0.25f * sc;
+            bend = -0.35f * fabsf(sc) * g->bend;
+        }
+        IqmMat a, b, c;
+        iqmRotation(a, Z, p->roll, hip); iqmRotation(b, X, p->hip + swingHip, hip);
+        iqmMul(skin[leg[0]], a, b);
+        iqmRotation(a, X, p->knee + bend, knee);
+        iqmMul(skin[leg[1]], skin[leg[0]], a);
+        iqmRotation(a, Z, p->footRoll, ankle); iqmRotation(b, X, p->foot, ankle);
+        iqmMul(c, a, b);
+        iqmMul(skin[leg[2]], skin[leg[1]], c);
+    }
+
+    if (m->alive) {
+        struct Corpse *old = corpseSlot(m, 0);
+        if (old) old->m = 0;
+    } else if (m->limp) {                                              /* legs, head and tail drop */
+        Fall f = corpseFall(m);
+        for (int l = 0; l < nLegs[m->type]; l++) {
+            const LegGeo *g = &legGeo[m->type][l];
+            const int *leg = &jt[DG_LEG + 3 * ((g->hz > 0 ? 0 : 2) + (g->hx > 0 ? 0 : 1))];
+            corpseLimb(&f, m, q, skin, &f.c->leg[l], leg[0], leg[1], q->joint[leg[2]].head, (float)g->bend);
+            memcpy(skin[leg[2]], skin[leg[1]], sizeof(IqmMat));
+        }
+        const float *hh = q->joint[jt[DG_HEAD]].head;
+        float nose[3] = {hh[0], hh[1] - 0.1f, hh[2] + 0.45f};
+        memcpy(skin[jt[DG_HEAD]], skin[jt[DG_CHEST]], sizeof(IqmMat));
+        corpseLimb(&f, m, q, skin, &f.c->head, jt[DG_HEAD], -1, nose, 0);
+        static const int HANGS[] = {DG_JAW, DG_EARL, DG_EARR, DG_TONGUE, DG_TONGUE2};
+        for (int i = 0; i < 5; i++) memcpy(skin[jt[HANGS[i]]], skin[jt[DG_HEAD]], sizeof(IqmMat));
+        const float *h3 = q->joint[jt[DG_TAIL3]].head;
+        float end[3] = {h3[0], h3[1] - 0.3f, h3[2] - 0.1f};
+        corpseLimb(&f, m, q, skin, &f.c->tail, jt[DG_TAIL1], jt[DG_TAIL2], end, 0);
+        memcpy(skin[jt[DG_TAIL3]], skin[jt[DG_TAIL2]], sizeof(IqmMat));
+    }
+}
+
 /* skin matrices of this instant */
 static void rigPose(const Rig *r, Mon *m, const LegPose *legs, float painP, IqmMat *skin) {
     const Iqm *q = r->q;
+    if (m->type == MON_DOG) { dogPose(r, m, legs, skin); return; }
     float pose[IQM_MAXJOINTS * IQM_POSE], other[IQM_MAXJOINTS * IQM_POSE];
     float dead = m->alive ? 0 : DIE_TIME - m->die;                      /* seconds since death */
     iqmSample(q, r->clip[CL_IDLE], (levelTime - dead + m->x * 1.7f + m->z) * 30, 1, pose);

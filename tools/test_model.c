@@ -112,10 +112,61 @@ static void testRig(int type) {
     assert(fabsf(after[0] - rest[0] - 1) < 0.01f && fabsf(after[1] - rest[1]) < 0.01f);
 }
 
+/* the dog: every mesh has its color, the legs follow the gait, a corpse keeps its bones joined */
+static void testDog(void) {
+    const Rig *r = monRig(MON_DOG);
+    assert(r && r->q->njoint <= IQM_MAXJOINTS);
+    Mon g; memset(&g, 0, sizeof(g)); g.type = MON_DOG; g.h = 1.3f; g.alive = 1;
+    float lo, hi;
+    monSpan(&g, &lo, &hi);
+    modelGet(MON_DOG);
+    for (int k = 0; k < r->q->nmesh; k++) {
+        int i = 0;
+        while (i < nPieces[MON_DOG] && strcmp(pieceTab[MON_DOG][i].part, r->q->mesh[k].name)) i++;
+        if (i == nPieces[MON_DOG]) { printf("dog mesh %s has no .parts line\n", r->q->mesh[k].name); exit(1); }
+    }
+    assert(nLegs[MON_DOG] == 4 && lo < 0.1f && hi > 1.1f && hi < 1.6f);
+
+    IqmMat skin[IQM_MAXJOINTS];
+    LegPose legs[4] = {{0}};
+    legs[0].hip = 0.6f;
+    dogPose(r, &g, legs, skin);
+    int l = (legGeo[MON_DOG][0].hz > 0 ? 0 : 2) + (legGeo[MON_DOG][0].hx > 0 ? 0 : 1), j = r->jt[DG_LEG + 3 * l + 2];
+    float at[3];
+    iqmPoint(skin[j], r->q->joint[j].head, at);
+    assert(fabsf(at[2] - r->q->joint[j].head[2]) > 0.2f);             /* the right paw moved */
+
+    /* mauling: jaws spread just before a bite, snap on it, then the head whips; the front paws rake */
+    float open, env, worry;
+    g.pin = PIN_TIME - 1.28f; pinBite(&g, &open, &env, &worry); assert(open > 0.95f && env == 0);
+    g.pin = PIN_TIME - 1.39f; pinBite(&g, &open, &env, &worry); assert(open < 0.2f);       /* already snapping shut */
+    g.pin = PIN_TIME - 1.41f; pinBite(&g, &open, &env, &worry); assert(open == 0);
+    g.pin = PIN_TIME - 1.75f; pinBite(&g, &open, &env, &worry); assert(env > 0.9f);
+    memset(legs, 0, sizeof(legs));
+    float up = 0;
+    for (int i = 0; i < 40; i++) {
+        levelTime += 1.0f / 30;
+        dogPose(r, &g, legs, skin);
+        iqmPoint(skin[j], r->q->joint[j].head, at);
+        up = fmaxf(up, fabsf(at[2] - r->q->joint[j].head[2]));
+    }
+    assert(up > 0.1f);
+    g.pin = 0;
+
+    g.alive = 0; g.limp = 1; g.die = DIE_TIME - 1;
+    for (int i = 0; i < 90; i++) { levelTime += 1.0f / 30; dogPose(r, &g, legs, skin); }
+    int th = r->jt[DG_LEG], sh = r->jt[DG_LEG + 1];
+    float a[3], b[3];
+    iqmPoint(skin[th], r->q->joint[sh].head, a);
+    iqmPoint(skin[sh], r->q->joint[sh].head, b);
+    for (int k = 0; k < 3; k++) assert(fabsf(a[k] - b[k]) < 0.01f);    /* the knee stays one knee */
+}
+
 int main(void) {
     int vi, ti, ni;
     testRig(0);
     testRig(1);
+    testDog();
 
     /* vertex indices: all OBJ forms, first token only */
     assert(*faceIdx("12/34/56", &vi, &ti, &ni) == 0 && vi == 12 && ti == 34 && ni == 56);

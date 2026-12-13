@@ -56,8 +56,8 @@ def bones():
     return out
 
 
-def weights(part, z):
-    side = part[-1]
+def weights(part, v):
+    side, z = part[-1], v.z
     for prefix, bone in (("k_hand", "hand."), ("k_digit", "fingers."), ("k_tip", "tips."), ("k_claw", "tips."),
                          ("k_thumb", "thumb."), ("k_shackle", "forearm."), ("k_boot", "foot."), ("k_talon", "foot.")):
         if part.startswith(prefix):

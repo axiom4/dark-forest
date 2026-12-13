@@ -51,8 +51,8 @@ def ramp(z, mid, half, low, high):
     return [(low, 1 - k), (high, k)]
 
 
-def weights(part, z):
-    side = part[-1]
+def weights(part, v):
+    side, z = part[-1], v.z
     if part.startswith(("g_leg", "g_foot", "g_strip", "g_talon")):
         if z < 0.35:
             return ramp(z, 0.15, 0.04, "foot." + side, "shin." + side)
@@ -561,7 +561,7 @@ def build():
     for o in parts:
         groups = {}
         for v in o.data.vertices:
-            for bone, w in weights(o.name, v.co.z):
+            for bone, w in weights(o.name, v.co):
                 if w > 0:
                     if bone not in groups:
                         groups[bone] = o.vertex_groups.new(name=bone)
@@ -582,8 +582,9 @@ def build():
                 pb.rotation_mode = 'QUATERNION'
                 pb.rotation_quaternion = rest.inverted() @ world @ rest
                 pb.keyframe_insert('rotation_quaternion', frame=f)
-    arm.animation_data.action = bpy.data.actions["walk"]
-    bpy.context.scene.frame_end = 48
+    arm.animation_data.action = bpy.data.actions.get("walk") or bpy.data.actions[CLIPS[0]]
+    bpy.context.scene.frame_start = 0
+    bpy.context.scene.frame_end = int(arm.animation_data.action.frame_range[1])     # play loops one cycle
     bpy.ops.wm.save_as_mainfile(filepath=blend())
     print("  wrote", blend())
 
