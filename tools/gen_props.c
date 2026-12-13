@@ -215,7 +215,7 @@ static void buildModels(void) {
     whiteT = texGet("white");
     GLuint barkT = texGet("bark"), stoneT = texGet("stone"), rockT = texGet("rock");
     for (int v = 0; v < 3; v++) {
-        /* black fir: trunk + tiers of jagged drooping needles */
+        /* black fir: trunk + whorls of drooping boughs with upturned tips */
         rs = 100 + v * 7;
         L_pine[v] = glGenLists(1);
         glNewList(L_pine[v], GL_COMPILE);
@@ -223,34 +223,67 @@ static void buildModels(void) {
         glColor3f(0.50f, 0.46f, 0.42f);
         cyl(v3(0, -0.4f, 0), v3(0, 8.6f, 0), 0.34f, 0.05f, 7);
         glBindTexture(GL_TEXTURE_2D, whiteT);   /* = no texture, for the shader too */
-        int layers = 7 + v;
+        int layers = 11 + v;
         for (int k = 0; k < layers; k++) {
-            float y = 1.7f + k * (6.6f / layers), R = 2.6f * (1 - (float)k / (layers + 0.5f)) + 0.3f;
-            float top = y + 1.6f;
-            int seg = 14;
-            float rim[15][3];
-            for (int s = 0; s <= seg; s++) {
-                float an = (s % seg) * 6.2831853f / seg;
-                float rj = R * (0.75f + 0.45f * rr()), droop = 0.25f + 0.5f * rr();
-                if (s == seg) { rim[s][0] = rim[0][0]; rim[s][1] = rim[0][1]; rim[s][2] = rim[0][2]; break; }
-                rim[s][0] = cosf(an) * rj; rim[s][1] = y - droop; rim[s][2] = sinf(an) * rj;
-            }
+            float f = (float)k / layers, y = 1.5f + k * (6.8f / layers), R = 2.7f * (1 - 0.92f * f) + 0.2f;
+            /* dark heart: the trunk does not show through the whole crown */
             glBegin(GL_TRIANGLES);
-            for (int s = 0; s < seg; s++) {
-                float g = 0.75f + 0.5f * rr();
-                glColor3f(0.07f * g, 0.12f * g, 0.10f * g);
+            for (int q = 0; q < 7; q++) {
+                glColor3f(0.030f, 0.052f, 0.045f);
                 glNormal3f(0, 1, 0);
-                glVertex3f(0, top, 0);
-                for (int q = 0; q < 2; q++) {
-                    float *r_ = rim[s + q];
-                    V3 n = vnorm(v3(r_[0], 0.8f, r_[2]));
-                    glNormal3f(n.x, n.y, n.z);
-                    glVertex3f(r_[0], r_[1], r_[2]);
+                glVertex3f(0, y + 1.0f, 0);
+                for (int e = 0; e < 2; e++) {
+                    float an = (q + e) * 6.2831853f / 7 + k;
+                    glNormal3f(cosf(an), 0.6f, sinf(an));
+                    glVertex3f(cosf(an) * R * 0.42f, y - 0.05f, sinf(an) * R * 0.42f);
                 }
             }
             glEnd();
+            int nb = 9 - (int)(f * 4);
+            float a0 = rr() * 6.2831853f;
+            for (int b = 0; b < nb; b++) {
+                float an = a0 + b * 6.2831853f / nb + (rr() - 0.5f) * 0.45f, ca = cosf(an), sa = sinf(an);
+                float len = R * (0.75f + 0.45f * rr()), droop = len * (0.22f + 0.22f * rr()), g = 0.75f + 0.5f * rr();
+                float y0 = y + 0.30f + (rr() - 0.5f) * 0.25f;
+                /* spine at t: out along the bough, down, then up again at the tip */
+#define SPY(t) (y0 - droop * (2.0f * (t) - 1.25f * (t) * (t)))
+                glBegin(GL_TRIANGLES);
+                for (int i = 0; i < 6; i++) {                       /* twigs, narrower towards the tip */
+                    float t0 = i * 0.16f, t1 = t0 + 0.20f, tm = t0 + 0.25f;
+                    float w = len * 0.28f * (1 - 0.65f * t0);
+                    for (int side = -1; side <= 1; side += 2) {
+                        float tx = ca * len * tm - sa * side * w, tz = sa * len * tm + ca * side * w;
+                        glColor3f(0.050f * g, 0.090f * g, 0.078f * g);
+                        glNormal3f(ca * 0.45f - sa * side * 0.35f, 0.85f, sa * 0.45f + ca * side * 0.35f);
+                        glVertex3f(ca * len * t0, SPY(t0), sa * len * t0);
+                        glVertex3f(ca * len * t1, SPY(t1), sa * len * t1);
+                        glColor3f(0.105f * g, 0.180f * g, 0.135f * g);          /* young needles at the ends */
+                        glVertex3f(tx, SPY(tm) - w * 0.45f, tz);
+                    }
+                }
+                glColor3f(0.075f * g, 0.130f * g, 0.105f * g);
+                glNormal3f(ca * 0.5f, 0.85f, sa * 0.5f);
+                glVertex3f(ca * len * 0.80f - sa * len * 0.05f, SPY(0.80f), sa * len * 0.80f + ca * len * 0.05f);
+                glVertex3f(ca * len * 0.80f + sa * len * 0.05f, SPY(0.80f), sa * len * 0.80f - ca * len * 0.05f);
+                glColor3f(0.120f * g, 0.200f * g, 0.150f * g);
+                glVertex3f(ca * len * 1.12f, SPY(1.12f), sa * len * 1.12f);
+                glEnd();
+#undef SPY
+            }
         }
-        glEnable(GL_TEXTURE_2D);
+        /* spire */
+        glBegin(GL_TRIANGLES);
+        for (int q = 0; q < 6; q++) {
+            glColor3f(0.075f, 0.130f, 0.105f);
+            glNormal3f(0, 1, 0);
+            glVertex3f(0, 9.3f, 0);
+            for (int e = 0; e < 2; e++) {
+                float an = (q + e) * 6.2831853f / 6;
+                glNormal3f(cosf(an), 0.5f, sinf(an));
+                glVertex3f(cosf(an) * 0.34f, 7.9f, sinf(an) * 0.34f);
+            }
+        }
+        glEnd();
         glEndList();
 
         /* dead tree: recursive twisted branches + roots */
