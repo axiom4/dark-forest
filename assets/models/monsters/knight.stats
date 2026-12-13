@@ -1,0 +1,22 @@
+# brute: slow, hits hard
+health       60
+speed        2.6
+stagger      1
+sight        18
+attack       melee
+reach        2.2
+projspeed    0
+windup       0.55
+cooldown     1.1
+damage       15
+knockback    14
+ghost        0
+fly          0         1 = flies over trees and obstacles
+altitude     0         height it circles at when not attacking (m)
+flutter      0         jerky flight (0..1, flyers only)
+drain        0         share of the damage dealt that returns to it as health
+mass         150
+radius       0.5
+height       3.27
+accel        4
+perch        0

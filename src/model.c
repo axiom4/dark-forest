@@ -1,0 +1,1013 @@
+/* 3D MONSTER MODELS — OBJ loader + part animation.
+ *
+ * The OBJ files (assets/models/monsters) are exported from Blender
+ * (tools/gen_models.py): each part
+ * of the body is an "o <name>" group.
+ * On load the coordinates are rotated 180° around Y so
+ * the final model space is: Y up, feet at y=0, FRONT +Z.
+ *
+ * All monsters are undead: staggering gait, arms stretched
+ * forward, lolling head, nervous twitches, glowing red eyes,
+ * rotten skin ("flesh" texture projected with glTexGen in model
+ * space) and an additive spectral halo around the body.
+ * The wraith (type 3, wraith.obj) is translucent and its cloak ripples.
+ *
+ * Animations are combinations of rotations around pivots declared
+ * in assets/models/monsters/<name>.parts, one file per monster type. */
+#include "forest.h"
+
+/* ------------------------------------------------------------------ */
+/* OBJECTS (MPart/Model types in forest.h)                              */
+
+#define NMTYPES NMONTYPES
+static const char *MNAMES[NMTYPES] = {"grunt", "knight", "dog_zombie", "wraith", "crow", "bat"};
+const char *monName(int type) { return type >= 0 && type < NMTYPES ? MNAMES[type] : "?"; }
+static Model models[NMTYPES];
+static int modelReady[NMTYPES];
+
+/* ------------------------------------------------------------------ */
+/* PIVOTS + PART COLORS (assets/models/monsters/<name>.parts)          */
+
+#define AN_STATIC  0
+#define AN_LEGL    1   /* left leg            (X axis) */
+#define AN_LEGR    2   /* right leg           (X axis) */
+#define AN_ARML    3   /* left arm            (X axis) */
+#define AN_ARMR    4   /* right arm + weapon  (X axis) */
+#define AN_HEAD    5   /* head                (X axis + roll) */
+#define AN_TORSO   6   /* torso               (X axis) */
+#define AN_BODY    7   /* quadruped body      (X axis, breathing) */
+#define AN_TAIL    8   /* tail                (Y axis) */
+#define AN_JAW     9   /* jaw: follows the head and opens (X axis) */
+#define AN_CLOAK  10   /* cloak: ripples vertex by vertex (wraith) */
+#define AN_REACH  11   /* sleeve reaching out towards the player (wraith) */
+#define AN_WINGL  12   /* left wing: beats around the shoulder (Z axis) */
+#define AN_WINGR  13   /* right wing */
+static const char *ANAMES[] = {"static", "legL", "legR", "armL", "armR", "head",
+                               "torso", "body", "tail", "jaw", "cloak", "reach", "wingL", "wingR"};
+
+typedef struct {
+    char part[32];
+    float px, py, pz;      /* rotation pivot */
+    int anim;
+    float r, g, b;
+    int glow;              /* 1 = emissive (no lighting, pulses) */
+    int leg, foot;         /* jointed leg (index in legGeo, -1 = no); 1 = shoe or paw, rotates at the ankle; on the arm: hand */
+    MPart shin;            /* half below the knee or elbow */
+} Piece;
+
+#define MAXPIECES 40
+static Piece pieceTab[NMTYPES][MAXPIECES];
+static int nPieces[NMTYPES];
+/* .parts options: "texture <name> <repeats/m>" (detail projected
+ * along the three axes instead of rotten skin), "halo 0" (no spectral halo) */
+static char texName[NMTYPES][32];
+static float texRep[NMTYPES];
+static int noHalo[NMTYPES];
+/* "knee <knee> <ankle>" (heights in m): jointed legs, see legs.c */
+static LegGeo legGeo[NMTYPES][4];
+static int nLegs[NMTYPES];
+static float elbowY[NMTYPES];   /* "elbow <height>": when dead the arms bend there; 0 = they do not give way */
+const LegGait monGait[3] = {
+    {0.44f, 1.78f, 0.12f, {1, 0.75f}, {0, 0.5f}},                   /* the ghoul limps: the right leg takes short steps */
+    {0.52f, 2.14f, 0.13f, {1, 0.80f}, {0, 0.5f}},
+    {0.36f, 2.05f, 0.14f, {1, 1, 1, 1}, {0, 0, 0.5f, 0.5f}},        /* trot: diagonal paws */
+};
+
+static MPart *partFind(Model *md, const char *name);
+static void buildLegs(int type, Model *md, float knee, float ankle);
+static void buildArms(int type, Model *md);
+
+/* lines "part px py pz animation r g b light"; warns if the parts of the
+ * file and those of the model do not match */
+static void loadParts(int type, Model *md) {
+    char path[160], line[256];
+    snprintf(path, sizeof(path), "assets/models/monsters/%s.parts", MNAMES[type]);
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "model: missing %s\n", path); return; }
+    int ln = 0, n = 0;
+    float knee = 0, ankle = 0;
+    while (fgets(line, sizeof(line), f)) {
+        ln++;
+        char nm[32], an[16];
+        Piece pc = {.leg = -1};
+        int k = sscanf(line, "%31s %f %f %f %15s %f %f %f %d", nm, &pc.px, &pc.py, &pc.pz, an,
+                       &pc.r, &pc.g, &pc.b, &pc.glow);
+        if (k <= 0 || nm[0] == '#') continue;
+        if (!strcmp(nm, "texture")) {
+            if (sscanf(line, "%*s %31s %f", texName[type], &texRep[type]) != 2 || texRep[type] <= 0) {
+                fprintf(stderr, "%s:%d: texture <name> <repeats>\n", path, ln);
+                texName[type][0] = 0;
+            }
+            continue;
+        }
+        if (!strcmp(nm, "knee")) {
+            if (sscanf(line, "%*s %f %f", &knee, &ankle) != 2 || ankle <= 0 || knee <= ankle) {
+                fprintf(stderr, "%s:%d: knee <knee> <ankle>, in meters\n", path, ln);
+                knee = 0;
+            }
+            continue;
+        }
+        if (!strcmp(nm, "elbow")) {
+            if (sscanf(line, "%*s %f", &elbowY[type]) != 1 || elbowY[type] <= 0) {
+                fprintf(stderr, "%s:%d: elbow <elbow>, in meters\n", path, ln);
+                elbowY[type] = 0;
+            }
+            continue;
+        }
+        if (!strcmp(nm, "halo")) { int h = 1; sscanf(line, "%*s %d", &h); noHalo[type] = !h; continue; }
+        if (k != 9) { fprintf(stderr, "%s:%d: 9 fields needed\n", path, ln); continue; }
+        pc.anim = -1;
+        for (int a = 0; a < (int)(sizeof(ANAMES) / sizeof(*ANAMES)); a++)
+            if (!strcmp(an, ANAMES[a])) pc.anim = a;
+        if (pc.anim < 0) { fprintf(stderr, "%s:%d: unknown animation '%s'\n", path, ln, an); continue; }
+        if (n >= MAXPIECES) { fprintf(stderr, "%s:%d: too many parts (max %d)\n", path, ln, MAXPIECES); break; }
+        MPart *mp = partFind(md, nm);
+        if (!mp || !mp->ntri) fprintf(stderr, "%s:%d: part '%s' missing from the model\n", path, ln, nm);
+        snprintf(pc.part, sizeof(pc.part), "%s", nm);
+        pieceTab[type][n++] = pc;
+    }
+    fclose(f);
+    nPieces[type] = n;
+    if (knee > 0) buildLegs(type, md, knee, ankle);
+    if (elbowY[type] > 0) buildArms(type, md);
+    for (int i = 0; i < md->nparts; i++) {
+        if (!md->parts[i].ntri) continue;
+        int used = 0;
+        for (int j = 0; j < n; j++) used |= !strcmp(pieceTab[type][j].part, md->parts[i].name);
+        if (!used) fprintf(stderr, "%s: model part '%s' not listed (it is not drawn)\n",
+                           path, md->parts[i].name);
+    }
+}
+
+#define MAXPARTS ((int)(sizeof(((Model *)0)->parts) / sizeof(MPart)))
+
+static MPart *partAdd(Model *md, const char *name) {
+    if (md->nparts >= MAXPARTS) return &md->parts[MAXPARTS - 1];
+    MPart *p = &md->parts[md->nparts++];
+    snprintf(p->name, 32, "%s", name);
+    p->ntri = 0; p->data = 0; p->rgb = 0; p->list = 0;
+    return p;
+}
+
+static MPart *partFind(Model *md, const char *name) {
+    for (int k = 0; k < md->nparts; k++)
+        if (!strcmp(md->parts[k].name, name)) return &md->parts[k];
+    return 0;
+}
+
+/* splits a part at height y; straddling triangles stay in both, so bending does not open a gap */
+static void splitAt(MPart *up, MPart *low, float y, float over) {
+    int nu = 0;
+    low->data = malloc((size_t)up->ntri * 18 * sizeof(float));
+    if (up->rgb) low->rgb = malloc((size_t)up->ntri * 3 * sizeof(float));
+    for (int t = 0; t < up->ntri; t++) {
+        float *d = up->data + t * 18, cy = (d[1] + d[7] + d[13]) / 3;
+        if (cy < y + over) {
+            memcpy(low->data + low->ntri * 18, d, 18 * sizeof(float));
+            if (up->rgb) memcpy(low->rgb + low->ntri * 3, up->rgb + t * 3, 3 * sizeof(float));
+            low->ntri++;
+        }
+        if (cy > y - over) {
+            memmove(up->data + nu * 18, d, 18 * sizeof(float));
+            if (up->rgb) memmove(up->rgb + nu * 3, up->rgb + t * 3, 3 * sizeof(float));
+            nu++;
+        }
+    }
+    up->ntri = nu;
+}
+
+void modelSplit(Model *md, const char *name, const char *low, float y) {
+    if (partFind(md, low) || !partFind(md, name)) return;
+    MPart *l = partAdd(md, low);
+    splitAt(partFind(md, name), l, y, 0.02f);
+}
+
+/* mean z of the part around height y */
+static float midZ(const MPart *p, float y) {
+    float s = 0;
+    int n = 0;
+    for (int i = 0; i < p->ntri * 3; i++)
+        if (fabsf(p->data[i * 6 + 1] - y) < 0.06f) { s += p->data[i * 6 + 2]; n++; }
+    return n ? s / n : 0;
+}
+
+/* one leg for each pivot with legL/legR animation; left ones first, as in monGait */
+static void buildLegs(int type, Model *md, float knee, float ankle) {
+    for (int pass = AN_LEGL; pass <= AN_LEGR; pass++)
+        for (int i = 0; i < nPieces[type]; i++) {
+            Piece *pc = &pieceTab[type][i];
+            MPart *p = partFind(md, pc->part);
+            if (pc->anim != pass || !p || !p->ntri) continue;
+            float top = -1e9f, low = 1e9f;
+            for (int k = 0; k < p->ntri * 3; k++) { top = fmaxf(top, p->data[k * 6 + 1]); low = fminf(low, p->data[k * 6 + 1]); }
+            pc->foot = top < knee && low < ankle;
+            int l = 0;
+            while (l < nLegs[type] && (fabsf(legGeo[type][l].hx - pc->px) > 1e-5f || fabsf(legGeo[type][l].hz - pc->pz) > 1e-5f)) l++;
+            if (l == nLegs[type]) {
+                if (l == 4 || pc->foot) { fprintf(stderr, "%s: part '%s' has no leg\n", MNAMES[type], pc->part); continue; }
+                LegGeo *g = &legGeo[type][nLegs[type]++];
+                *g = (LegGeo){pc->px, pc->py, pc->pz, knee, midZ(p, knee), ankle, midZ(p, ankle), 1};
+                if (g->kz < (g->hz + g->az) / 2 - 0.02f) g->bend = -1;      /* dog elbow: bends backwards */
+            }
+            pc->leg = l;
+            if (!pc->foot) splitAt(p, &pc->shin, knee, 0.05f);
+        }
+}
+
+/* arms: parts straddling the elbow are split, those fully below follow the forearm */
+static void buildArms(int type, Model *md) {
+    for (int i = 0; i < nPieces[type]; i++) {
+        Piece *pc = &pieceTab[type][i];
+        MPart *p = partFind(md, pc->part);
+        if ((pc->anim != AN_ARML && pc->anim != AN_ARMR) || !p || !p->ntri) continue;
+        float top = -1e9f;
+        for (int k = 0; k < p->ntri * 3; k++) top = fmaxf(top, p->data[k * 6 + 1]);
+        pc->foot = top < elbowY[type];
+        if (!pc->foot) splitAt(p, &pc->shin, elbowY[type], 0.05f);
+    }
+}
+
+/* Rotate 180° around Y: (x,y,z) → (-x,y,-z). Needed because Blender
+ * exports the model front on -Z and we want the front on +Z. */
+#define BAKEX(x) (-(x))
+#define BAKEZ(z) (-(z))
+
+/* z_paws / z_claws contain all four paws: each triangle
+ * goes into the sub-part of its quadrant (F/B = front/back, L/R). The
+ * same for the bone splinters of the paws, the lower part of z_spine. */
+static MPart *splitTarget(Model *md, MPart *cur, float cx, float cy, float cz) {
+    if (strcmp(cur->name, "z_paws") && strcmp(cur->name, "z_claws") && (strcmp(cur->name, "z_spine") || cy > 0.6f)) return cur;
+    char name[32];
+    snprintf(name, sizeof(name), "%s_%c%c", cur->name,
+             cz > 0 ? 'F' : 'B', cx > 0 ? 'L' : 'R');
+    MPart *p = partFind(md, name);
+    return p ? p : partAdd(md, name);
+}
+
+/* Reads with objParse (objmesh.c); each "o"/"g" group is a part, in file
+ * order. withColor: one color per triangle from the material Kd (r<0 =
+ * none). Not for monsters: drawMonModel decides their color. */
+static Model *modelParse(const char *path, int withColor) {
+    ObjMesh o;
+    if (!objParse(path, &o)) { objFree(&o); return 0; }
+    Model *md = calloc(1, sizeof(Model));
+    int *dst = malloc(sizeof(int) * (size_t)o.ntri), *gpart = malloc(sizeof(int) * (size_t)(o.ng + 1));
+    if (!md || !dst || !gpart) { free(md); free(dst); free(gpart); objFree(&o); return 0; }
+    int cnt[MAXPARTS] = {0}, col[MAXPARTS] = {0}, g = 0;
+    /* 1: destination part of each triangle (paws are split by quadrant) */
+    for (int t = 0; t < o.ntri; t++) {
+        while (g <= o.grp[t]) { gpart[g] = (int)(partAdd(md, o.gname[g]) - md->parts); g++; }
+        dst[t] = -1;
+        if (o.grp[t] < 0) continue;                      /* faces before any o/g */
+        const float *d = o.v + (size_t)t * 33;
+        MPart *p = splitTarget(md, &md->parts[gpart[o.grp[t]]],
+                               BAKEX(d[0] + d[11] + d[22]), (d[1] + d[12] + d[23]) / 3, BAKEZ(d[2] + d[13] + d[24]));
+        dst[t] = (int)(p - md->parts);
+        cnt[dst[t]]++;
+        col[dst[t]] |= withColor && o.mat[t] >= 0;
+    }
+    while (g < o.ng) partAdd(md, o.gname[g++]);           /* groups without faces at the end */
+    for (int k = 0; k < md->nparts; k++) {
+        MPart *p = &md->parts[k];
+        if (cnt[k]) p->data = malloc((size_t)cnt[k] * 18 * sizeof(float));
+        if (col[k]) p->rgb = malloc((size_t)cnt[k] * 3 * sizeof(float));
+        if (cnt[k] && (!p->data || (col[k] && !p->rgb))) cnt[k] = 0, free(p->data), free(p->rgb), p->data = p->rgb = 0;
+    }
+    /* 2: copy rotated 180° around Y */
+    for (int t = 0; t < o.ntri; t++) {
+        if (dst[t] < 0 || !cnt[dst[t]]) continue;
+        MPart *p = &md->parts[dst[t]];
+        const float *s = o.v + (size_t)t * 33;
+        float *d = p->data + (size_t)p->ntri * 18;
+        for (int q = 0; q < 3; q++, s += 11, d += 6) {
+            d[0] = BAKEX(s[0]); d[1] = s[1]; d[2] = BAKEZ(s[2]);
+            d[3] = BAKEX(s[3]); d[4] = s[4]; d[5] = BAKEZ(s[5]);
+        }
+        if (p->rgb) {
+            float *c = p->rgb + (size_t)p->ntri * 3;
+            if (o.mat[t] >= 0) memcpy(c, o.m[o.mat[t]].kd, 3 * sizeof(float));
+            else c[0] = -1, c[1] = c[2] = 0;
+        }
+        p->ntri++;
+    }
+    free(dst); free(gpart); objFree(&o);
+    return md;
+}
+
+Model *modelGet(int type) {
+    if (type < 0 || type >= NMTYPES) return 0;
+    if (modelReady[type]) return &models[type];
+    modelReady[type] = 1;
+    char path[160];
+    snprintf(path, sizeof(path), "assets/models/monsters/%s.obj", MNAMES[type]);
+    Model *m = modelParse(path, 0);
+    if (m) {
+        models[type] = *m;
+        free(m);
+        if (!models[type].nparts)
+            fprintf(stderr, "model: %s without parts\n", path);
+    } else {
+        fprintf(stderr, "model: loading failed %s\n", path);
+    }
+    loadParts(type, &models[type]);
+    return &models[type];
+}
+
+/* Part geometry in a display list (compiled on the first
+ * call): the zombie dog has ~40k triangles and is drawn twice. */
+static void partDraw(MPart *p) {
+    if (!p->list) {
+        p->list = glGenLists(1);
+        glNewList(p->list, GL_COMPILE);
+        glBegin(GL_TRIANGLES);
+        const float *d = p->data;
+        for (int t = 0; t < p->ntri; t++, d += 18) {
+            if (p->rgb && p->rgb[t * 3] >= 0) glColor3fv(p->rgb + t * 3);
+            glNormal3f(d[3], d[4], d[5]);  glVertex3f(d[0], d[1], d[2]);
+            glNormal3f(d[9], d[10], d[11]); glVertex3f(d[6], d[7], d[8]);
+            glNormal3f(d[15], d[16], d[17]); glVertex3f(d[12], d[13], d[14]);
+        }
+        glEnd();
+        glEndList();
+    }
+    glCallList(p->list);
+}
+
+Model *weaponModel(int w) {
+    static Model wm[4];
+    static int ready[4];
+    if (w < 0 || w > 3) return 0;
+    if (!ready[w]) {
+        ready[w] = 1;
+        static const char *names[4] = {"weapons/w_axe", "weapons/w_pistol", "weapons/w_shotgun", "player/hero"};
+        char path[160];
+        snprintf(path, sizeof(path), "assets/models/%s.obj", names[w]);
+        Model *m = modelParse(path, 1);
+        if (m) { wm[w] = *m; free(m); }
+        else fprintf(stderr, "model: loading failed %s\n", path);
+    }
+    return &wm[w];
+}
+
+void modelPart(Model *md, const char *name) {
+    MPart *p = partFind(md, name);
+    if (p && p->ntri) partDraw(p);
+}
+
+/* ------------------------------------------------------------------ */
+/* ANIMATION                                                           */
+
+/* nervous twitch: almost always 0, now and then a brief peak */
+static float twitch(float t) {
+    float s = sinf(t);
+    return s > 0.97f ? (s - 0.97f) / 0.03f : 0;
+}
+
+/* Attack pose in a single number: from 0 to -1 while winding up (arms
+ * raised, torso back), then the strike snaps to +0.6 (lunge) in 0.07s
+ * and returns to 0 in recovery. */
+static float attackPose(Mon *m) {
+    if (!m->alive) return 0;
+    if (m->wind > 0 && m->windMax > 0) {
+        float w = 1 - m->wind / m->windMax;
+        return -(w * w * (3 - 2 * w));
+    }
+    if (m->strike > 0) {
+        float e = 1 - m->strike / STRIKE_TIME;
+        return e < 0.3f ? -1.0f + 1.6f * (e / 0.3f) : 0.6f * (1 - (e - 0.3f) / 0.7f);
+    }
+    return 0;
+}
+
+int monArm(int type, float *shx, float *shy, float *arm, float *fore) {
+    Model *md = modelGet(type);
+    float low = 1e9f;
+    for (int i = 0; md && elbowY[type] > 0 && i < nPieces[type]; i++) {
+        Piece *pc = &pieceTab[type][i];
+        MPart *p = pc->anim == AN_ARML ? partFind(md, pc->part) : 0;
+        for (int k = 0; p && k < p->ntri * 3; k++) low = fminf(low, p->data[k * 6 + 1]);
+        if (p) { *shx = pc->px; *shy = pc->py; }
+    }
+    if (low > 1e8f) return 0;
+    *arm = *shy - elbowY[type]; *fore = elbowY[type] - low;
+    return *arm > 0.1f && *fore > 0.1f;
+}
+
+/* head = first "head" part of the .parts; horn = tip of another part that rises above it */
+void monHead(int type, float head[3], float *r, float horn[3]) {
+    Model *md = modelGet(type);
+    float lo[3], hi[3];
+    int found = 0;
+    *r = 0; horn[1] = 0;
+    for (int i = 0; md && i < nPieces[type]; i++) {
+        MPart *p = pieceTab[type][i].anim == AN_HEAD ? partFind(md, pieceTab[type][i].part) : 0;
+        if (!p || !p->ntri) continue;
+        for (int k = 0; k < p->ntri * 3; k++) {
+            const float *v = p->data + k * 6;
+            if (found) { if (v[1] > hi[1] + 0.05f && v[1] > horn[1]) { horn[0] = fabsf(v[0]); horn[1] = v[1]; horn[2] = v[2]; } continue; }
+            for (int a = 0; a < 3; a++) { lo[a] = k ? fminf(lo[a], v[a]) : v[a]; hi[a] = k ? fmaxf(hi[a], v[a]) : v[a]; }
+        }
+        if (found) continue;
+        found = 1;
+        for (int a = 0; a < 3; a++) { head[a] = (lo[a] + hi[a]) / 2; *r += (hi[a] - lo[a]) / 6; }
+    }
+}
+
+/* The dog you hold by the neck shakes itself: the body jerks sideways, back and
+ * forth and up and down, at about 8 hits per second. It starts once the hands have
+ * got their grip. Drawing and hands (player.c) use this same offset */
+static float tugRnd(int k, int c) {                    /* -1..1, fixed for (k, c) */
+    unsigned h = (unsigned)k * 374761393u + (unsigned)c * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return ((h ^ (h >> 16)) & 0xffff) / 32767.5f - 1;
+}
+
+/* the struggle of the dog pinning you: yanks, not trembling. About every half second it picks where to pull
+ * (sideways, forward/back, up/down, -1..1), snaps there in 0.1-0.4 s and stays put until the next one */
+void dogTug(float out[3]) {
+    float t = levelTime + 0.25f * sinf(0.9f * levelTime);  /* yanks at irregular intervals */
+    int k = (int)floorf(t / 0.5f);
+    float u = t - k * 0.5f, at = 0.10f + 0.15f * (tugRnd(k, 7) + 1), e = fminf(1, u / at);
+    e = e * e * (3 - 2 * e);
+    for (int i = 0; i < 3; i++) out[i] = tugRnd(k - 1, i) + (tugRnd(k, i) - tugRnd(k - 1, i)) * e;
+}
+
+int monHeld(const Mon *m, float off[3]) {
+    if (!m->quad || !m->alive || m->pin <= 0) return 0;
+    float k = fmaxf(0, fminf(1, (PIN_TIME - m->pin - 0.12f) / 0.2f)), tg[3];
+    dogTug(tg);
+    float fx = sinf(m->faceA), fz = cosf(m->faceA);
+    float side = 0.06f * tg[0] * k, along = 0.06f * tg[1] * k;   /* pulls sideways, lunges and draws back */
+    off[0] = fz * side + fx * along;
+    off[1] = 0.03f * tg[2] * k;
+    off[2] = -fx * side + fz * along;
+    return 1;
+}
+
+/* model vector → world: turned like the dog, then tilted around the feet (leanRot in render.c) */
+static void dogToWorld(const Mon *m, const float v[3], float out[3]) {
+    float c = cosf(m->faceA), s = sinf(m->faceA);
+    float p[3] = {v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c};
+    float a = m->pin > 0 ? 0 : sqrtf(m->tx * m->tx + m->tz * m->tz);   /* held on the ground it does not tilt (leanRot in render.c) */
+    if (a < 1e-3f) { memcpy(out, p, sizeof(p)); return; }
+    float kx = m->tz / a, kz = -m->tx / a, ca = cosf(a), sa = sinf(a), d = (kx * p[0] + kz * p[2]) * (1 - ca);
+    out[0] = p[0] * ca + (-kz * p[1]) * sa + kx * d;
+    out[1] = p[1] * ca + (kz * p[0] - kx * p[2]) * sa;
+    out[2] = p[2] * ca + (kx * p[1]) * sa + kz * d;
+}
+
+static float PIN_HEAD = 0.9f;                      /* bowed head of the dog pinning you */
+static void rotAxis(float v[3], float x, float y, float z, float a);
+
+/* head of the dog pinning you: bowed on the arm, shaking, snapping at each bite. Drawing (AN_HEAD) and head points (dogPt) */
+static float attackPose(Mon *m);
+static float dogTug_(int i) { float tg[3]; dogTug(tg); return tg[i]; }
+static void pinHead(const Mon *m, float *ang, float *roll) {
+    *ang = PIN_HEAD * fminf(1, (PIN_TIME - m->pin) / 0.4f) + 0.6f * 0.15f * attackPose((Mon *)m) + 0.08f * dogTug_(2);
+    float sk = m->strike > 0 ? m->strike / STRIKE_TIME : 0;     /* a short shake at each bite, then the head follows the yank */
+    float pp = 1 - shoveT / 0.4f, hit = shoveT > 0 && pp > 0.22f ? sinf((pp - 0.22f) / 0.6f * 3.14159f) * (pp < 0.82f) : 0;   /* your punch (player.c) lands: the head snaps away */
+    *ang -= 0.25f * hit;
+    *roll = 0.20f * dogTug_(0) + 0.25f * sk * sinf((1 - sk) * 28) - 0.35f * hit;
+}
+
+/* head point (head + (dx,dy,dz) in the model) in the world */
+void dogPt(const Mon *m, float dx, float dy, float dz, float out[3]) {
+    static float hd[3];
+    static int have;
+    if (!have) {
+        float r, horn[3];
+        monHead(m->type, hd, &r, horn);
+        have = 1;
+    }
+    float v[3] = {hd[0] + dx, hd[1] + dy, hd[2] + dz}, p[3];
+    if (m->pin > 0)                                  /* on top of you the head moves (pinHead): the point follows it, like applyRot */
+        for (int i = 0; i < nPieces[m->type]; i++) {
+            const Piece *pc = &pieceTab[m->type][i];
+            if (pc->anim != AN_HEAD) continue;
+            float ang, roll;
+            pinHead(m, &ang, &roll);
+            v[0] -= pc->px; v[1] -= pc->py; v[2] -= pc->pz;
+            rotAxis(v, 1, 0, 0, ang);
+            rotAxis(v, 0, 0, 1, roll);
+            v[0] += pc->px; v[1] += pc->py; v[2] += pc->pz;
+            break;
+        }
+    dogToWorld(m, v, p);
+    out[0] = m->x + p[0]; out[1] = m->y + 0.02f + p[1]; out[2] = m->z + p[2];
+}
+
+/* the neck: center of the cylinder between head and shoulders (radius 0.2 m), where the hands close */
+void dogNeck(const Mon *m, float out[3]) { dogPt(m, 0, -0.02f, -0.22f, out); }
+
+/* the mouth: between the teeth, where the dog bites the arm */
+void dogMouth(const Mon *m, float out[3]) { dogPt(m, 0, -0.13f, 0.25f, out); }
+
+/* across the mouth, towards the dog's left flank (+x of the model): where the bitten forearm goes */
+void dogMouthSide(const Mon *m, float out[3]) { dogPt(m, 0.1f, -0.13f, 0.25f, out); }
+
+/* brings model (x,y,z) into (o), with down towards w and front towards n (normal to w) */
+static void aim(float x, float y, float z, const float o[3], const float w[3], const float n[3]) {
+    GLfloat m[16] = {w[2] * n[1] - w[1] * n[2], w[0] * n[2] - w[2] * n[0], w[1] * n[0] - w[0] * n[1], 0,
+                     -w[0], -w[1], -w[2], 0, n[0], n[1], n[2], 0, o[0], o[1], o[2], 1};
+    glMultMatrixf(m);
+    glTranslatef(-x, -y, -z);
+}
+
+/* dead: arm and forearm go where physics took elbow and hand */
+static void armLimp(const Mon *m, Piece *pc, MPart *part) {
+    int i = pc->anim == AN_ARMR;
+    float l[3] = {i ? -m->shx : m->shx, m->shy, 0}, sh[3], w[3], u[3], f[3], n[3], q[3], o[3] = {pc->px, pc->py, pc->pz};
+    bodyWorld(&m->b, l, sh);
+    sh[1] += 0.08f * m->h * fminf(1, sqrtf(m->tx * m->tx + m->tz * m->tz));
+    LegFrame fr = {0, 0, 0, 0, m->faceA, m->tx, m->tz};
+    for (int k = 0; k < 3; k++) w[k] = (m->elb[i][k] - sh[k]) / m->arm;
+    dirLocal(&fr, w, u);
+    for (int k = 0; k < 3; k++) w[k] = (m->hand[i][k] - m->elb[i][k]) / m->fore;
+    dirLocal(&fr, w, f);
+    dirLocal(&fr, m->pole[i], n);
+    if (!pc->foot) {
+        glPushMatrix();
+        aim(pc->px, pc->py, pc->pz, o, u, n);
+        partDraw(part);
+        glPopMatrix();
+    }
+    /* the forearm front rotates with the bend, then straightens along its direction */
+    float c = f[0] * u[0] + f[1] * u[1] + f[2] * u[2], s = f[0] * n[0] + f[1] * n[1] + f[2] * n[2], d = 0, t = 0;
+    for (int k = 0; k < 3; k++) { q[k] = n[k] * c - u[k] * s; d += q[k] * f[k]; }
+    for (int k = 0; k < 3; k++) { q[k] -= f[k] * d; t += q[k] * q[k]; }
+    t = sqrtf(fmaxf(t, 1e-8f));
+    for (int k = 0; k < 3; k++) { q[k] /= t; o[k] += u[k] * m->arm; }
+    aim(pc->px, elbowY[m->type], pc->pz, o, f, q);
+    partDraw(pc->foot ? part : &pc->shin);
+}
+
+/* Rotation of a group, given the monster state.
+ * Convention: positive rotation around X = lowers the front (+Z).
+ * roll = extra roll around Z (lolling head, crooked torso). */
+/* left wing angle (the right is opposite) and backward fold:
+ * beating (~3 Hz) alternating with glides with wings slightly raised; diving
+ * wings tucked high; perched wings along the back; dead wings dangling */
+static float wingRoll(const Mon *m, float *fold) {
+    float t = levelTime - (m->alive ? 0 : DIE_TIME - m->die), ph = m->x * 1.7f + m->z;
+    float f = 0.12f + 0.62f * sinf(t * 19.0f + ph);
+    if (monStats[m->type].flutter > 0) f = 0.05f + 0.8f * sinf(t * 31.0f + ph);   /* bat: never glides */
+    else if (sinf(t * 0.45f + ph) > 0.35f && m->alive) f = 0.14f + 0.03f * sinf(t * 2.0f + ph);
+    *fold = 0;
+    if (m->alive && m->roost > 0 && m->y - groundH(m->x, m->z) < 0.15f) {   /* perched: shakes them now and then */
+        f = 0.1f + (sinf(t * 1.3f + ph) > 0.97f ? 0.3f * sinf(t * 30.0f) : 0);
+        *fold = 1.35f;
+    }
+    if (m->wind > 0 || m->strike > 0) f = 0.85f + 0.08f * sinf(t * 25.0f);
+    if (!m->alive) f = -0.35f;
+    return f;
+}
+
+static void animXform(int anim, Mon *m, float swing, float pose, float painP,
+                      float *ang, float *roll, float *ay) {
+    float t = levelTime - (m->alive ? 0 : DIE_TIME - m->die), ph = m->x * 1.7f + m->z;   /* dead it no longer moves */
+    *ang = 0; *roll = 0; *ay = 0;
+    switch (anim) {
+    case AN_LEGL:  *ang = swing; break;
+    case AN_LEGR:  *ang = -swing * 0.55f; break;        /* limping leg */
+    case AN_ARML:                                       /* arm stretched forward */
+        *ang = -1.25f - swing * 0.25f + 0.10f * sinf(t * 2.1f + ph);
+        *roll = 0.10f * sinf(t * 1.3f + ph);
+        if (m->type != 0) { *ang += pose; *roll -= pose * 0.25f; }   /* two arms down */
+        *ang += 0.5f * painP;                                         /* hit: they give way */
+        break;
+    case AN_ARMR:
+        *ang = -1.10f + swing * 0.25f + 0.10f * sinf(t * 1.7f + ph + 1);
+        *ang += pose * (m->type == 0 ? 1.5f : 1.0f);   /* the ghoul throws with the right */
+        if (m->type != 0) *roll = pose * 0.25f;
+        *ang += 0.5f * painP;
+        break;
+    case AN_HEAD:
+        *ang = -0.38f * painP + 0.12f
+             + 0.08f * sinf(t * 1.1f + ph)
+             + 0.35f * twitch(t * 0.9f + ph)            /* head twitch */
+             + (m->type == 2 ? 0.6f * pose - 0.12f : 0.15f * pose);
+        *roll = 0.28f * sinf(t * 0.7f + ph) + 0.25f * twitch(t * 1.3f + ph * 2);
+        if (m->pin > 0) pinHead(m, ang, roll);         /* on top of you: head bowed on the gauntlet, shaking it; the arm follows (player.c) */
+        break;
+    case AN_JAW:
+        *ang = -(0.18f + 0.14f * sinf(t * 9.0f + ph) * (m->seen ? 1 : 0.3f)
+                 + 0.5f * fabsf(pose));                /* jaws gaping */
+        if (m->pin > 0)                                /* on top of you: the jaws close on the gauntlet and chew it; at each bite they reopen and snap */
+            *ang = -(0.20f + 0.03f * fabsf(sinf(levelTime * 25)) + 0.35f * fmaxf(0, m->strike) / STRIKE_TIME);
+        break;
+    case AN_TORSO:
+        *ang = 0.22f + 0.3f * pose - 0.35f * painP + 0.05f * swing;
+        *roll = 0.10f * sinf(m->walkT * 0.5f) + 0.06f;  /* bent and crooked */
+        break;
+    case AN_BODY:
+        *ang = 0.04f * sinf(t * 2.4f + m->z) + 0.08f * swing + 0.25f * pose - 0.2f * painP;
+        if (m->crouch > 0) *ang += 0.12f * fminf(1, (CROUCH_TIME - m->crouch) / 0.25f);   /* crouched: muzzle low */
+        if (m->leapT > 0) *ang -= 0.45f * fmaxf(-1, fminf(1, m->vy / 3.4f));          /* pounce: muzzle up, then down */
+        *roll = 0.05f * sinf(m->walkT);
+        break;
+    case AN_TAIL:
+        *ay = 0.35f * sinf(t * 3.0f + m->x * 2.0f) + 0.6f * twitch(t * 2.0f + ph);
+        break;
+    case AN_WINGL:
+    case AN_WINGR: {
+        float fold, f = wingRoll(m, &fold);
+        *roll = anim == AN_WINGL ? f : -f;
+        *ay = anim == AN_WINGL ? fold : -fold;
+        break;
+    }
+    default: break;
+    }
+}
+
+static void applyRot(float px, float py, float pz, float ang, float roll, float ay) {
+    if (ang == 0 && roll == 0 && ay == 0) return;
+    glTranslatef(px, py, pz);
+    if (ay != 0)   glRotatef(ay * 57.29578f, 0, 1, 0);
+    if (roll != 0) glRotatef(roll * 57.29578f, 0, 0, 1);
+    if (ang != 0)  glRotatef(ang * 57.29578f, 1, 0, 0);
+    glTranslatef(-px, -py, -pz);
+}
+
+/* pose of the jointed legs, same for drawing and aiming; returns how far
+ * the body drops. Dead or while emerging: limp legs. Dog in the pounce: paws
+ * stretched. Crouched before the pounce: hips drop and knees
+ * bend (feet stay on the ground). Otherwise the gait from legs.c. */
+static float monLegs(Mon *m, LegPose *legs) {
+    int nl = nLegs[m->type];
+    if (!nl) return 0;
+    if (!m->alive || m->rise > 0) { legsLoose(legGeo[m->type], nl, monFold(m) + 0.06f, m->alive ? 0 : 0.12f, legs); return 0; }
+    if (m->leapT > 0) { legsReach(legGeo[m->type], nl, 0.08f, 0.26f, legs); return 0; }
+    float c = m->crouch > 0 ? 0.2f * fminf(1, (CROUCH_TIME - m->crouch) / 0.25f) : 0;
+    LegFrame fr = {m->x, m->y + 0.02f - c, m->z, m->y, m->faceA, m->tx, m->tz};
+    return c + legsWalk(&fr, legGeo[m->type], &monGait[m->type], nl, m->walkT * 0.8f, m->vx, m->vz, m->moving, legs);
+}
+
+/* step, lunge and pain: animation inputs, same for drawing and aiming */
+static void animInputs(Mon *m, float *swing, float *pose, float *painP) {
+    float moveAmt = m->moving;
+    *swing = cosf(m->walkT * 0.8f) * 0.515f * moveAmt + 0.06f * sinf(m->phase * 1.4f) * (1 - moveAmt);
+    *pose = attackPose(m);
+    if (m->pin > 0) *pose *= 0.15f;                  /* on top of you the bite is a snap of the jaws: the full lunge would go inside the camera */
+    *painP = (m->pain > 0) ? fminf(1.0f, m->pain / 0.18f) : 0;
+    if (!m->alive) { *swing = 0; *painP = 0; }       /* dead: the limbs give way */
+}
+
+/* rotation of v around the unit axis (x, y, z), like glRotatef */
+static void rotAxis(float v[3], float x, float y, float z, float a) {
+    float c = cosf(a), s = sinf(a), d = (x * v[0] + y * v[1] + z * v[2]) * (1 - c);
+    float cx = y * v[2] - z * v[1], cy = z * v[0] - x * v[2], cz = x * v[1] - y * v[0];
+    v[0] = v[0] * c + cx * s + x * d; v[1] = v[1] * c + cy * s + y * d; v[2] = v[2] * c + cz * s + z * d;
+}
+
+/* rippling cloak vertex: the hem swells and frays.
+ * Returns how close it is to the hem (0 shoulders, 1 transparent hem) */
+static float cloakVertex(const float *d, float t, float sc, float o[3]) {
+    float rad = sqrtf(d[0] * d[0] + d[2] * d[2]);
+    float v = fminf(1, fmaxf(0, (rad - 0.18f) / 0.62f));
+    float an = atan2f(d[2], d[0]), seg = an * 16 / 6.2831853f;
+    float wave = sinf(t * 2.2f + an * 2 + v * 4) * 0.08f * v;
+    float tat = v * v * 0.25f * sinf(t * 3 + seg * 1.7f);
+    float s = (rad + wave) / fmaxf(rad, 1e-4f) * sc;
+    o[0] = d[0] * s; o[1] = d[1] + tat; o[2] = d[2] * s;
+    return v;
+}
+
+/* leg joint like joint() in legs.c: pitch, then roll, around (x, y, z) */
+static void joint3(float v[3], float x, float y, float z, float pitch, float roll) {
+    v[0] -= x; v[1] -= y; v[2] -= z;
+    if (pitch != 0) rotAxis(v, 1, 0, 0, pitch);
+    if (roll != 0) rotAxis(v, 0, 0, 1, roll);
+    v[0] += x; v[1] += y; v[2] += z;
+}
+
+/* Vertical extent for aiming, above and below m->y: the mesh in the pose
+ * of this instant, with the same transforms as the drawing (render.c and
+ * drawMonModel / drawWraith): wraith hovering and sleeves reaching
+ * out; emerging monster bent forward; legs dropping with the
+ * step; torso, head, arms, wings and attack lunge; lean of
+ * the whole body; jointed legs in the gait (hip, knee, ankle as in
+ * legs.c); rippling cloak (transparent hem excluded). A few vertices
+ * per part are enough.
+ * If you change the drawing, change it here too. */
+void monSpan(Mon *m, float *lo, float *hi) {
+    *lo = 0; *hi = m->h;
+    if (m->type < 0 || m->type >= NMTYPES) return;
+    Model *md = modelGet(m->type);
+    Piece *pcs = pieceTab[m->type];
+    int wraith = m->type == 3;
+    float swing, pose, painP;
+    animInputs(m, &swing, &pose, &painP);
+    float base, drop = 0, zoff = 0, rise = 0;
+    LegPose legs[4] = {{0}};
+    if (wraith) base = groundH(m->x, m->z) - m->y + 0.35f + 0.18f * sinf(levelTime * 1.7f + m->z);
+    else {
+        base = 0.02f - m->rise * (m->type == 2 ? 1.4f : 2.4f);
+        rise = m->rise * 25.0f / 57.29578f;
+        drop = monLegs(m, legs);
+        if (m->type != 0) zoff = pose > 0 ? pose * 0.6f : pose * 0.12f;      /* lunge */
+    }
+    float atkP = pose > 0 ? pose / 0.6f : 0, windP = pose < 0 ? -pose : 0, tw = levelTime + m->x;
+    float la = sqrtf(m->tx * m->tx + m->tz * m->tz), cf = cosf(m->faceA), sf = sinf(m->faceA);
+    float l = 1e9f, h = -1e9f;
+    for (int i = 0; i < nPieces[m->type]; i++) {
+        Piece *pc = &pcs[i];
+        MPart *p = partFind(md, pc->part);
+        if (!p || !p->ntri) continue;
+        float ang = 0, roll = 0, ay = 0, ty = 0, tz = 0;
+        if (wraith) {
+            if (pc->anim == AN_REACH) {                 /* winds up raising, then lunges */
+                float sd = pc->px > 0 ? 1.0f : -1.0f;
+                ty = 0.3f * windP + 0.08f * sinf(tw * 1.9f + sd * 2); tz = 0.6f * atkP - 0.3f * windP;
+                ang = -0.5f * windP + 0.06f * sinf(tw * 2.5f + sd);
+            }
+        } else if (pc->leg < 0) animXform(pc->anim, m, swing, pose, painP, &ang, &roll, &ay);
+        /* pieces to pose: the part and its half below knee or elbow.
+         * Leg: thigh at the hip; shin also at the knee; foot also at the
+         * ankle. Arm: forearm extended, with the same rotation. */
+        const LegGeo *lg = pc->leg >= 0 ? &legGeo[m->type][pc->leg] : 0;
+        const LegPose *lp = pc->leg >= 0 ? &legs[pc->leg] : 0;
+        MPart *seg[2] = {p, pc->shin.ntri ? &pc->shin : 0};
+        for (int sgi = 0; sgi < 2; sgi++) {
+            MPart *q = seg[sgi];
+            if (!q) continue;
+            int lvl = !lg ? 0 : pc->foot ? 3 : sgi ? 2 : 1;   /* leg joints to apply */
+            int step = 3 * (1 + q->ntri / 2000);          /* at most ~2000 vertices per piece */
+            for (int k = 0; k < q->ntri * 3; k += step) {
+                float v[3] = {q->data[k * 6], q->data[k * 6 + 1], q->data[k * 6 + 2]};
+                if (wraith && pc->anim == AN_CLOAK && cloakVertex(q->data + k * 6, tw, 1, v) > 0.99f) continue;   /* the transparent hem cannot be hit */
+                if (lvl) {
+                    if (lvl >= 3) joint3(v, lg->hx, lg->ay, lg->az, lp->foot, lp->footRoll);
+                    if (lvl >= 2) joint3(v, lg->hx, lg->ky, lg->kz, lp->knee, 0);
+                    joint3(v, lg->hx, lg->hy, lg->hz, lp->hip, lp->roll);
+                } else {
+                    v[0] -= pc->px; v[1] -= pc->py; v[2] -= pc->pz;
+                    if (ang != 0) rotAxis(v, 1, 0, 0, ang);
+                    if (roll != 0) rotAxis(v, 0, 0, 1, roll);
+                    if (ay != 0) rotAxis(v, 0, 1, 0, ay);
+                    v[0] += pc->px; v[1] += pc->py; v[2] += pc->pz;
+                }
+                v[1] += ty - drop; v[2] += tz + zoff;
+                if (rise != 0) rotAxis(v, 1, 0, 0, rise);   /* comes out bent forward */
+                float x = v[0] * cf + v[2] * sf, z = -v[0] * sf + v[2] * cf;    /* faceA around Y */
+                v[0] = x; v[2] = z;
+                if (la > 1e-3f) rotAxis(v, m->tz / la, 0, -m->tx / la, la);
+                l = fminf(l, v[1]); h = fmaxf(h, v[1]);
+            }
+        }
+    }
+    if (h < l) return;
+    *lo = l + base; *hi = h + base;
+}
+
+/* dead: the knees give way, then lying the legs stretch out */
+float monFold(const Mon *m) {
+    if (m->alive || m->type > 2) return 0;
+    float k = fminf(1, (DIE_TIME - m->die) / 0.35f), a = sqrtf(m->tx * m->tx + m->tz * m->tz);
+    return k * k * (3 - 2 * k) * fmaxf(0, cosf(a)) * (m->type == 1 ? 0.5f : m->type == 0 ? 0.4f : 0.25f);
+}
+
+/* Draws the animated 3D monster. The modelview must already translate/rotate
+ * the model to the monster position (see drawMons in render.c).
+ * Pass 0: lit body. Pass 1: additive spectral halo. */
+void drawMonModel(Mon *m) {
+    Model *md = modelGet(m->type);
+    if (!md) return;
+    int np = nPieces[m->type];
+    Piece *pieces = pieceTab[m->type];
+    float hp[3] = {0, 0, 0};                        /* head pivot, for the jaw */
+    for (int i = 0; i < np; i++)
+        if (pieces[i].anim == AN_HEAD) { hp[0] = pieces[i].px; hp[1] = pieces[i].py; hp[2] = pieces[i].pz; break; }
+
+    /* animation states: shuffling step, off balance */
+    LegPose legs[4] = {{0}};
+    int nl = nLegs[m->type];
+    if (nl) { float drop = monLegs(m, legs); if (drop != 0) glTranslatef(0, -drop, 0); }
+    float swing, pose, painP;
+    animInputs(m, &swing, &pose, &painP);
+
+    /* the halo leaves with the first second of death; the eyes go out */
+    float fade = m->alive ? 1.0f : fminf(1, fmaxf(0, m->die - (DIE_TIME - 1.0f)));
+    float pulse = m->alive ? 0.75f + 0.25f * sinf(levelTime * 5.0f + m->x) : 0.12f;
+
+    /* lunge: winds up leaning back, strikes moving forward */
+    if (m->type != 0) glTranslatef(0, 0, pose > 0 ? pose * 0.6f : pose * 0.12f);
+
+    /* rotten skin: texture in object coordinates, follows the animated parts;
+     * or the detail texture chosen in the .parts (crow feathers) */
+    int custom = texName[m->type][0] != 0;
+    static const GLfloat planeS[4] = {1.1f, 0, 0.8f, 0}, planeT[4] = {0, 1.1f, 0.5f, 0};
+    if (!custom) {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, texGet("flesh"));
+        glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
+        glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
+        glTexGenfv(GL_S, GL_OBJECT_PLANE, planeS);
+        glTexGenfv(GL_T, GL_OBJECT_PLANE, planeT);
+        glEnable(GL_TEXTURE_GEN_S);
+        glEnable(GL_TEXTURE_GEN_T);
+    } else glDisable(GL_TEXTURE_2D);
+    GLuint ctex = custom && strcmp(texName[m->type], "none") ? texGet(texName[m->type]) : 0;
+    int sh = worldShaderBegin(1);                   /* per-pixel light, if the shader is available */
+    if (sh && custom) worldShaderDetail(ctex, texRep[m->type]);
+
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1 && noHalo[m->type]) break;
+        if (pass == 1) {
+            if (sh && custom) worldShaderDetail(0, 0);
+            glDisable(GL_TEXTURE_2D);
+            /* halo: inflated model, additive, no depth writes */
+            glDisable(GL_LIGHTING);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            glDepthMask(GL_FALSE);
+            /* on top of you the inflated shell would wrap the camera and veil everything */
+            float a = ((0.10f + 0.06f * sinf(levelTime * 3.1f + m->z * 2)) * fade
+                    + 0.25f * painP) * (m->pin > 0 || m == pullMon ? 0 : 1);
+            glColor4f(0.35f, 0.95f, 0.80f, a);
+            if (sh) worldShaderUnlit(2);
+            glPushMatrix();
+            glScalef(1.06f, 1.03f, 1.06f);
+        }
+        for (int i = 0; i < np; i++) {
+            Piece *pc = &pieces[i];
+            MPart *part = partFind(md, pc->part);
+            if (!part || part->ntri + pc->shin.ntri == 0) continue;
+
+            if (pass == 0) {
+                float r = pc->r, g = pc->g, b = pc->b;
+                if (pc->glow) { r *= pulse; g *= pulse; b *= pulse;
+                                glDisable(GL_LIGHTING); glDisable(GL_TEXTURE_2D);
+                                if (sh) worldShaderUnlit(1); }
+                if (painP > 0) {                    /* white flash */
+                    float k = painP * 0.75f;
+                    r += (1 - r) * k; g += (1 - g) * k; b += (1 - b) * k;
+                }
+                glColor3f(r, g, b);
+            }
+
+            float ang, roll, ay;
+            glPushMatrix();
+            if (pc->anim == AN_JAW) {               /* the jaw follows the head */
+                animXform(AN_HEAD, m, swing, pose, painP, &ang, &roll, &ay);
+                applyRot(hp[0], hp[1], hp[2], ang, roll, ay);
+            }
+            if (m->limp && m->arm > 0 && (pc->anim == AN_ARML || pc->anim == AN_ARMR)) {
+                armLimp(m, pc, part);
+                glPopMatrix();
+                continue;
+            }
+            if (pc->leg >= 0) {                     /* jointed leg: thigh, shin, foot */
+                const LegGeo *lg = &legGeo[m->type][pc->leg];
+                const LegPose *lp = &legs[pc->leg];
+                legHip(lg, lp, 1);
+                if (!pc->foot) partDraw(part);
+                legKnee(lg, lp, 1);
+                if (pc->foot) legAnkle(lg, lp, 1); else part = &pc->shin;
+            } else if (pc->anim != AN_STATIC) {
+                animXform(pc->anim, m, swing, pose, painP, &ang, &roll, &ay);
+                applyRot(pc->px, pc->py, pc->pz, ang, roll, ay);
+            }
+            if (pc->shin.ntri && pc->leg < 0) partDraw(&pc->shin);      /* arm of a living one: extended, whole */
+            partDraw(part);
+            glPopMatrix();
+            if (pass == 0 && pc->glow) { glEnable(GL_LIGHTING); if (!custom) glEnable(GL_TEXTURE_2D);
+                                         if (sh) worldShaderUnlit(0); }
+        }
+        if (pass == 1) {
+            glPopMatrix();
+            glDepthMask(GL_TRUE);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_BLEND);
+            glEnable(GL_LIGHTING);
+        }
+    }
+    if (sh && custom) worldShaderDetail(0, 0);
+    if (sh) worldShaderEnd();
+    glDisable(GL_TEXTURE_GEN_S);
+    glDisable(GL_TEXTURE_GEN_T);
+    glDisable(GL_TEXTURE_2D);
+}
+
+/* ------------------------------------------------------------------ */
+/* WRAITH (type 3): tattered cloak, skull in the hood, claws           */
+
+/* 6s cycle: visible, then almost incorporeal (bullets pass through) */
+float wraithVis(Mon *m) {
+    float c = fmodf(m->phase, 6.0f);
+    if (c < 4.5f) return 1.0f;
+    if (c < 4.8f) return 1.0f - (c - 4.5f) / 0.3f * 0.88f;
+    if (c < 5.7f) return 0.12f;
+    return 0.12f + (c - 5.7f) / 0.3f * 0.88f;
+}
+
+/* Cloak: every vertex ripples and the hem frays; opacity drops
+ * towards the hem. v (0 top, 1 hem) is derived from the cone radius. */
+static void drawCloak(MPart *p, float t, float r, float g, float b, float al, float sc) {
+    glBegin(GL_TRIANGLES);
+    const float *d = p->data;
+    for (int k = 0; k < p->ntri * 3; k++, d += 6) {
+        float o[3], v = cloakVertex(d, t, sc, o);
+        glColor4f(r, g, b, al * (1 - v * 0.5f) * (v > 0.99f ? 0 : 1));
+        glNormal3f(d[3], d[4], d[5]);
+        glVertex3f(o[0], o[1], o[2]);
+    }
+    glEnd();
+}
+
+void drawWraith(Mon *m) {
+    Model *md = modelGet(3);
+    if (!md) return;
+    float t = levelTime + m->x, vis = wraithVis(m);
+    float fade = m->alive ? 1.0f : fmaxf(0, m->die / 1.5f);
+    float a = vis * fade;
+    float pose = attackPose(m);
+    float atkP = pose > 0 ? pose / 0.6f : 0, windP = pose < 0 ? -pose : 0;
+    float painP = (m->pain > 0) ? fminf(1.0f, m->pain / 0.18f) : 0;
+    float e = (0.7f + 0.3f * sinf(t * 7)) * fade;
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glShadeModel(GL_SMOOTH);
+    /* with the shader the dark parts catch moon and lanterns; without it, they stay
+     * unlit and darker (the file colors are meant for lighting) */
+    int sh = worldShaderBegin(2);
+    float dk = sh ? 1.0f : 0.4f;
+
+    for (int pass = 0; pass < 2; pass++) {
+        /* pass 0: body; pass 1: additive halo of the inflated cloak */
+        if (pass) { glBlendFunc(GL_SRC_ALPHA, GL_ONE); glDepthMask(GL_FALSE); }
+        else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        for (int i = 0; i < nPieces[3]; i++) {
+            const Piece *pc = &pieceTab[3][i];
+            MPart *part = partFind(md, pc->part);
+            if (!part || !part->ntri) continue;
+            if (pass && pc->anim != AN_CLOAK) continue;
+            float r = pc->r, g = pc->g, b = pc->b;
+            if (!pc->glow && pc->r + pc->g + pc->b < 0.6f) { r *= dk; g *= dk; b *= dk; }
+            r += painP * 0.6f; g += painP * 0.6f; b += painP * 0.6f;
+            if (pc->anim == AN_CLOAK) {
+                if (pass) { worldShaderUnlit(2); drawCloak(part, t, 0.3f, 1.0f, 0.8f, (0.10f + 0.25f * painP) * a, 1.12f); }
+                else { worldShaderUnlit(0); drawCloak(part, t, r, g, b, 0.88f * a, 1.0f); }
+                continue;
+            }
+            glPushMatrix();
+            if (pc->glow) {
+                worldShaderUnlit(2);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+                glColor4f(pc->r, pc->g, pc->b, e);
+            } else {
+                worldShaderUnlit(0);
+                glColor4f(r, g, b, (pc->anim == AN_REACH ? 0.8f : 1.0f) * a);
+            }
+            if (pc->anim == AN_REACH) {                 /* winds up raising, then lunges */
+                float sd = pc->px > 0 ? 1.0f : -1.0f;
+                glTranslatef(0, 0.3f * windP + 0.08f * sinf(t * 1.9f + sd * 2), 0.6f * atkP - 0.3f * windP);
+                applyRot(pc->px, pc->py, pc->pz, -0.5f * windP + 0.06f * sinf(t * 2.5f + sd), 0, 0);
+            }
+            partDraw(part);
+            glPopMatrix();
+            if (pc->glow) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        if (pass) glDepthMask(GL_TRUE);
+    }
+    if (sh) worldShaderEnd();
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+}
+
+/* Arm sprouting from the ground: the ghoul's armL parts, flipped with the
+ * hand up. The shoulder stays underground; out 0..1 how far it has come out (up to
+ * 0.7 of the length), lean tilts the hand towards yaw (forward = sin, cos). */
+void drawGraspArm(float x, float y, float z, float yaw, float lean, float out) {
+    static float len = -1;                         /* grasp_hand.obj: shoulder at the origin, hand down by len */
+    if (len < 0) {
+        int nv = 0;
+        float *t = objTris9("monsters/grasp_hand", &nv);
+        len = 0;
+        for (int k = 0; k < nv; k++) len = fmaxf(len, -t[k * 9 + 1]);
+        free(t);
+    }
+    if (len <= 0 || out <= 0) return;
+    glPushMatrix();
+    glTranslatef(x, y - len + out * 0.62f * len, z);   /* elbow underground: forearm and hand come out */
+    glRotatef(yaw * 57.29578f, 0, 1, 0);
+    glRotatef(lean * 57.29578f, 1, 0, 0);
+    glRotatef(180, 1, 0, 0);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, texGet("flesh"));
+    static const GLfloat planeS[4] = {1.1f, 0, 0.8f, 0}, planeT[4] = {0, 1.1f, 0.5f, 0};
+    glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
+    glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
+    glTexGenfv(GL_S, GL_OBJECT_PLANE, planeS);
+    glTexGenfv(GL_T, GL_OBJECT_PLANE, planeT);
+    glEnable(GL_TEXTURE_GEN_S);
+    glEnable(GL_TEXTURE_GEN_T);
+    int sh = worldShaderBegin(1);
+    glCallList(objList("monsters/grasp_hand"));
+    if (sh) worldShaderEnd();
+    glDisable(GL_TEXTURE_GEN_S);
+    glDisable(GL_TEXTURE_GEN_T);
+    glDisable(GL_TEXTURE_2D);
+    glPopMatrix();
+}

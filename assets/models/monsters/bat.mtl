@@ -1,0 +1,75 @@
+newmtl metal
+Kd 0.300 0.310 0.340
+
+newmtl darkm
+Kd 0.140 0.140 0.160
+
+newmtl wood
+Kd 0.380 0.240 0.130
+
+newmtl grip
+Kd 0.220 0.140 0.090
+
+newmtl black
+Kd 0.060 0.060 0.060
+
+newmtl hole
+Kd 0.020 0.020 0.020
+
+newmtl brass
+Kd 0.750 0.600 0.300
+
+newmtl lead
+Kd 0.420 0.420 0.440
+
+newmtl red
+Kd 0.550 0.100 0.080
+
+newmtl steel
+Kd 0.500 0.520 0.560
+
+newmtl blood
+Kd 0.200 0.030 0.030
+
+newmtl wrap
+Kd 0.180 0.120 0.080
+
+newmtl csteel
+Kd 0.250 0.250 0.260
+
+newmtl cdark
+Kd 0.170 0.170 0.180
+
+newmtl cwood
+Kd 0.300 0.200 0.130
+
+newmtl cblue
+Kd 0.190 0.190 0.210
+
+newmtl edge
+Kd 0.500 0.510 0.530
+
+newmtl fur
+Kd 0.160 0.120 0.110
+
+newmtl membrane
+Kd 0.200 0.120 0.110
+
+newmtl bone
+Kd 0.140 0.100 0.090
+
+newmtl claw
+Kd 0.200 0.190 0.170
+
+newmtl ear
+Kd 0.220 0.130 0.120
+
+newmtl mouth
+Kd 0.350 0.070 0.070
+
+newmtl fang
+Kd 0.850 0.800 0.660
+
+newmtl glow
+Kd 0.900 0.150 0.080
+

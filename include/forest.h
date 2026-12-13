@@ -1,0 +1,392 @@
+/* DARK FOREST — shared header
+ * Horror FPS in a haunted forest: 3 levels, hilly terrain,
+ * trees/tombstones/ruins as cover, zombies and wraiths.
+ * SDL2 + legacy OpenGL.
+ */
+#ifndef FOREST_H
+#define FOREST_H
+
+#define GL_SILENCE_DEPRECATION
+#include <SDL2/SDL.h>
+#include <OpenGL/gl.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* W×H: virtual space for HUD and text (600 high, width follows the window
+ * aspect); winW×winH: real viewport pixels. See main.c. */
+extern int screenW, screenH, winW, winH;
+#define T 4.0f          /* cell size */
+#define WH 4.0f         /* wall height */
+#define MAPW 32
+#define MAPH 32
+#define HUDH 72         /* status bar height */
+
+/* ------------------------------------------------------------------ */
+/* TYPES                                                               */
+
+typedef enum { ST_TITLE, ST_PLAY, ST_DEAD, ST_WIN } GameState;
+
+/* physical body (physics.c): AI and keys write w*, physics does the rest */
+enum { BODY_WALK, BODY_FLY, BODY_GHOST };
+enum { LIMP_FALL = 1, LIMP_TUMBLE };   /* falls like a pole; plummets tumbling and stays flat */
+#define GRAV 9.81f
+#define BODY_FIELDS \
+    float x, y, z;       /* feet, absolute y */ \
+    float vx, vy, vz;    /* velocity (m/s) */ \
+    float wx, wy, wz;    /* wanted velocity; wy only for flyers */ \
+    float ax, az;        /* thrust of legs or wings (m/s²) */ \
+    float tx, tz, tvx, tvz;  /* lean towards +x/+z (rad) and its rate */ \
+    float mass, r, h;    /* kg, radius, height */ \
+    float accel, brake;  /* m/s² that legs or wings can give */ \
+    float land;          /* impact speed of the last landing; whoever reads it resets it */ \
+    float sx, sz;        /* dead on four legs: the flank it falls on */ \
+    int mode, ground, quad, limp;   /* BODY_*, standing on ground, four legs, limp (LIMP_*) */ \
+    int held, slowed;    /* in this step: the corpse rests on an obstacle (1) or a corpse (2); the living one treads on a body */ \
+    float perch;         /* dead flyer: height of the body it fell on */ \
+    float arm, fore, shx, shy, face;   /* corpse with arms: shoulder-elbow (0 = none), elbow-hand, shoulder, orientation */ \
+    float elb[2][3], ev[2][3];   /* left and right elbows: position and velocity */ \
+    float hand[2][3], hv[2][3];  /* left and right hands */ \
+    float pole[2][3];            /* which way the elbow bends: normal to the arm */ \
+    float head[3], headR, horn[3];   /* corpse: center and radius of the head, tip of the left horn (y 0 = none), in model space */
+typedef struct { BODY_FIELDS } Body;
+
+typedef struct {
+    union { Body b; struct { BODY_FIELDS }; };   /* m->x is m->b.x */
+    int type;            /* 0 grunt, 1 knight, 2 dog, 3 wraith */
+    float hp, maxhp;
+    int alive;
+    float atk;           /* attack cooldown */
+    float pain;          /* white flash */
+    float die;           /* death animation */
+    float wanderA, wanderT;
+    float seen;          /* has seen the player (chasing) */
+    float walkT;         /* phase of the walk cycle */
+    float moving;        /* 0..1: how much it is walking (animation) */
+    float faceA;         /* orientation (radians, forward = sin/cos) */
+    float rise;          /* 1 = buried, 0 = standing (emerges from the ground) */
+    int rising;          /* is emerging */
+    float phase;         /* wraith: visible/incorporeal cycle */
+    float groanT;        /* next moan */
+    float wind, windMax; /* attack wind-up (you see it coming) */
+    float strike;        /* strike in progress: 0.25s pose */
+    float roost;         /* perchers: >0 seconds left on the ground, <0 wait before perching */
+    float crouch, leapT, pin;   /* dog: crouching (s left), airborne in the pounce (s), on top of you on the ground (s) */
+} Mon;
+#define CROUCH_TIME 0.4f
+#define PIN_TIME 8.0f       /* the dog pins you until you throw it off (at most, s): pin counts down */
+Mon *heldDog(void);                              /* game.c: the dog you hold in your hands (on the ground, pin > 0), or NULL */
+extern float heldPull[3];
+extern float pinElev;                           /* player.c: lying with the dog on top, minimum view degrees */
+void fendTrack(void);                            /* player.c: dog on top of you, before the world */                         /* player.c: how far the held dog is pulled closer so its mouth is within reach of the right arm */
+extern const Mon *pullMon;                        /* player.c: the dog heldPull applies to */
+int monHeld(const Mon *m, float off[3]);         /* model.c: shake of the dog held by the neck (m); 0 = not held */
+void dogNeck(const Mon *m, float out[3]);        /* model.c: the center of its neck in the world, where the hands grab it */
+void dogMouth(const Mon *m, float out[3]);
+void dogTug(float out[3]);                          /* model.c: yank of the held dog: sideways, forward, up (-1..1) */
+void dogPt(const Mon *m, float dx, float dy, float dz, float out[3]);   /* model.c: head point (head + dx,dy,dz in the model) in the world, bowed too */
+void dogMouthSide(const Mon *m, float out[3]);       /* model.c: its mouth in the world, where it bites the arm */
+/* hands that sprout from the ground and hold you by the ankles */
+#define MAXGRAB 4
+typedef struct { float x, z, yaw, t, hp, rel; int on; } Grab;   /* rel: instant it lets go (0 = holding) */
+extern Grab grabs[MAXGRAB];
+void drawGraspArm(float x, float y, float z, float yaw, float lean, float out);   /* ghoul arm, hand up */
+void sfxGrab(float x, float z);
+void sfxPounce(float x, float z);
+void sfxBite(float x, float z);
+void sfxShake(float x, float z);   /* the dog you shake by the neck: growl, fur, claws */
+void sfxHandHit(float x, float y, float z, int axe);
+void sfxShove(int hit, float x, float z);
+#define DIE_TIME 8.0f    /* gives way, falls, stays down, sinks */
+#define STRIKE_TIME 0.25f
+
+/* forest objects: trees, tombstones, boulders, lanterns... */
+enum { PR_PINE, PR_DEAD, PR_GRAVE, PR_ROCK, PR_LANTERN, PR_STUMP, PR_LOG,
+       PR_COLL };        /* PR_COLL = collision only (invisible) */
+typedef struct {
+    int type, var;       /* var = model variant */
+    float x, z, r;       /* r = collision radius (0 = passable) */
+    float rot, s;        /* Y rotation (degrees), scale */
+    float h;             /* height: if the jump clears it, you go over */
+} Prop;
+#define MAXPROP 2048
+
+typedef struct {
+    int type;            /* 0 health, 1 ammo, 2 pistol, 3 shotgun */
+    float x, z;
+    int taken;
+    float respawn;
+} Pickup;
+
+typedef struct {
+    float x, z;
+    float open;          /* 0 closed, 1 open */
+} Door;
+
+typedef struct {
+    float x, z, dx, dz;
+    int alive, dmg;
+} Proj;
+typedef struct {              /* monster stats (assets/models/monsters/<name>.stats) */
+    float health, speed, sight, reach, projspeed, windup, cooldown, damage, knockback, altitude;
+    float mass, radius, height, accel;
+    float flutter, drain;     /* jerky flight (0..1), share of the bite that heals it */
+    int stagger, ranged, ghost, fly, perch;   /* perch: flyers land on the ground now and then */
+} MonStats;
+#define NMONTYPES 6           /* ghoul, brute, dog, wraith, crow, bat */
+extern MonStats monStats[NMONTYPES];
+int loadMonStats(void);       /* game.c: 0 = some file missing or wrong */
+int monArm(int type, float *shx, float *shy, float *arm, float *fore);   /* model.c: 0 = no arms */
+void monHead(int type, float head[3], float *r, float horn[3]);   /* model.c: head and horns */
+const char *monName(int type);   /* model.c: name of the monster's files */
+
+#define MAXMON 32
+#define MAXPICK 16
+#define MAXDOOR 16
+#define MAXPROJ 16
+
+/* ------------------------------------------------------------------ */
+/* GLOBAL STATE (defined in src/game.c)                                */
+
+extern const char **levelMap;
+extern int level;             /* current level 0..nlevels-1 */
+extern int nlevels;           /* maps loaded from assets/maps/ */
+#define MAXLEVELS 99
+typedef struct {              /* level atmosphere (from the .map file) */
+    float fog[3], fogEnd;
+    float zen[3];                 /* sky at the zenith */
+    float tint[3];                /* ground tint */
+    float lant[3];                /* lantern color */
+    float moon[3];                /* moonlight */
+    unsigned wxMask;              /* allowed weather: WX_* bits, 0 = all */
+    int wxFirst;                  /* starting weather + 1, 0 = random among the allowed */
+} LvP;
+
+/* weather.c — changing weather: clear, fog, rain, storm, snow */
+enum { WX_CLEAR, WX_FOG, WX_RAIN, WX_STORM, WX_SNOW, WX_N };
+typedef struct {
+    float rain, snow, fog, cover, storm;   /* intensity 0..1, they slide towards the phase */
+    float windX, windZ, windS;             /* wind in m/s, gusts included */
+    float wet, snowCover;                  /* wet / snowy ground 0..1 */
+    float mistX, mistZ, cloudX, cloudZ;    /* distance travelled by haze and clouds with the wind */
+    float sight;                           /* factor on monster sight, 0.45..1 */
+    int kind;                              /* current phase, WX_* */
+} Weather;
+extern Weather wx;
+extern int weatherForce;                   /* --weather: fixed phase, -1 = from the map */
+int weatherKind(const char *name);         /* "rain" → WX_RAIN, -1 = unknown */
+void weatherReset(void);                   /* at level start */
+void weatherUpdate(float dt);
+void weatherApply(LvP *out, const LvP *in);   /* fog, sky and moon of the level with the current weather */
+extern Prop props[MAXPROP];   extern int nprop;
+extern float portalX, portalZ;
+extern int portalOpen;
+extern float camY;            /* eye height (follows the ground) */
+extern float viewTan;         /* tangent of half the vertical field of view: 75° normally, wider when you struggle on the ground */
+extern float jumpY;           /* height above the support, 0 = on the ground */
+
+/* weapons: state of the current action (animations in player.c) */
+enum { WS_READY, WS_FIRE, WS_RELOAD, WS_DOWN, WS_UP, WS_SWING };
+extern int wState, nextWeapon, shotSerial;
+extern float weaponT;              /* time spent in the state */
+extern int magAmmo[3];            /* rounds in the magazine / in the barrels */
+#define MAG_PISTOL 6      /* Colt: 6-round cylinder */
+#define MAG_SHOTGUN 2
+#define RELOAD_PISTOL 1.6f
+#define RELOAD_SHOTGUN 1.8f
+#define SWING_TIME 0.55f
+void requestWeapon(int w);
+extern int owned[3];                     /* owned weapons */
+void reloadWeapon(void);
+void resetPlayerMotion(void);
+
+/* "physical" camera */
+extern float viewKick, viewRoll, shake, stamina, speedNow;
+extern float fendK, shoveT, shoveAmp, biteT, struggleK;
+extern int sprinting;
+extern float musicTension;    /* 0..1: monsters hunting → drums */
+
+extern Mon mons[MAXMON];      extern int nmon;
+extern Pickup picks[MAXPICK]; extern int npick;
+extern Door doors[MAXDOOR];   extern int ndoor;
+extern Proj projs[MAXPROJ];   extern int nproj;
+
+extern float playerX, playerZ, playerYaw, pitch;
+extern float health, bullets, shells;
+extern int curWeapon;         /* 0 axe, 1 pistol, 2 shotgun */
+extern float atkCd;           /* current weapon cooldown */
+extern float atkAnim;         /* strike animation 0..1 */
+extern float flashT;          /* muzzle flash */
+extern float bobT;            /* walk bobbing */
+extern float hurtT;           /* red damage flash */
+extern float levelTime;
+extern GameState state;
+
+extern char hudMsg[80];
+extern float msgT;
+
+/* ------------------------------------------------------------------ */
+/* PROTOTYPES                                                          */
+
+/* map.c — map, utilities, level reset */
+float rndf(void);
+int cellChar(int i, int j);
+int doorAt(int i, int j);
+int cellFree(float x, float z);
+int cellFreeH(float x, float z, float footH);
+int surfaceStone(float x, float z);   /* 1 stone/iron, 0 wood/earth */
+int cellWall(int i, int j);            /* solid cell: forest, ruin, closed gate */
+#define NEARPROPS 72                   /* 9 cells of 8 */
+int propsNear(float x, float z, Prop **out);   /* solid props in the 9 surrounding cells */
+int losFree(float x0, float z0, float x1, float z1);
+void setMsg(const char *m);
+void resetLevel(void);
+const char *levelName(int l);
+int loadLevels(void);          /* 0 = no valid map */
+const LvP *levelParams(void);
+float groundH(float x, float z);
+float waterDepth(float x, float z);   /* world.c: water above the bed, 0 = dry */
+extern float rayHX, rayHY, rayHZ;    /* impact point of the last rayHit */
+
+/* physics.c — movement of player and monsters */
+extern Body playerBody;                        /* player body; px, pz are its copy */
+void physicsStep(Body **b, int n, float dt);
+void bodyPush(Body *b, float jx, float jz);    /* impulse in N·s */
+float bodyFloor(const Body *b, int *onProp);
+float corpseTop(float x, float z, float y);   /* top of the corpse that can be stepped over from height y, -1e9 = none */
+void bodyWorld(const Body *b, const float l[3], float out[3]);   /* body point -> world */
+void bodyLimbs(Body *b, float arm, float fore, float shx, float shy, float face);   /* dies: the arms stay hanging */
+
+/* legs.c — jointed legs that rest on the terrain */
+typedef struct { float hx, hy, hz, ky, kz, ay, az; int bend; } LegGeo;   /* hip, knee, ankle; +1 bends forward */
+typedef struct { float roll, hip, knee, foot, footRoll; } LegPose;       /* rad */
+typedef struct { float x, y, z, gy, face, tx, tz; } LegFrame;   /* model origin, support height, direction, lean */
+typedef struct { float step, cycle, lift; float amp[4], off[4]; } LegGait;   /* half step (m), distance per cycle (m), lift */
+#define LEGROLL 0.15f            /* distance covered rolling from heel to toe */
+float legsWalk(const LegFrame *f, const LegGeo *g, const LegGait *q, int n, float phase,
+               float vx, float vz, float amt, LegPose *out);
+void dirLocal(const LegFrame *f, const float w[3], float o[3]);   /* direction: world -> model */
+void legsLoose(const LegGeo *g, int n, float dy, float dz, LegPose *out);
+void legsReach(const LegGeo *g, int n, float dy, float dz, LegPose *out);   /* pounce: front legs forward, hind legs back */
+void legsBlend(LegPose *a, const LegPose *b, int n, float k);
+void legHip(const LegGeo *g, const LegPose *p, int d);      /* in order: hip, knee, ankle */
+void legKnee(const LegGeo *g, const LegPose *p, int d);
+void legAnkle(const LegGeo *g, const LegPose *p, int d);
+extern const LegGait monGait[3];         /* ghoul, brute, dog */
+float monFold(const Mon *m);             /* corpse: how far the knees have given way (m) */
+
+/* png.c — minimal PNG decoder */
+uint8_t *pngLoad(const char *path, int *w, int *h);
+
+/* tex.c — textures from file with lazy loading + cache */
+GLuint texGet(const char *name);
+
+/* model.c — 3D monster models (OBJ from Blender) */
+typedef struct { char name[32]; int ntri; float *data; float *rgb; GLuint list; } MPart;  /* rgb: color per triangle (weapons and hero), r<0 = none */
+void drawWraith(Mon *m);
+float wraithVis(Mon *m);
+void monSpan(Mon *m, float *lo, float *hi);   /* vertical extent for aiming, above and below m->y: winged ones follow the pose */
+typedef struct { int nparts; MPart parts[40]; } Model;
+Model *modelGet(int type);
+void drawMonModel(Mon *m);
+Model *weaponModel(int w);                       /* 0 axe, 1 pistol, 2 shotgun, 3 hero */
+void modelPart(Model *md, const char *name);     /* draws a part by name */
+void modelSplit(Model *md, const char *name, const char *low, float y);   /* triangles below y move to the low part */
+
+/* font.c — y = top of the letters, s = size (6 and up: title font) */
+void text(float x, float y, int s, const char *str);
+float textW(int s, const char *str);                              /* width in pixels */
+void textGhost(float xc, float y, int s, const char *str);        /* centered, with floating echoes */
+void textC(float xc, float y, int s, const char *str);
+
+/* audio.c — synthesized sound effects */
+void audioCB(void *u, Uint8 *stream, int len);
+extern SDL_AudioDeviceID audioDev;
+void sfxShot(void);
+void sfxShotgun(void);
+void sfxDryFire(void);
+void sfxReload(int weapon);
+void sfxReloadStop(void);   /* silences the reload in progress */
+void sfxSwitch(void);
+void sfxAxe(void);
+void sfxAxeHit(float x, float z);
+void sfxHit(float x, float y, float z);            /* y: true height of the impact */
+void sfxImpact(int stone, float x, float y, float z);
+void sfxPain(void);
+void sfxJump(void);
+void sfxLand(float hard);
+void sfxStep(void);
+void sfxWade(float x, float z);
+extern float streamVol, streamPan;   /* murmur: 0..1 and -1..1, from updateFx to the audio thread */
+extern float windVol, rainVol, roomVol;   /* wind, rain, enclosed by stones: 0..1, from updateFx to the audio thread */
+void sfxPickup(int type);
+void sfxClick(void);
+void sfxDoor(float x, float z);
+void sfxThunder(float vol);
+void sfxGroan(int type, float x, float z);
+void sfxShriek(float x, float z);
+void sfxMonStep(int type, float x, float z);
+void sfxSwingMon(float x, float z);
+void sfxThrow(float x, float z);
+void sfxSkullHit(float x, float z);
+void sfxDie(int type, float x, float z);
+void sfxRise(float x, float z);
+void sfxPortal(void);
+
+/* game.c — combat and update */
+Mon *nearestMon(float x, float z, float maxd);
+void damageMon(Mon *m, int dmg);
+Mon *rayHit(float ox, float oz, float dx, float dz, float slope, float range, int *wall);   /* slope = tan(pitch) */
+void fireWeapon(void);
+void hurtPlayer(int dmg);
+void updateDoors(float dt);
+void updateMons(float dt);
+void updateProjs(float dt);
+void updatePickups(float dt);
+void updatePlayer(float dt, const Uint8 *kb);
+void updateMotion(float dt);           /* after updatePlayer and updateMons: moves them */
+
+/* world.c — terrain, sky, objects, lights, particles, lightning */
+void worldBuild(void);
+void drawSky(void);
+void drawWorld(void);
+void drawReflection(int w, int h);   /* before drawSky, with the camera already set */
+void drawWater(void);         /* after monsters and body: it is transparent */
+void drawFx(void);
+typedef struct { char name[32], tex[32]; float kd[3], ke[3]; } ObjMat;
+/* triangles already resolved: 11 floats per vertex (pos, normal, uv, color); per triangle
+ * material and o/g group (-1 = none), gname[i] = name of group i */
+typedef struct { float *v; int *mat, *grp; int ntri; ObjMat m[32]; int nm; char (*gname)[32]; int ng; } ObjMesh;
+int objParse(const char *path, ObjMesh *o);   /* objmesh.c: 0 = file missing or empty; then objFree */
+void objFree(ObjMesh *o);
+GLuint objList(const char *name);   /* objmesh.c: assets/models/<name>.obj ("props/pine0") into a display list */
+float *objTris9(const char *name, int *nverts);   /* objmesh.c: triangles only (pos, normal, color), also from a thread */
+
+/* player.c — player body and 3D first-person weapon */
+void drawPlayerBody(int mirror);   /* mirror = in the reflection: head, arms and weapon too */
+void headSway(void);              /* the head follows the torso: roll and shift of the view */
+void updateFx(float dt);
+void fxBurst(int kind, float x, float y, float z, int n);
+void footprint(float x, float z, float fx, float fz, int side, float size, int paw);   /* footprint in the snow: direction, foot (0/1), scale, paw */
+enum { FX_ICHOR, FX_SOUL, FX_DIRT, FX_SPARK, FX_SPLASH, FX_BREATH };
+
+/* render.c */
+void drawMons(void);
+void drawGhosts(void);
+void drawPickups(void);
+void drawViewModel(void);
+void startHandBuild(void);    /* player.c: computes the hands in the background */
+void drawWeaponPickup(int w, float x, float y, float z, float t);
+void drawHUD(void);
+void postBloom(int w, int h, float strength);
+void texFit(GLuint *t, int *tw, int *th, int w, int h);   /* post.c: RGB texture of the given size */
+extern float moonSX, moonSY, moonVis;          /* world.c: moon on screen, for the rays */
+int worldShaderBegin(int mode);                 /* world.c: world shader for other objects */
+void worldShaderUnlit(int mode);               /* 0 lit, 1 unlit, 2 additive */
+void worldShaderEnd(void);
+void worldShaderDetail(GLuint tex, float rep);   /* world.c: rust/grain on the weapons */
+GLuint glslProgram(const char *name, const char *vs, const char *fs);   /* shader.c: 0 if it fails */   /* post.c: glow around lights */
+void drawOverlay(int s, const char *l1, const char *l2, const char *l3);
+
+#endif /* FOREST_H */

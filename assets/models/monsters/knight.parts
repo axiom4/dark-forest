@@ -1,0 +1,28 @@
+# brute: rotting colossus, livid skin, bone horns
+# part   pivot_x pivot_y pivot_z  animation   r g b  light
+# animations: static legL legR armL armR head jaw torso body tail cloak reach wingL wingR
+# light: 0 normal, 1 glowing (unlit, pulses). Model space: front +Z.
+# knee: knee and ankle height (m); the legL/legR parts bend there and the feet follow the terrain
+knee 0.70 0.15
+# elbow: elbow height (m); when dead the armL/armR parts bend there
+elbow 1.72
+k_legL       0.28 1.20 0  legL   0.36 0.32 0.38  0
+k_bootL      0.28 1.20 0  legL   0.16 0.14 0.16  0
+k_legR      -0.28 1.20 0  legR   0.36 0.32 0.38  0
+k_bootR     -0.28 1.20 0  legR   0.16 0.14 0.16  0
+k_torso      0.00 1.20 0  torso  0.44 0.40 0.46  0
+k_spine      0.00 1.20 0  torso  0.78 0.74 0.62  0
+k_ribs       0.00 1.20 0  torso  0.78 0.74 0.62  0
+k_chest      0.00 1.20 0  torso  0.52 0.24 0.24  0
+k_belt       0.00 1.20 0  torso  0.18 0.15 0.14  0
+k_head       0.00 2.25 0  head   0.50 0.47 0.52  0
+k_jaw        0.00 2.25 0  head   0.44 0.40 0.45  0
+k_teeth      0.00 2.25 0  head   0.86 0.82 0.66  0
+k_hornL      0.00 2.25 0  head   0.80 0.77 0.66  0
+k_hornR      0.00 2.25 0  head   0.80 0.77 0.66  0
+k_eyeL       0.00 2.25 0  head   1.00 0.40 0.10  1
+k_eyeR       0.00 2.25 0  head   1.00 0.40 0.10  1
+k_armL       0.64 2.15 0  armL   0.44 0.40 0.46  0
+k_fistL      0.64 2.15 0  armL   0.38 0.30 0.30  0
+k_armR      -0.64 2.15 0  armR   0.44 0.40 0.46  0
+k_fistR     -0.64 2.15 0  armR   0.38 0.30 0.30  0

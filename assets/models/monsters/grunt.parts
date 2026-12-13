@@ -1,0 +1,27 @@
+# ghoul: walking dead soldier, rotted uniform
+# part   pivot_x pivot_y pivot_z  animation   r g b  light
+# animations: static legL legR armL armR head jaw torso body tail cloak reach wingL wingR
+# light: 0 normal, 1 glowing (unlit, pulses). Model space: front +Z.
+# knee: knee and ankle height (m); the legL/legR parts bend there and the feet follow the terrain
+knee 0.56 0.14
+# elbow: elbow height (m); when dead the armL/armR parts bend there
+elbow 1.42
+g_legL       0.22 1.00 0  legL   0.22 0.25 0.20  0
+g_bootL      0.22 1.00 0  legL   0.12 0.12 0.10  0
+g_legR      -0.22 1.00 0  legR   0.20 0.23 0.19  0
+g_bootR     -0.22 1.00 0  legR   0.12 0.12 0.10  0
+g_torso      0.00 1.00 0  torso  0.27 0.31 0.24  0
+g_spine      0.00 1.00 0  torso  0.78 0.74 0.62  0
+g_ribs       0.00 1.00 0  torso  0.78 0.74 0.62  0
+g_belt       0.00 1.00 0  torso  0.40 0.12 0.10  0
+g_pauldronL  0.00 1.00 0  torso  0.22 0.25 0.21  0
+g_pauldronR  0.00 1.00 0  torso  0.22 0.25 0.21  0
+g_head       0.00 1.95 0  head   0.50 0.58 0.47  0
+g_jaw        0.00 1.95 0  head   0.42 0.30 0.28  0
+g_teeth      0.00 1.95 0  head   0.86 0.82 0.66  0
+g_eyeL       0.00 1.95 0  head   1.00 0.22 0.12  1
+g_eyeR       0.00 1.95 0  head   1.00 0.22 0.12  1
+g_armL       0.47 1.85 0  armL   0.46 0.54 0.43  0
+g_handL      0.47 1.85 0  armL   0.42 0.48 0.38  0
+g_armR      -0.47 1.85 0  armR   0.46 0.54 0.43  0
+g_handR     -0.47 1.85 0  armR   0.42 0.48 0.38  0

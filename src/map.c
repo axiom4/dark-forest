@@ -1,0 +1,347 @@
+/* DARK FOREST MAPS (loaded from assets/maps/, legend and format
+ * in assets/maps/README.md), collisions, utilities and level reset.
+ *
+ * Trees/tombstones/boulders are Props with circular collision: they block
+ * movement, line of sight and bullets → they work as cover. */
+#include "forest.h"
+
+/* Maps live in assets/maps/01.map, 02.map, ... (read at startup,
+ * in order until a number is missing). Format in assets/maps/README.md. */
+typedef struct {
+    char name[64];
+    LvP par;
+    char grid[MAPH][MAPW + 1];
+    const char *rows[MAPH];
+} LevelDef;
+
+static LevelDef lvls[MAXLEVELS];
+int nlevels;
+
+/* reads "key v1 v2 v3" into a vector of n floats (0..1, fogend 5..200) */
+static int readVec(const char *s, float *v, int n, float lo, float hi) {
+    char *e;
+    for (int k = 0; k < n; k++) {
+        v[k] = strtof(s, &e);
+        if (e == s || v[k] < lo || v[k] > hi) return 0;
+        s = e;
+    }
+    return 1;
+}
+
+/* "weather fog rain storm": allowed types, the first is the starting one */
+static int readWeather(char *s, LvP *p) {
+    for (char *w = strtok(s, " \t"); w; w = strtok(NULL, " \t")) {
+        int k = weatherKind(w);
+        if (k < 0) return 0;
+        if (!p->wxMask) p->wxFirst = k + 1;
+        p->wxMask |= 1u << k;
+    }
+    return p->wxMask != 0;
+}
+
+static int loadLevel(const char *path, LevelDef *L) {
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    static const LvP def = {{0.10f, 0.14f, 0.17f}, 46, {0.01f, 0.02f, 0.05f}, {0.80f, 0.86f, 0.80f},
+                            {1.00f, 0.55f, 0.22f}, {0.50f, 0.62f, 0.82f}, 0, 0};
+    memset(L, 0, sizeof(*L));
+    L->par = def;
+    snprintf(L->name, sizeof(L->name), "%s", path);
+    char line[256];
+    int row = -1, ok = 1, start = 0, ln = 0;
+    while (fgets(line, sizeof(line), f)) {
+        ln++;
+        line[strcspn(line, "\r\n")] = 0;
+        if (row >= 0) {                                   /* grid rows */
+            if (row >= MAPH) { if (line[0]) { fprintf(stderr, "%s:%d: more than %d rows\n", path, ln, MAPH); ok = 0; } continue; }
+            int n = (int)strlen(line);
+            if (n != MAPW) { fprintf(stderr, "%s:%d: the row has %d characters, %d needed\n", path, ln, n, MAPW); ok = 0; }
+            for (int i = 0; i < MAPW; i++) {
+                char c = i < n ? line[i] : '#';
+                if (!strchr("#.~CdPxTtgOLEKDSRVhaqf", c)) {
+                    fprintf(stderr, "%s:%d: unknown character '%c'\n", path, ln, c); ok = 0; c = '.';
+                }
+                if (row == 0 || row == MAPH - 1 || i == 0 || i == MAPW - 1) c = '#';   /* border always closed */
+                if (c == 'P') start++;
+                L->grid[row][i] = c;
+            }
+            row++;
+            continue;
+        }
+        if (!line[0] || line[0] == '#') continue;
+        char *v = strchr(line, ' ');
+        if (v) *v++ = 0; else v = line + strlen(line);
+        int good = 1;
+        if (!strcmp(line, "name")) snprintf(L->name, sizeof(L->name), "%s", v);
+        else if (!strcmp(line, "fog")) good = readVec(v, L->par.fog, 3, 0, 1);
+        else if (!strcmp(line, "fogend")) good = readVec(v, &L->par.fogEnd, 1, 5, 200);
+        else if (!strcmp(line, "zenith")) good = readVec(v, L->par.zen, 3, 0, 1);
+        else if (!strcmp(line, "tint")) good = readVec(v, L->par.tint, 3, 0, 2);
+        else if (!strcmp(line, "lantern")) good = readVec(v, L->par.lant, 3, 0, 2);
+        else if (!strcmp(line, "moon")) good = readVec(v, L->par.moon, 3, 0, 2);
+        else if (!strcmp(line, "weather")) good = readWeather(v, &L->par);
+        else if (!strcmp(line, "map")) row = 0;
+        else { fprintf(stderr, "%s:%d: unknown key '%s'\n", path, ln, line); ok = 0; }
+        if (!good) { fprintf(stderr, "%s:%d: invalid values for '%s'\n", path, ln, line); ok = 0; }
+    }
+    fclose(f);
+    if (row < MAPH) { fprintf(stderr, "%s: the map has %d rows, %d needed\n", path, row < 0 ? 0 : row, MAPH); ok = 0; }
+    if (start != 1) { fprintf(stderr, "%s: exactly one start 'P' is required (found %d)\n", path, start); ok = 0; }
+    for (int j = 0; j < MAPH; j++) L->rows[j] = L->grid[j];
+    return ok ? 1 : -1;
+}
+
+int loadLevels(void) {
+    nlevels = 0;
+    for (int k = 1; k <= MAXLEVELS; k++) {
+        char path[64];
+        snprintf(path, sizeof(path), "assets/maps/%02d.map", k);
+        int r = loadLevel(path, &lvls[nlevels]);
+        if (r == 0) break;                                  /* missing number: end */
+        if (r < 0) { fprintf(stderr, "%s: map discarded\n", path); continue; }
+        nlevels++;
+    }
+    return nlevels;
+}
+
+const char *levelName(int l) { return nlevels ? lvls[(l < 0 ? 0 : l) % nlevels].name : ""; }
+const LvP *levelParams(void) { return &lvls[nlevels ? level % nlevels : 0].par; }
+
+const char **levelMap;
+int level;
+Prop props[MAXPROP]; int nprop;
+float portalX, portalZ;
+int portalOpen;
+
+/* spatial index: colliding props per cell */
+#define CELLPROPS 8
+static short cellProp[MAPH][MAPW][CELLPROPS];
+static unsigned char cellNP[MAPH][MAPW];
+
+/* ------------------------------------------------------------------ */
+/* UTILITIES                                                           */
+
+float rndf(void) { return (float)rand() / 2147483647.0f; }
+
+int cellChar(int i, int j) {
+    if (i < 0 || i >= MAPW || j < 0 || j >= MAPH) return '#';
+    return levelMap[j][i];
+}
+
+int doorAt(int i, int j) {
+    for (int k = 0; k < ndoor; k++)
+        if ((int)(doors[k].x / T) == i && (int)(doors[k].z / T) == j) return k;
+    return -1;
+}
+
+int cellFree(float x, float z) { return cellFreeH(x, z, 0); }
+
+/* like cellFree, but ignores props lower than footH (jump) */
+int cellFreeH(float x, float z, float footH) {
+    if (x < 0 || z < 0) return 0;
+    int i = (int)(x / T), j = (int)(z / T);
+    char c = cellChar(i, j);
+    if (c == '#' || c == 'C') return 0;
+    if (c == 'd') { int k = doorAt(i, j); return k >= 0 && doors[k].open > 0.7f; }
+    for (int jj = j - 1; jj <= j + 1; jj++)
+        for (int ii = i - 1; ii <= i + 1; ii++) {
+            if (ii < 0 || jj < 0 || ii >= MAPW || jj >= MAPH) continue;
+            for (int k = 0; k < cellNP[jj][ii]; k++) {
+                Prop *p = &props[cellProp[jj][ii][k]];
+                if (p->h <= footH) continue;
+                float dx = x - p->x, dz = z - p->z;
+                if (dx * dx + dz * dz < p->r * p->r) return 0;
+            }
+        }
+    return 1;
+}
+
+int cellWall(int i, int j) {
+    int c = cellChar(i, j);
+    if (c == 'd') { int k = doorAt(i, j); return k < 0 || doors[k].open <= 0.7f; }
+    return c == '#' || c == 'C';
+}
+
+int propsNear(float x, float z, Prop **out) {
+    int i = (int)(x / T), j = (int)(z / T), n = 0;
+    for (int jj = j - 1; jj <= j + 1; jj++)
+        for (int ii = i - 1; ii <= i + 1; ii++) {
+            if (ii < 0 || jj < 0 || ii >= MAPW || jj >= MAPH) continue;
+            for (int k = 0; k < cellNP[jj][ii]; k++) out[n++] = &props[cellProp[jj][ii][k]];
+        }
+    return n;
+}
+
+int surfaceStone(float x, float z) {
+    int i = (int)(x / T), j = (int)(z / T);
+    char c = (char)cellChar(i, j);
+    if (c == 'C' || c == 'd') return 1;
+    float best = 1e9f; int stone = 0;
+    for (int jj = j - 1; jj <= j + 1; jj++)
+        for (int ii = i - 1; ii <= i + 1; ii++) {
+            if (ii < 0 || jj < 0 || ii >= MAPW || jj >= MAPH) continue;
+            for (int k = 0; k < cellNP[jj][ii]; k++) {
+                Prop *p = &props[cellProp[jj][ii][k]];
+                float dx = x - p->x, dz = z - p->z, d = dx * dx + dz * dz;
+                if (d < best) { best = d; stone = p->type == PR_GRAVE || p->type == PR_ROCK; }
+            }
+        }
+    return stone;
+}
+
+int losFree(float x0, float z0, float x1, float z1) {
+    float dx = x1 - x0, dz = z1 - z0;
+    float d = sqrtf(dx * dx + dz * dz);
+    if (d < 0.01f) return 1;
+    dx /= d; dz /= d;
+    for (float s = 0.4f; s < d - 0.4f; s += 0.4f)
+        if (!cellFree(x0 + dx * s, z0 + dz * s)) return 0;
+    return 1;
+}
+
+void setMsg(const char *m) { snprintf(hudMsg, sizeof(hudMsg), "%s", m); msgT = 2.2f; }
+
+/* ------------------------------------------------------------------ */
+/* OBJECTS                                                             */
+
+static Prop *addProp(int type, float x, float z, float r, float s) {
+    if (nprop >= MAXPROP) return 0;
+    Prop *p = &props[nprop];
+    p->type = type; p->var = rand() % 3;
+    p->x = x; p->z = z; p->r = r * s; p->s = s;
+    p->rot = rndf() * 360.0f;
+    switch (type) {                  /* height that can be jumped over */
+    case PR_GRAVE: p->h = p->var == 2 ? 1.75f : 1.15f; break;
+    case PR_ROCK:  p->h = 0.5f * s; break;
+    case PR_STUMP: p->h = 0.55f * s; break;
+    case PR_LOG: case PR_COLL: p->h = 0.7f; break;
+    default:       p->h = 99; break;  /* trees, lanterns */
+    }
+    int i = (int)(x / T), j = (int)(z / T);
+    if (r > 0 && i >= 0 && j >= 0 && i < MAPW && j < MAPH &&
+        cellNP[j][i] < CELLPROPS)
+        cellProp[j][i][cellNP[j][i]++] = (short)nprop;
+    nprop++;
+    return p;
+}
+
+/* distance (in cells, max 4) to the nearest free cell */
+static int edgeDist(int i, int j) {
+    for (int r = 0; r <= 3; r++)
+        for (int jj = j - r; jj <= j + r; jj++)
+            for (int ii = i - r; ii <= i + r; ii++) {
+                int c = cellChar(ii, jj);
+                if (c != '#') return r;
+            }
+    return 4;
+}
+
+static void spawnProps(void) {
+    nprop = 0;
+    memset(cellNP, 0, sizeof(cellNP));
+    for (int j = -3; j < MAPH + 3; j++)
+        for (int i = -3; i < MAPW + 3; i++) {
+            char c = (char)cellChar(i, j);
+            float x0 = i * T, z0 = j * T;
+            float jx = x0 + 0.6f + rndf() * (T - 1.2f), jz = z0 + 0.6f + rndf() * (T - 1.2f);
+            if (c == '#') {
+                /* thick forest at the edge: more trees near the path */
+                int ed = edgeDist(i, j);
+                if (ed > 3) continue;
+                int n = ed == 1 ? 3 : 1;
+                for (int k = 0; k < n; k++) {
+                    Prop *p = addProp(rndf() < 0.65f ? PR_PINE : PR_DEAD,
+                                      x0 + rndf() * T, z0 + rndf() * T, 0,
+                                      0.8f + rndf() * 0.6f);
+                    (void)p;
+                }
+                continue;
+            }
+            switch (c) {
+            case 'T': addProp(PR_PINE, jx, jz, 0.55f, 0.9f + rndf() * 0.4f); break;
+            case 't': addProp(PR_DEAD, jx, jz, 0.45f, 0.8f + rndf() * 0.5f); break;
+            case 'g': addProp(PR_GRAVE, x0 + T / 2 + (rndf() - 0.5f) * 0.8f,
+                              z0 + T / 2 + (rndf() - 0.5f) * 0.8f, 0.5f, 1.0f); break;
+            case 'O': addProp(PR_ROCK, jx, jz, 1.1f, 0.8f + rndf() * 0.5f); break;
+            case 'L': addProp(PR_LANTERN, jx, jz, 0.25f, 1.0f); break;
+            case 'x': portalX = x0 + T / 2; portalZ = z0 + T / 2; break;
+            default: break;
+            }
+            /* decorations that also serve as cover: stumps and fallen logs */
+            if (c == '.' && rndf() < 0.06f) {
+                addProp(PR_STUMP, jx, jz, 0.4f, 0.8f + rndf() * 0.5f);
+            } else if (c == '.' && rndf() < 0.05f) {
+                Prop *p = addProp(PR_LOG, x0 + T / 2, z0 + T / 2, 0, 1.0f);
+                if (p) {          /* 3.4m long log: 3 collision circles */
+                    float a = p->rot * 3.14159265f / 180.0f;
+                    for (int k = -1; k <= 1; k++)
+                        addProp(PR_COLL, p->x + sinf(a) * k * 1.2f,
+                                p->z + cosf(a) * k * 1.2f, 0.45f, 1.0f);
+                }
+            }
+        }
+}
+
+/* ------------------------------------------------------------------ */
+/* LEVEL / RESET                                                       */
+
+void resetLevel(void) {
+    srand(1000 + level * 77);           /* same forest at every attempt */
+    levelMap = lvls[level % nlevels].rows;
+    nmon = npick = ndoor = nproj = 0;
+    playerX = playerZ = playerYaw = pitch = 0;
+    health = 100; bullets = 50; shells = 20;
+    owned[0] = owned[1] = 1; owned[2] = level > 0;   /* shortcut: restarting from level 2+ you already have the shotgun */
+    curWeapon = 1; atkCd = atkAnim = flashT = hurtT = 0;
+    levelTime = 0;
+    portalOpen = 0;
+    musicTension = 0;
+
+    spawnProps();
+
+    for (int j = 0; j < MAPH; j++)
+        for (int i = 0; i < MAPW; i++) {
+            char c = levelMap[j][i];
+            float cx = (i + 0.5f) * T, cz = (j + 0.5f) * T;
+            if (c == 'P') { playerX = cx; playerZ = cz; playerYaw = 3.14159f; }
+            else if (c == 'd' && ndoor < MAXDOOR) {
+                doors[ndoor].x = cx; doors[ndoor].z = cz; doors[ndoor].open = 0;
+                ndoor++;
+            } else if (c == 'h' && npick < MAXPICK) {
+                picks[npick].type = 0; picks[npick].x = cx; picks[npick].z = cz;
+                picks[npick].taken = 0; picks[npick].respawn = 0; npick++;
+            } else if ((c == 'q' || c == 'f') && npick < MAXPICK) {
+                picks[npick].type = c == 'q' ? 2 : 3; picks[npick].x = cx; picks[npick].z = cz;
+                picks[npick].taken = 0; picks[npick].respawn = 0; npick++;
+            } else if (c == 'a' && npick < MAXPICK) {
+                picks[npick].type = 1; picks[npick].x = cx; picks[npick].z = cz;
+                picks[npick].taken = 0; picks[npick].respawn = 0; npick++;
+            } else if ((c == 'E' || c == 'K' || c == 'D' || c == 'S' || c == 'R' || c == 'V') && nmon < MAXMON) {
+                Mon *m = &mons[nmon++];
+                memset(m, 0, sizeof(*m));
+                m->type = (c == 'E') ? 0 : (c == 'K') ? 1 : (c == 'D') ? 2 : (c == 'S') ? 3 : (c == 'R') ? 4 : 5;
+                m->x = cx; m->z = cz; m->alive = 1;
+                m->hp = m->maxhp = monStats[m->type].health;
+                m->wanderA = rndf() * 6.28f;
+                m->faceA = rndf() * 6.28f;
+                m->rise = monStats[m->type].ghost || monStats[m->type].fly ? 0 : 1;   /* wraiths and winged beasts are not buried */
+                const MonStats *st = &monStats[m->type];
+                m->mode = st->ghost ? BODY_GHOST : st->fly ? BODY_FLY : BODY_WALK;
+                m->mass = st->mass; m->r = st->radius; m->h = st->height;
+                m->accel = st->accel; m->brake = fmaxf(st->accel, 7);   /* braking is easier than starting */
+                m->quad = m->type == 2; m->ground = 1;
+                m->phase = rndf() * 5.0f;
+                m->groanT = 2 + rndf() * 6;
+                m->roost = -rndf() * 20;             /* perchers do not all do it as a flock */
+            }
+        }
+    worldBuild();
+    weatherReset();
+    for (int i = 0; i < nmon; i++) mons[i].y = groundH(mons[i].x, mons[i].z) + monStats[mons[i].type].altitude;
+    camY = groundH(playerX, playerZ) + 1.8f;
+    resetPlayerMotion();
+    char t[80];
+    snprintf(t, sizeof(t), "%s", levelName(level));
+    setMsg(t);
+    msgT = 4.0f;
+}

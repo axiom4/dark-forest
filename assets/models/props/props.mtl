@@ -1,0 +1,29 @@
+# prop materials (tools/gen_props.c): map_Kd = texture in assets/textures, Ke = emission
+newmtl none
+newmtl m0
+map_Kd bark
+Ke 0.0000 0.0000 0.0000
+newmtl m1
+map_Kd white
+Ke 0.0000 0.0000 0.0000
+newmtl m2
+map_Kd stone
+Ke 0.0000 0.0000 0.0000
+newmtl m3
+map_Kd rock
+Ke 0.0000 0.0000 0.0000
+newmtl m4
+map_Kd white
+Ke 0.2500 0.9526 0.7500
+newmtl m5
+map_Kd white
+Ke 0.2500 0.9689 0.7500
+newmtl m6
+map_Kd white
+Ke 0.2500 0.9325 0.7500
+newmtl m7
+map_Kd white
+Ke 0.2500 0.9415 0.7500
+newmtl m8
+map_Kd white
+Ke 0.2500 0.9138 0.7500

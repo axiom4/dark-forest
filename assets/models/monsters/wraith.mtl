@@ -1,0 +1,45 @@
+newmtl metal
+Kd 0.300 0.310 0.340
+
+newmtl darkm
+Kd 0.140 0.140 0.160
+
+newmtl wood
+Kd 0.380 0.240 0.130
+
+newmtl grip
+Kd 0.220 0.140 0.090
+
+newmtl black
+Kd 0.060 0.060 0.060
+
+newmtl hole
+Kd 0.020 0.020 0.020
+
+newmtl brass
+Kd 0.750 0.600 0.300
+
+newmtl red
+Kd 0.550 0.100 0.080
+
+newmtl steel
+Kd 0.500 0.520 0.560
+
+newmtl blood
+Kd 0.350 0.060 0.050
+
+newmtl wrap
+Kd 0.180 0.120 0.080
+
+newmtl rune
+Kd 0.350 1.000 0.600
+
+newmtl cloth
+Kd 0.100 0.110 0.140
+
+newmtl bone
+Kd 0.620 0.610 0.540
+
+newmtl glow
+Kd 1.000 0.150 0.050
+

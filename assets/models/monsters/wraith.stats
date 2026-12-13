@@ -1,0 +1,22 @@
+# wraith: passes through walls and trees, incorporeal at times
+health       40
+speed        3.2
+stagger      0
+sight        20
+attack       melee
+reach        1.7
+projspeed    0
+windup       0.45
+cooldown     1.2
+damage       9
+knockback    4
+ghost        1
+fly          0         1 = flies over trees and obstacles
+altitude     0         height it circles at when not attacking (m)
+flutter      0         jerky flight (0..1, flyers only)
+drain        0         share of the damage dealt that returns to it as health
+mass         30
+radius       0.4
+height       2.35
+accel        5
+perch        0

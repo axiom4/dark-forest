@@ -1,0 +1,44 @@
+# IV - THE RUINED ABBEY
+# Sentiero dal bosco a sud-ovest, cappella a sud-est (doppietta e cure),
+# navata con le lapidi, portale nell'abside a nord oltre l'ultimo cancello.
+name IV - THE RUINED ABBEY
+fog 0.12 0.12 0.19
+fogend 40
+zenith 0.02 0.01 0.06
+tint 0.76 0.74 0.88
+lantern 1 0.3 0.18
+moon 0.62 0.64 0.86
+weather snow fog clear storm
+map
+################################
+#########O.tt.ttt.tT..T.T...####
+#########..........ShR.Lt...####
+#####tT.......t..t......t.t.####
+#####TT...CCCCCCCCCCCCCCCCCC.###
+###..T....C................C.###
+###...DVV.C...KL....S....x.C.###
+###....V..C......E.........C..T#
+#....T...TC.a..............C..O#
+#...TL...TCCCCCCCCCCCCdCCCCCTEt#
+#..T..tE.TC................C..T#
+#.t...T..TC.E..g..C...g...LC...#
+#..t......C..C......g...C..C...#
+###.......d.g..g.....K..Vg.C...#
+###.T.....CR....D.....q.V..C.K.#
+###tT.t..aC..C......g...C..C..T#
+#t.TTt..t.CL...hg..S..g..E.CL.T#
+#.tt..T...CVg..........R..gC.a~#
+#O..S.....CCCCCCCCdCCCCCCCCC..~#
+#~~tT.O.R...~~~~~~~~~~~~~~~~~~~#
+#.~~~~~~~~~~~~~.tLtt.........###
+#.....T...~~~~~..t...CCCdCCCC###
+#.t.T..ODt..tT.T..E..C......C###
+#TT...O.....t.t..T..TC..D...C###
+#tThT.....O...tt.....C....f.CTt#
+#...OT....D...T...T..C.h..E.C..#
+#..TOTt...T..###.t.R.CCCCCCCC..#
+#...tP......#####..tTO........t#
+####tT.O...t#####..T..TTt.T....#
+####t.t..T.T#####tt........tt..#
+####..t.t...#####..t...T..T.Tt.#
+################################

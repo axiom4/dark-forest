@@ -1,0 +1,17 @@
+# vampire bat (tools/gen_bat_model.py)
+# part       pivot x  y      z     animation   color r g b        light
+texture   fur 10
+halo      0
+v_body    0.000 0.14  0.00   body   0.13  0.10  0.09   0
+v_legs    0.000 0.14  0.00   body   0.12  0.09  0.08   0
+v_head    0.000 0.17  0.07   head   0.13  0.10  0.09   0
+v_ears    0.000 0.17  0.07   head   0.24  0.13  0.12   0
+v_nose    0.000 0.17  0.07   head   0.26  0.14  0.13   0
+v_mouth   0.000 0.17  0.07   head   0.40  0.06  0.06   0
+v_fangs   0.000 0.17  0.07   head   0.80  0.76  0.62   0
+v_jaw     0.000 0.153 0.11   jaw    0.13  0.10  0.09   0
+v_eyes    0.000 0.17  0.07   head   1.00  0.10  0.04   1
+v_wingL   0.042 0.17  0.035  wingL  0.19  0.11  0.10   0
+v_boneL   0.042 0.17  0.035  wingL  0.11  0.08  0.07   0
+v_wingR  -0.042 0.17  0.035  wingR  0.19  0.11  0.10   0
+v_boneR  -0.042 0.17  0.035  wingR  0.11  0.08  0.07   0

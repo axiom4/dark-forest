@@ -1,0 +1,39 @@
+# zombie dog. Paws and claws are a single object in the OBJ (z_paws,
+# z_claws): the loader splits them by quadrant (_FL _FR _BL _BR).
+# part   pivot_x pivot_y pivot_z  animation   r g b  light
+# animations: static legL legR armL armR head jaw torso body tail cloak reach wingL wingR
+# Same for the bone splinters of the paws (lower part of z_spine).
+# light: 0 normal, 1 glowing (unlit, pulses). Model space: front +Z.
+# knee: knee and ankle height (m); the legL/legR parts bend there and the feet follow the terrain
+knee 0.46 0.07
+z_body        0.00 0.70  0.00  body  0.40 0.44 0.35  0
+z_ribs        0.00 0.70  0.00  body  0.78 0.74 0.62  0
+z_spine       0.00 0.70  0.00  body  0.78 0.74 0.62  0
+z_strips      0.00 0.70  0.00  body  0.52 0.16 0.15  0
+z_head        0.00 0.95  0.62  head  0.44 0.47 0.37  0
+z_nose        0.00 0.95  0.62  head  0.10 0.08 0.08  0
+z_eyes        0.00 0.95  0.62  head  1.00 0.18 0.10  1
+z_brows       0.00 0.95  0.62  head  0.28 0.30 0.24  0
+z_teeth       0.00 0.95  0.62  head  0.86 0.82 0.66  0
+z_earL        0.00 0.95  0.62  head  0.34 0.36 0.29  0
+z_earR        0.00 0.95  0.62  head  0.34 0.36 0.29  0
+z_jaw         0.00 0.86  0.80  jaw   0.38 0.40 0.32  0
+z_tongue      0.00 0.86  0.80  jaw   0.55 0.20 0.24  0
+z_legFL       0.18 0.80  0.40  legL  0.40 0.44 0.35  0
+z_paws_FL     0.18 0.80  0.40  legL  0.30 0.31 0.26  0
+z_claws_FL    0.18 0.80  0.40  legL  0.16 0.14 0.12  0
+z_legBR      -0.21 0.85 -0.45  legL  0.40 0.44 0.35  0
+z_paws_BR    -0.21 0.85 -0.45  legL  0.30 0.31 0.26  0
+z_claws_BR   -0.21 0.85 -0.45  legL  0.16 0.14 0.12  0
+z_legFR      -0.18 0.80  0.42  legR  0.40 0.44 0.35  0
+z_paws_FR    -0.18 0.80  0.42  legR  0.30 0.31 0.26  0
+z_claws_FR   -0.18 0.80  0.42  legR  0.16 0.14 0.12  0
+z_legBL       0.21 0.85 -0.45  legR  0.40 0.44 0.35  0
+z_paws_BL     0.21 0.85 -0.45  legR  0.30 0.31 0.26  0
+z_claws_BL    0.21 0.85 -0.45  legR  0.16 0.14 0.12  0
+z_tail        0.00 0.80 -0.56  tail  0.38 0.40 0.32  0
+z_tailbone    0.00 0.80 -0.56  tail  0.78 0.74 0.62  0
+z_spine_FL    0.18 0.80  0.40  legL  0.78 0.74 0.62  0
+z_spine_BR   -0.21 0.85 -0.45  legL  0.78 0.74 0.62  0
+z_spine_FR   -0.18 0.80  0.42  legR  0.78 0.74 0.62  0
+z_spine_BL    0.21 0.85 -0.45  legR  0.78 0.74 0.62  0

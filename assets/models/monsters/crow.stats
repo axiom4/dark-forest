@@ -1,0 +1,22 @@
+# zombie crow: circles high, dives to peck you. Fragile and fast.
+health       12
+speed        5.5
+stagger      0
+sight        22
+attack       melee
+reach        1.6
+projspeed    0
+windup       0.35
+cooldown     0.9
+damage       5
+knockback    0.7
+ghost        0
+fly          1         1 = flies over trees and obstacles
+altitude     3.5       height it circles at when not attacking (m)
+flutter      0         jerky flight (0..1, flyers only)
+drain        0         share of the damage dealt that returns to it as health
+mass         3
+radius       0.3
+height       0.23      body; aiming follows the wings too, pose by pose
+accel        10
+perch        1
