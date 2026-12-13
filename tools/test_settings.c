@@ -50,6 +50,9 @@ int main(void) {
     settingsValue(SET_DIFFICULTY, v, sizeof(v)); assert(!strcmp(v, "NORMAL"));
     settingsChange(SET_DIFFICULTY, 1);  settingsValue(SET_DIFFICULTY, v, sizeof(v)); assert(!strcmp(v, "HARD"));
     settingsChange(SET_DIFFICULTY, 1);  assert(cfg.difficulty == 0);                  /* wraps */
+    settingsValue(SET_GOD, v, sizeof(v)); assert(!cfg.god && !strcmp(v, "OFF"));
+    settingsChange(SET_GOD, 1); settingsValue(SET_GOD, v, sizeof(v)); assert(cfg.god == 1 && !strcmp(v, "ON"));
+    settingsChange(SET_GOD, 1); assert(cfg.god == 0);
     for (int i = 0; i < 30; i++) settingsChange(SET_SENS, -1);
     assert(cfg.sensitivity == 1);
     settingsValue(SET_FOV, v, sizeof(v));    assert(!strcmp(v, "75"));

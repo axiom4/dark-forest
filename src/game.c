@@ -290,12 +290,13 @@ void fireWeapon(void) {
         sfxAxe();
         return;
     }
+    if (cfg.god) magAmmo[curWeapon] = curWeapon == 1 ? MAG_PISTOL : MAG_SHOTGUN;   /* never empties */
     if (magAmmo[curWeapon] <= 0) {                   /* dry fire: click, then reload */
         sfxDryFire();
         setW(WS_FIRE);
         return;
     }
-    magAmmo[curWeapon]--;
+    magAmmo[curWeapon] -= !cfg.god;
     shotSerial++;
     atkAnim = 1;
     int wall;
@@ -397,6 +398,7 @@ static void updateWeapon(float dt) {
 static const float DIFF_DAMAGE[3] = {0.5f, 1, 1.5f}, DIFF_SPEED[3] = {0.8f, 1, 1.15f}, DIFF_PAUSE[3] = {1.5f, 1, 0.7f};
 
 void hurtPlayer(int dmg) {
+    if (cfg.god) return;
     dmg = (int)lroundf(dmg * DIFF_DAMAGE[cfg.difficulty]);      /* every harm passes here */
     health -= dmg;
     hurtT = 0.35f;

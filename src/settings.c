@@ -41,6 +41,7 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [SET_INVERT]   = {"inverty",     "INVERT MOUSE Y",    &cfg.invertY,     0, 1},
     [SET_WEATHER]  = {NULL,          "WEATHER",           &weatherForce,   -1, WX_N - 1},
     [SET_DIFFICULTY] = {"difficulty", "DIFFICULTY",      &cfg.difficulty,  0, 2},
+    [SET_GOD]      = {"god",         "GOD MODE",          &cfg.god,         0, 1},
     [ACT_PLAY]     = {NULL, "PLAY", NULL, 0, 0},
     [ACT_RESUME]   = {NULL, "RESUME", NULL, 0, 0},
     [ACT_RESTART]  = {NULL, "RESTART LEVEL", NULL, 0, 0},
@@ -72,7 +73,7 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_EFFECTS]  = {7, {SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, ACT_BACK}},
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
-    [PG_GAME]     = {3, {SET_DIFFICULTY, SET_WEATHER, ACT_BACK}},
+    [PG_GAME]     = {4, {SET_DIFFICULTY, SET_GOD, SET_WEATHER, ACT_BACK}},
     [PG_SAVE]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
     [PG_LOAD]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
 };
