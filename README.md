@@ -1,0 +1,94 @@
+# Dark Forest
+
+A first-person horror shooter in a haunted forest, written in C with SDL2 and
+legacy OpenGL. Free the souls and find the portal.
+
+- Four levels, from the Path of Crows to the Ruined Abbey
+- Ghouls, brutes, zombie dogs, wraiths, crows and vampire bats
+- Axe, pistol and double-barrel shotgun
+- Dynamic weather: fog, rain, storms and snow
+- All sound synthesized at run time, with spatial audio
+- Maps and monsters are plain text files you can edit
+
+## Build
+
+The target platform is detected from the compiler. The binary is created in the
+project root.
+
+### macOS
+
+```sh
+brew install sdl2
+make run
+```
+
+### Linux (Debian/Ubuntu)
+
+```sh
+sudo apt install build-essential libsdl2-dev libgl-dev zlib1g-dev
+make run
+```
+
+### Windows (MSYS2 MINGW64 shell)
+
+```sh
+pacman -S make mingw-w64-x86_64-{gcc,SDL2,zlib}
+make
+./dark-forest.exe
+```
+
+To cross-compile, with the mingw-w64 builds of SDL2 and zlib installed:
+
+```sh
+make CC=x86_64-w64-mingw32-gcc
+```
+
+To distribute the Windows build, ship `SDL2.dll`, `zlib1.dll` and the `assets/`
+folder next to `dark-forest.exe`.
+
+## Controls
+
+| Key | Action |
+|-----|--------|
+| `W` `A` `S` `D` / arrows | Move |
+| Mouse | Look |
+| Left click / `Ctrl` | Attack |
+| `Shift` | Sprint |
+| `Space` | Jump |
+| `R` | Reload; restart after death or victory |
+| `1` `2` `3` / mouse wheel | Switch weapon |
+| `Esc` | Pause |
+| `F11` / `Alt`+`Enter` | Toggle fullscreen |
+| `F10` | Change resolution |
+
+## Options
+
+```sh
+./dark-forest --fullscreen
+./dark-forest --window --res 1280x720
+./dark-forest --weather storm          # clear, fog, rain, storm or snow
+```
+
+Video settings are saved in `video.cfg`. Set `FOREST_NOSHADER=1` to disable
+shaders.
+
+## Development
+
+```sh
+make test      # physics, model reader, PNG, weather and audio tests
+make models    # regenerate props and hands (needs Python 3)
+make clean
+```
+
+| Folder | Content |
+|--------|---------|
+| `src/`, `include/` | Game code |
+| `assets/` | Maps, models, textures and fonts |
+| `tools/` | Asset generators and tests |
+
+The map format is described in [assets/maps/README.md](assets/maps/README.md).
+
+## License
+
+[BSD 3-Clause](LICENSE). The fonts in `assets/fonts/` are under the SIL Open
+Font License; see the license files next to them.
