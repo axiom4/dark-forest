@@ -16,6 +16,8 @@ build/
 /dark-forest
 /dark-forest.exe
 video.cfg
+*.sav
+save*.tmp
 __pycache__/
 .DS_Store
 

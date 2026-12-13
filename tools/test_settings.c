@@ -12,16 +12,27 @@ static void testMenu(void) {
         menuReset(root);
         assert(!menuBack());
         menuMove(-1); assert(menuSel() == menuCount() - 1);
-        menuSelect(1); assert(menuItem(1) == GO_SETTINGS && menuActivate() == -1);
+        int at = 0;
+        while (menuItem(at) != GO_SETTINGS) at++;
+        menuSelect(at); assert(menuActivate() == -1);
         assert(menuPage() == PG_SETTINGS);
-        for (int c = 0; c < PG_N - PG_VIDEO; c++) {
+        for (int c = 0; c <= PG_GAME - PG_VIDEO; c++) {
             menuSelect(c); menuActivate();
             assert(menuPage() == PG_VIDEO + c);
             for (int i = 0; i + 1 < menuCount(); i++) seen[menuItem(i)] = 1;
             menuSelect(menuCount() - 1); menuActivate();             /* BACK */
             assert(menuPage() == PG_SETTINGS && menuSel() == c);
         }
-        assert(menuBack() && menuPage() == root && menuSel() == 1);
+        assert(menuBack() && menuPage() == root && menuSel() == at);
+        for (int go = GO_SAVE; go <= GO_LOAD; go++) {     /* save only while playing, load from both */
+            int row = 0;
+            while (row < menuCount() && menuItem(row) != go) row++;
+            assert((row < menuCount()) == (go == GO_LOAD || root == PG_PAUSE));
+            if (row == menuCount()) continue;
+            menuSelect(row); assert(menuActivate() == -1 && menuPage() == PG_SAVE + (go - GO_SAVE));
+            assert(menuCount() == NSLOTS + 1 && menuActivate() == ACT_SLOT);
+            assert(menuBack() && menuPage() == root);
+        }
     }
     for (int i = 0; i < SET_N; i++) assert(seen[i]);
     menuReset(PG_TITLE); assert(menuActivate() == ACT_PLAY);

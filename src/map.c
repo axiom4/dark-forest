@@ -294,7 +294,7 @@ static void spawnProps(void) {
 }
 
 /* monster of map letter c, in the slot of a sunk corpse or a new one; NULL = full */
-static Mon *addMon(char c, float x, float z) {
+Mon *addMon(char c, float x, float z) {
     int i = 0;
     while (i < nmon && (mons[i].alive || mons[i].die > 0)) i++;
     if (i == MAXMON) return NULL;

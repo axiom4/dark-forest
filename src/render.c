@@ -407,8 +407,10 @@ void drawOverlay(int s, const char *l1, const char *l2, const char *l3) {
     glEnable(GL_FOG);
 }
 
+int saveArmed = -1;
+
 void drawMenu(void) {
-    static const char *const HEAD[PG_N] = {"DARK FOREST", "PAUSED", "SETTINGS", "VIDEO", "EFFECTS", "AUDIO", "CONTROLS", "GAME"};
+    static const char *const HEAD[PG_N] = {"DARK FOREST", "PAUSED", "SETTINGS", "VIDEO", "EFFECTS", "AUDIO", "CONTROLS", "GAME", "SAVE GAME", "LOAD GAME"};
     int page = menuPage(), n = menuCount(), s = page == PG_TITLE ? 11 : 6;
     drawOverlay(6, "", "", "");                        /* dims the scene, sets up 2D */
     glDisable(GL_DEPTH_TEST);
@@ -420,7 +422,15 @@ void drawMenu(void) {
         float y = MENU_Y(i) - 9;
         if (on) glColor3f(0.45f, 1.0f, 0.70f);
         else glColor3f(0.75f, 0.72f, 0.64f);
-        if (item >= SET_N) {
+        if (item >= ACT_SLOT && item <= ACT_SLOT_LAST) {
+            int slot = item - ACT_SLOT;
+            if (saveArmed == slot && (!on || page != PG_SAVE)) saveArmed = -1;   /* moved away: not confirmed */
+            textC(screenW / 2, y, 3, saveArmed == slot ? "PRESS AGAIN TO OVERWRITE" : saveLabel(slot));
+            if (on) {
+                textC(screenW / 2 - 320, y, 3, ">");
+                textC(screenW / 2 + 320, y, 3, "<");
+            }
+        } else if (item >= SET_N) {
             textC(screenW / 2, y, 3, settingsLabel(item));
             if (on) {
                 textC(screenW / 2 - 130, y, 3, ">");
@@ -437,6 +447,7 @@ void drawMenu(void) {
             }
         }
     }
+    if (page != PG_SAVE) saveArmed = -1;
     glColor3f(0.75f, 0.72f, 0.64f);
     textC(screenW / 2, MENU_Y(n) + 10, 2, "ARROWS AND ENTER, OR MOUSE  -  ESC TO GO BACK");
     glEnable(GL_DEPTH_TEST);

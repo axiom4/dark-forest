@@ -46,18 +46,25 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [ACT_TITLE]    = {NULL, "QUIT TO TITLE", NULL, 0, 0},
     [ACT_QUIT]     = {NULL, "QUIT GAME", NULL, 0, 0},
     [ACT_BACK]     = {NULL, "BACK", NULL, 0, 0},
+    [ACT_SLOT]     = {NULL, "SLOT", NULL, 0, 0},           /* drawn with saveLabel */
+    [ACT_SLOT + 1] = {NULL, "SLOT", NULL, 0, 0},
+    [ACT_SLOT + 2] = {NULL, "SLOT", NULL, 0, 0},
+    [ACT_SLOT + 3] = {NULL, "SLOT", NULL, 0, 0},
+    [ACT_SLOT + 4] = {NULL, "SLOT", NULL, 0, 0},
     [GO_SETTINGS]  = {NULL, "SETTINGS", NULL, 0, 0},
     [GO_VIDEO]     = {NULL, "VIDEO", NULL, 0, 0},
     [GO_EFFECTS]   = {NULL, "EFFECTS", NULL, 0, 0},
     [GO_AUDIO]     = {NULL, "AUDIO", NULL, 0, 0},
     [GO_CONTROLS]  = {NULL, "CONTROLS", NULL, 0, 0},
     [GO_GAME]      = {NULL, "GAME", NULL, 0, 0},
+    [GO_SAVE]      = {NULL, "SAVE GAME", NULL, 0, 0},
+    [GO_LOAD]      = {NULL, "LOAD GAME", NULL, 0, 0},
 };
 
 #define MAXROWS 9
 static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
-    [PG_TITLE]    = {3, {ACT_PLAY, GO_SETTINGS, ACT_QUIT}},
-    [PG_PAUSE]    = {5, {ACT_RESUME, GO_SETTINGS, ACT_RESTART, ACT_TITLE, ACT_QUIT}},
+    [PG_TITLE]    = {4, {ACT_PLAY, GO_LOAD, GO_SETTINGS, ACT_QUIT}},
+    [PG_PAUSE]    = {7, {ACT_RESUME, GO_SAVE, GO_LOAD, GO_SETTINGS, ACT_RESTART, ACT_TITLE, ACT_QUIT}},
     [PG_SETTINGS] = {6, {GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, ACT_BACK}},
     [PG_VIDEO]    = {8, {SET_DISPLAY, SET_RES, SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT,
                          SET_SHOWFPS, ACT_BACK}},
@@ -65,6 +72,8 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
     [PG_GAME]     = {2, {SET_WEATHER, ACT_BACK}},
+    [PG_SAVE]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
+    [PG_LOAD]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
 };
 
 /* the path from the root to the page on screen, with the selected row of each */

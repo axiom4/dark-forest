@@ -74,6 +74,8 @@ test: | build
 	./build/test_settings
 	$(CC) $(CFLAGS) $(SAN) tools/test_maps.c src/map.c -o build/test_maps -lm $(TESTLIBS)
 	./build/test_maps
+	$(CC) $(CFLAGS) $(SAN) tools/test_save.c src/save.c src/map.c -o build/test_save -lm $(TESTLIBS)
+	./build/test_save
 
 .PHONY: models all run clean test
 

@@ -262,6 +262,8 @@ const char *levelName(int l);
 int loadLevels(void);          /* 0 = no valid map */
 const char *levelWave(int l, int k);    /* monsters of horde k as map letters, NULL = no more */
 void spawnHorde(const char *w);         /* they rise around the player */
+Mon *addMon(char c, float x, float z);  /* monster of map letter c; NULL = no room */
+extern int saveArmed;                   /* slot waiting for the overwrite to be confirmed, -1 = none */
 extern int horde;                       /* hordes already released in this level */
 const LvP *levelParams(void);
 float groundH(float x, float z);
@@ -432,12 +434,14 @@ typedef struct {
 } Settings;
 extern Settings cfg;
 /* menu rows: first the values (SET_*), then actions (ACT_*) and submenus (GO_*) */
+#define NSLOTS 5            /* save slots */
 enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND,
        SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
        SET_SENS, SET_INVERT, SET_WEATHER, SET_N,
        ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK,
-       GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, ITEM_N };
-enum { PG_TITLE, PG_PAUSE, PG_SETTINGS, PG_VIDEO, PG_EFFECTS, PG_AUDIO, PG_CONTROLS, PG_GAME, PG_N };
+       ACT_SLOT, ACT_SLOT_LAST = ACT_SLOT + NSLOTS - 1,
+       GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, GO_SAVE, GO_LOAD, ITEM_N };
+enum { PG_TITLE, PG_PAUSE, PG_SETTINGS, PG_VIDEO, PG_EFFECTS, PG_AUDIO, PG_CONTROLS, PG_GAME, PG_SAVE, PG_LOAD, PG_N };
 void menuReset(int page);             /* opens a root page: PG_TITLE or PG_PAUSE */
 int menuPage(void);
 int menuCount(void);
@@ -454,5 +458,12 @@ void settingsSave(const char *path);
 void settingsChange(int row, int dir);
 const char *settingsLabel(int row);
 void settingsValue(int row, char *out, size_t n);
+
+/* save.c */
+extern const char *saveDir;                  /* prefix of the save files */
+int saveUsed(int slot);                      /* 0..NSLOTS-1 */
+int saveGame(int slot, double playTime);     /* 0 = failed, the old save is kept */
+int loadGame(int slot, double *playTime);    /* 0 = empty or damaged, the game is untouched */
+const char *saveLabel(int slot);
 
 #endif /* FOREST_H */

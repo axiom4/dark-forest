@@ -67,6 +67,10 @@ folder next to `dark-forest.exe`.
 The title and pause screens are menus: move with the arrows and `Enter`, or with
 the mouse. `Esc` goes back.
 
+Save the game from the pause menu and load it from the pause or title menu.
+There are five slots (`save1.sav` to `save5.sav`, next to the binary); writing
+over a used one takes a second press.
+
 | Settings page | Options |
 |---------------|---------|
 | Video | Display mode, resolution, brightness, field of view, V-Sync, FPS limit, FPS counter |

@@ -111,11 +111,25 @@ static void menuChange(SDL_Window *win, int item, int dir) {
     sfxClick();                                 /* lets you hear the new volume */
 }
 
+/* a slot of the save or load page; writing over a save takes a second press */
+static void slotPick(int slot) {
+    if (menuPage() == PG_LOAD) {
+        if (loadGame(slot, &playTime)) { state = ST_PLAY; paused = 0; }
+    } else if (saveUsed(slot) && saveArmed != slot) saveArmed = slot;
+    else {
+        saveArmed = -1;
+        setMsg(saveGame(slot, playTime) ? "GAME SAVED" : "SAVE FAILED");
+        paused = 0;
+    }
+}
+
 static void menuEnter(SDL_Window *win) {
     int item = menuItem(menuSel());
     if (item < SET_N) { menuChange(win, item, 1); return; }
     sfxClick();
-    switch (menuActivate()) {
+    int act = menuActivate();
+    if (act >= ACT_SLOT && act <= ACT_SLOT_LAST) { slotPick(act - ACT_SLOT); return; }
+    switch (act) {
     case ACT_PLAY:    startGame(); break;
     case ACT_RESUME:  paused = 0; break;
     case ACT_RESTART: resetLevel(); state = ST_PLAY; paused = 0; break;

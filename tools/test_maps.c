@@ -4,20 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "forest.h"
-
-Mon mons[MAXMON];      int nmon, npick, ndoor, nproj, horde;
-Pickup picks[MAXPICK]; Door doors[MAXDOOR];
-MonStats monStats[6];
-float playerX, playerZ, playerYaw, pitch, camY, health, bullets, shells, atkCd, atkAnim, flashT, hurtT, levelTime, musicTension, msgT;
-int owned[3], curWeapon;
-char hudMsg[80];
-float groundH(float x, float z) { (void)x; (void)z; return 0; }
-void worldBuild(void) {}
-void weatherReset(void) {}
-void resetPlayerMotion(void) {}
-int weatherKind(const char *s) { (void)s; return 0; }
-void fxBurst(int type, float x, float y, float z, int n) { (void)type; (void)x; (void)y; (void)z; (void)n; }
-void sfxRise(float x, float z) { (void)x; (void)z; }
+#include "stubs.h"
 
 int main(void) {
     int files = 0;
