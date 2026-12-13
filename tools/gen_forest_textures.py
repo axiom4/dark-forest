@@ -176,25 +176,56 @@ def ruin():
 
 
 def grass():
+    """tuft in three layers, drawn 4x larger and shrunk for smooth edges"""
     rnd = random.Random(81)
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    for _ in range(70):
-        x0 = rnd.uniform(10, S - 10)
-        h = rnd.uniform(S * 0.35, S * 0.95)
-        w = rnd.uniform(3, 7)
-        bend = rnd.uniform(-40, 40)
-        base = rnd.choice([(46, 64, 40), (58, 70, 44), (72, 74, 46), (40, 52, 40)])
-        tip = (110, 100, 60)
-        segs = 6
-        for s in range(segs):
-            t0, t1 = s / segs, (s + 1) / segs
-            y0, y1 = S - t0 * h, S - t1 * h
-            xa, xb = x0 + bend * t0 * t0, x0 + bend * t1 * t1
-            w0, w1 = w * (1 - t0), w * (1 - t1)
-            c = mix(base, tip, t1 * 0.8)
-            d.polygon([(xa - w0, y0), (xa + w0, y0), (xb + w1, y1), (xb - w1, y1)],
-                      fill=(int(c[0]), int(c[1]), int(c[2]), 255))
+    k = 4
+    big = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+
+    def rgb(c, v=1.0):
+        return (clamp(c[0] * v), clamp(c[1] * v), clamp(c[2] * v), 255)
+
+    def blade(x0, h, w, bend, base, tip, shade):
+        """two halves folded on the midrib, one lit and one in shade"""
+        segs = 12
+        pts = []
+        for i in range(segs + 1):
+            t = i / segs
+            x = x0 + bend * t * t
+            y = S - h * (t - 0.18 * (abs(bend) / 60) * t ** 4)         # bent tips droop
+            pts.append((x, y, w * (1 - t ** 1.6), t))
+        for (xa, ya, wa, ta), (xb, yb, wb, tb) in zip(pts, pts[1:]):
+            c = mix(base, tip, tb ** 1.5)
+            v = shade * (0.55 + 0.45 * sstep(0.0, 0.45, tb))           # dark at the foot
+            for side, lit in ((-1, 1.18), (1, 0.82)):
+                d.polygon([(xa * k, ya * k), ((xa + side * wa) * k, ya * k),
+                           ((xb + side * wb) * k, yb * k), (xb * k, yb * k)], fill=rgb(c, v * lit))
+        d.line([(x * k, y * k) for x, y, _, t in pts if t < 0.7], fill=rgb(mix(base, tip, 0.6), shade * 1.05), width=k)
+
+    greens = [(52, 74, 42), (66, 84, 44), (80, 88, 46), (44, 66, 46)]
+    tips = [(122, 122, 62), (104, 124, 66), (140, 118, 64)]
+    for layer, (count, lo, hi, shade) in enumerate(((46, 0.55, 0.96, 0.66), (40, 0.40, 0.84, 0.90), (34, 0.20, 0.56, 1.12))):
+        for i in range(count):
+            x0 = 14 + (S - 28) * (i + rnd.random()) / count            # spread evenly: no bald patches
+            dry = rnd.random() < 0.12
+            blade(x0, S * rnd.uniform(lo, hi), rnd.uniform(3.0, 6.0), rnd.uniform(-52, 52),
+                  (100, 86, 50) if dry else rnd.choice(greens), (168, 144, 92) if dry else rnd.choice(tips), shade)
+        if layer == 0:                                                 # a few seed heads behind the rest
+            for _ in range(4):
+                x0, h, bend = rnd.uniform(30, S - 30), S * rnd.uniform(0.74, 0.92), rnd.uniform(-26, 26)
+                stem = [((x0 + bend * t * t) * k, (S - h * t) * k) for t in (i / 10 for i in range(11))]
+                d.line(stem, fill=(88, 80, 50, 255), width=k + 2)
+                for j in range(9):
+                    t = 1 - j * 0.022
+                    x, y = x0 + bend * t * t + (3 if j % 2 else -3), S - h * t
+                    d.ellipse([(x - 1.6) * k, (y - 3.5) * k, (x + 1.6) * k, (y + 3.5) * k], fill=rgb((116, 100, 66)))
+
+    img = big.resize((S, S), Image.LANCZOS)
+    p = img.load()
+    for y in range(S):
+        for x in range(S):
+            if p[x, y][3] == 0:
+                p[x, y] = (72, 84, 46, 0)                              # no black fringe when filtered
     return img
 
 
