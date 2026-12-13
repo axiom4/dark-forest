@@ -1,4 +1,4 @@
-/* DARK FOREST — horror FPS in a haunted forest, 3 levels.
+/* DARK FOREST — horror FPS in a haunted forest, 4 levels.
  * SDL2 + legacy OpenGL; textures/models in assets/, synthesized audio.
  *
  * WASD = move | SHIFT = sprint | MOUSE = look | CLICK / CTRL = fire

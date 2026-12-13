@@ -1,5 +1,5 @@
 /* DARK FOREST — shared header
- * Horror FPS in a haunted forest: 3 levels, hilly terrain,
+ * Horror FPS in a haunted forest: 4 levels, hilly terrain,
  * trees/tombstones/ruins as cover, zombies and wraiths.
  * SDL2 + legacy OpenGL.
  */
