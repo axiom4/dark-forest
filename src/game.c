@@ -963,6 +963,14 @@ static void monMoved(Mon *m, float dt, float ox, float oz) {
     }
 }
 
+/* Flyers and wraiths cross walls, but over one they cannot see you: unaware they would stay hidden there
+ * forever and the level would never end. So while unaware they turn back at walls; one already inside comes for you */
+static void keepInSight(Mon *m, float ox, float oz) {
+    if (m->mode == BODY_WALK || m->seen || !cellWall((int)(m->x / T), (int)(m->z / T))) return;
+    if (cellWall((int)(ox / T), (int)(oz / T))) { m->seen = 1; return; }
+    m->x = ox; m->z = oz; m->vx = -m->vx; m->vz = -m->vz; m->wanderA += 3.14159265f;
+}
+
 void updateMotion(float dt) {
     Body *b[MAXMON + 1];
     Mon *who[MAXMON + 1];
@@ -980,7 +988,7 @@ void updateMotion(float dt) {
     }
     physicsStep(b, n, dt);
     for (int i = 1; i < n; i++)
-        if (who[i]->alive) monMoved(who[i], dt, ox[i], oz[i]);
+        if (who[i]->alive) { keepInSight(who[i], ox[i], oz[i]); monMoved(who[i], dt, ox[i], oz[i]); }
         else if (who[i]->arm > 0) who[i]->faceA = who[i]->face;      /* rolling on the ground it switched flank */
     playerMoved(dt, oy);                     /* last: the portal recreates the level */
 }
