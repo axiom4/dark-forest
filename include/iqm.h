@@ -31,6 +31,8 @@ int iqmJoint(const Iqm *q, const char *name);
 /* frame counted from the start of the animation, interpolated; loop wraps, else clamps */
 void iqmSample(const Iqm *q, int anim, float frame, int loop, float *pose);
 void iqmBlend(float *pose, const float *other, int njoint, float w);
+/* after skin[joint] was replaced (it was before): the joints below it move with it */
+void iqmFollow(const Iqm *q, IqmMat *skin, int joint, const IqmMat before);
 void iqmSkin(const Iqm *q, const float *pose, IqmMat *skin);
 /* skinned vertex v; nrm may be 0 */
 void iqmVertex(const Iqm *q, const IqmMat *skin, int v, float pos[3], float nrm[3]);

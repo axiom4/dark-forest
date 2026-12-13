@@ -56,15 +56,16 @@ static void freeModel(Model *md) {
 
 static float flat(float x, float z) { (void)x; (void)z; return 0; }
 
-/* skinned ghoul: fingers and pelvis move when walking; a limp leg falls keeping its length, knee forward */
-static void testRig(void) {
-    Iqm *q = ghoulRig();
-    assert(q && q->njoint <= IQM_MAXJOINTS);
+/* skinned monsters: fingers and pelvis move when walking; a limp leg falls keeping its length, knee forward */
+static void testRig(int type) {
+    const Rig *r = monRig(type);
+    assert(r && r->q->njoint <= IQM_MAXJOINTS);
+    const Iqm *q = r->q;
     int fin = iqmJoint(q, "fingers.L"), pel = iqmJoint(q, "pelvis");
     assert(fin >= 0 && pel >= 0 && iqmJoint(q, "tips.R") >= 0 && iqmJoint(q, "thumb.R") >= 0);
     float a[IQM_MAXJOINTS * IQM_POSE], b[IQM_MAXJOINTS * IQM_POSE], curl = 0, turn = 0;
-    iqmSample(q, rig.clip[CL_WALK], 0, 1, a);
-    iqmSample(q, rig.clip[CL_WALK], 12, 1, b);
+    iqmSample(q, r->clip[CL_WALK], 0, 1, a);
+    iqmSample(q, r->clip[CL_WALK], 12, 1, b);
     for (int k = 3; k < 7; k++) {
         curl += fabsf(a[fin * IQM_POSE + k] - b[fin * IQM_POSE + k]);
         turn += fabsf(a[pel * IQM_POSE + k] - b[pel * IQM_POSE + k]);
@@ -72,13 +73,13 @@ static void testRig(void) {
     assert(curl > 0.05f && turn > 0.02f);
 
     float lo, hi;                               /* loads the parts: every skinned mesh has its color */
-    Mon g; memset(&g, 0, sizeof(g)); g.type = 0; g.h = 2.57f; g.alive = 1;
+    Mon g; memset(&g, 0, sizeof(g)); g.type = type; g.h = 2.57f; g.alive = 1;
     monSpan(&g, &lo, &hi);
-    modelGet(0);
+    modelGet(type);
     for (int k = 0; k < q->nmesh; k++) {
         int i = 0;
-        while (i < nPieces[0] && strcmp(pieceTab[0][i].part, q->mesh[k].name)) i++;
-        if (i == nPieces[0]) { printf("ghoul mesh %s has no .parts line\n", q->mesh[k].name); exit(1); }
+        while (i < nPieces[type] && strcmp(pieceTab[type][i].part, q->mesh[k].name)) i++;
+        if (i == nPieces[type]) { printf("skinned mesh %s has no .parts line\n", q->mesh[k].name); exit(1); }
     }
 
     float hip[3] = {0, 1, 0}, knee[3] = {0, 0.56f, 0.02f}, ankle[3] = {0, 0.14f, 0}, fwd[3] = {0, 0, 1};
@@ -94,11 +95,27 @@ static void testRig(void) {
     assert(fabsf(sqrtf(t) - c.len[0]) < 0.03f && fabsf(sqrtf(sh) - c.len[1]) < 0.03f);
     assert(c.p[0][1] >= 0.04f && c.p[1][1] >= 0.04f);
     assert(c.p[0][2] >= (hip[2] + c.p[1][2]) * 0.5f - 0.01f);
+
+    /* the fingers of a corpse follow the forearm the physics has moved */
+    IqmMat skin[IQM_MAXJOINTS], was;
+    iqmSkin(q, a, skin);
+    int fo = iqmJoint(q, "forearm.L");
+    float before[3], after[3], at[3], rest[3];
+    iqmPoint(skin[fo], q->joint[fin].head, before);
+    iqmPoint(skin[fin], q->joint[fin].head, at);
+    assert(fabsf(before[1] - at[1]) < 0.05f);
+    memcpy(was, skin[fo], sizeof(IqmMat));
+    skin[fo][3] += 1;                           /* forearm moved 1 m sideways */
+    iqmPoint(skin[fin], q->joint[fin].head, rest);
+    iqmFollow(q, skin, fo, was);
+    iqmPoint(skin[fin], q->joint[fin].head, after);
+    assert(fabsf(after[0] - rest[0] - 1) < 0.01f && fabsf(after[1] - rest[1]) < 0.01f);
 }
 
 int main(void) {
     int vi, ti, ni;
-    testRig();
+    testRig(0);
+    testRig(1);
 
     /* vertex indices: all OBJ forms, first token only */
     assert(*faceIdx("12/34/56", &vi, &ti, &ni) == 0 && vi == 12 && ti == 34 && ni == 56);

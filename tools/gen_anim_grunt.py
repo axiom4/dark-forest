@@ -23,7 +23,7 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "models", "monsters")
-BLEND = os.path.normpath(os.path.join(DIR, "grunt.blend"))
+NAME, SKIP = "grunt", ("g_armL", "g_armR")    # gen_anim_knight.py reuses all this
 CLIPS = ("idle", "walk", "attack", "pain", "death")
 FPS = 30
 
@@ -538,7 +538,7 @@ def clips():
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = FPS
-    obj = os.path.normpath(os.path.join(DIR, "grunt.obj"))
+    obj = os.path.normpath(os.path.join(DIR, NAME + ".obj"))
     bpy.ops.wm.obj_import(filepath=obj)
     for o in bpy.context.scene.objects:     # world coordinates, to fit the gear on them
         o.data.transform(o.matrix_world)
@@ -547,7 +547,7 @@ def build():
     bpy.ops.wm.obj_export(filepath=obj, export_materials=False, export_triangulated_mesh=True)
     parts = [o for o in bpy.context.scene.objects if o.type == 'MESH']
 
-    arm = bpy.data.objects.new("ghoul", bpy.data.armatures.new("ghoul"))
+    arm = bpy.data.objects.new(NAME, bpy.data.armatures.new(NAME))
     bpy.context.scene.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode='EDIT')
@@ -584,8 +584,8 @@ def build():
                 pb.keyframe_insert('rotation_quaternion', frame=f)
     arm.animation_data.action = bpy.data.actions["walk"]
     bpy.context.scene.frame_end = 48
-    bpy.ops.wm.save_as_mainfile(filepath=BLEND)
-    print("  wrote", BLEND)
+    bpy.ops.wm.save_as_mainfile(filepath=blend())
+    print("  wrote", blend())
 
 
 # ----------------------------------------------------------------- export ----
@@ -598,7 +598,7 @@ def game(v):
 def export(path):
     arm = next(o for o in bpy.context.scene.objects if o.type == 'ARMATURE')
     parts = sorted((o for o in bpy.context.scene.objects           # the bare arm bones stay inside the flesh
-                    if o.type == 'MESH' and o.name not in ("g_armL", "g_armR")), key=lambda o: o.name)
+                    if o.type == 'MESH' and o.name not in SKIP), key=lambda o: o.name)
     order = []                                      # parents before children
     todo = list(arm.data.bones)
     while todo:
@@ -730,8 +730,17 @@ def export(path):
           (os.path.normpath(path), nv, len(tris), len(joints), len(frames)))
 
 
-if "--rebuild" in sys.argv or not os.path.exists(BLEND):
-    build()
-else:
-    bpy.ops.wm.open_mainfile(filepath=BLEND)
-export(os.path.join(DIR, "grunt.iqm"))
+def blend():
+    return os.path.normpath(os.path.join(DIR, NAME + ".blend"))
+
+
+def run():
+    if "--rebuild" in sys.argv or not os.path.exists(blend()):
+        build()
+    else:
+        bpy.ops.wm.open_mainfile(filepath=blend())
+    export(os.path.join(DIR, NAME + ".iqm"))
+
+
+if __name__ == "__main__":
+    run()

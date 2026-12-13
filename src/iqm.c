@@ -223,6 +223,22 @@ void iqmAim(IqmMat out, const float from[3], const float to[3], const float c[3]
     matQuat(out, v, c, at);
 }
 
+void iqmFollow(const Iqm *q, IqmMat *skin, int joint, const IqmMat before) {
+    IqmMat inv, move, t;                            /* rigid: the inverse is the transpose */
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) inv[r * 4 + c] = before[c * 4 + r];
+        inv[r * 4 + 3] = -(before[r] * before[3] + before[4 + r] * before[7] + before[8 + r] * before[11]);
+    }
+    iqmMul(move, skin[joint], inv);
+    for (int j = joint + 1; j < q->njoint; j++) {   /* parents come first */
+        int p = j;
+        while (p > joint) p = q->joint[p].parent;
+        if (p != joint) continue;
+        iqmMul(t, move, skin[j]);
+        memcpy(skin[j], t, sizeof(IqmMat));
+    }
+}
+
 void iqmSkin(const Iqm *q, const float *pose, IqmMat *skin) {
     for (int j = 0; j < q->njoint; j++, pose += IQM_POSE) {
         int p = q->joint[j].parent;

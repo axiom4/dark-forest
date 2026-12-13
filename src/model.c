@@ -683,11 +683,11 @@ static void joint3(float v[3], float x, float y, float z, float pitch, float rol
 }
 
 /* ------------------------------------------------------------------ */
-/* SKINNED GHOUL (grunt.iqm, tools/gen_anim_grunt.py): one deforming skin on
+/* SKINNED MONSTERS (*.iqm, tools/gen_anim_grunt.py, gen_anim_knight.py): one deforming skin on
  * a skeleton instead of rigid parts. Body, head and arms play the Blender
  * clips; the legs keep the gait that follows the terrain and the arms of a
- * corpse go where the physics takes them. Without the file the ghoul is drawn
- * from its parts like the others. */
+ * corpse go where the physics takes them. Without the file they are drawn
+ * from their parts like the others. */
 
 enum { CL_IDLE, CL_WALK, CL_ATTACK, CL_PAIN, CL_DEATH, CL_COUNT };
 static const char *CLIPNAMES[CL_COUNT] = {"idle", "walk", "attack", "pain", "death"};
@@ -698,35 +698,44 @@ static const char *JTNAMES[JT_COUNT] = {"upperarm.L", "upperarm.R", "forearm.L",
                                         "pelvis", "chest", "head", "jaw"};
 #define ATTACK_HIT 18.0f        /* frame of the attack clip where the throw starts */
 
-static struct {
+#define NRIGS 2                 /* the ghoul and the brute, types 0 and 1 */
+
+typedef struct {
     Iqm *q;
     int ready, clip[CL_COUNT], jt[JT_COUNT];
     float *pos, *nrm, *uv;      /* skinned vertices and skin texture coordinates */
-} rig;
+} Rig;
 
-static Iqm *ghoulRig(void) {
-    if (rig.ready) return rig.q;
-    rig.ready = 1;
-    Iqm *q = iqmLoad("assets/models/monsters/grunt.iqm");
+/* the skeleton of a monster type, 0 if it is drawn from its parts */
+static Rig *monRig(int type) {
+    static Rig rigs[NRIGS];
+    if (type < 0 || type >= NRIGS) return 0;
+    Rig *r = &rigs[type];
+    if (r->ready) return r->q ? r : 0;
+    r->ready = 1;
+    char path[160];
+    snprintf(path, sizeof(path), "assets/models/monsters/%s.iqm", MNAMES[type]);
+    Iqm *q = iqmLoad(path);
     if (!q) return 0;
     int ok = 1;
-    for (int i = 0; i < CL_COUNT; i++) ok &= (rig.clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
-    for (int i = 0; i < JT_COUNT; i++) ok &= (rig.jt[i] = iqmJoint(q, JTNAMES[i])) >= 0;
-    rig.pos = malloc((size_t)q->nvert * 3 * sizeof(float));
-    rig.nrm = malloc((size_t)q->nvert * 3 * sizeof(float));
-    rig.uv = malloc((size_t)q->nvert * 2 * sizeof(float));
-    if (!ok || !rig.pos || !rig.nrm || !rig.uv) {
-        fprintf(stderr, "model: grunt.iqm unusable (animation or bone missing)\n");
-        free(rig.pos); free(rig.nrm); free(rig.uv);
+    for (int i = 0; i < CL_COUNT; i++) ok &= (r->clip[i] = iqmAnim(q, CLIPNAMES[i])) >= 0;
+    for (int i = 0; i < JT_COUNT; i++) ok &= (r->jt[i] = iqmJoint(q, JTNAMES[i])) >= 0;
+    r->pos = malloc((size_t)q->nvert * 3 * sizeof(float));
+    r->nrm = malloc((size_t)q->nvert * 3 * sizeof(float));
+    r->uv = malloc((size_t)q->nvert * 2 * sizeof(float));
+    if (!ok || !r->pos || !r->nrm || !r->uv) {
+        fprintf(stderr, "model: %s unusable (animation or bone missing)\n", path);
+        free(r->pos); free(r->nrm); free(r->uv);
         iqmFree(q);
         return 0;
     }
     for (int v = 0; v < q->nvert; v++) {        /* same projection as the glTexGen planes of the parts */
         const float *p = q->pos + v * 3;
-        rig.uv[v * 2] = 1.1f * p[0] + 0.8f * p[2];
-        rig.uv[v * 2 + 1] = 1.1f * p[1] + 0.5f * p[2];
+        r->uv[v * 2] = 1.1f * p[0] + 0.8f * p[2];
+        r->uv[v * 2 + 1] = 1.1f * p[1] + 0.5f * p[2];
     }
-    return rig.q = q;
+    r->q = q;
+    return r;
 }
 
 #define LOOK_MAX 0.9f           /* how far the head turns towards the player */
@@ -760,8 +769,8 @@ static void rigDir(const Mon *m, const float a[3], const float b[3], float out[3
 }
 
 /* dead: knees, ankles and head are weights hanging from the body, resting on the ground */
-static void rigCorpse(const Mon *m, IqmMat *skin) {
-    const Iqm *q = rig.q;
+static void rigCorpse(const Rig *r, const Mon *m, IqmMat *skin) {
+    const Iqm *q = r->q;
     struct Corpse *c = corpseSlot(m, 1);
     int fresh = !c->m || levelTime < c->t;
     float o[3], knee[3], end[3], w[3][3], front[3], fwd[3] = {0, 0, 1}, zero[3] = {0, 0, 0};
@@ -773,7 +782,7 @@ static void rigCorpse(const Mon *m, IqmMat *skin) {
     for (int k = 0; k < 3; k++) front[k] -= o[k];               /* where the knees may fold */
 
     for (int i = 0; i < 2; i++) {
-        int th = rig.jt[JT_THIGH + i], sh = rig.jt[JT_SHIN + i], ft = rig.jt[JT_FOOT + i];
+        int th = r->jt[JT_THIGH + i], sh = r->jt[JT_SHIN + i], ft = r->jt[JT_FOOT + i];
         const float *hh = q->joint[th].head, *hk = q->joint[sh].head, *ha = q->joint[ft].head;
         float hip[3], rest1[3], rest2[3], u[3], v[3];
         iqmPoint(skin[th], hh, hip);
@@ -795,10 +804,10 @@ static void rigCorpse(const Mon *m, IqmMat *skin) {
         memcpy(skin[ft], skin[sh], sizeof(IqmMat));
     }
 
-    int hd = rig.jt[JT_HEAD];
+    int hd = r->jt[JT_HEAD];
     const float *hh = q->joint[hd].head, up[3] = {0, 1, 0};
     float neck[3], top[3], u[3];
-    iqmPoint(skin[rig.jt[JT_CHEST]], hh, neck);
+    iqmPoint(skin[r->jt[JT_CHEST]], hh, neck);
     rigWorld(m, neck, w[0]);
     if (fresh) {
         float crown[3] = {hh[0], hh[1] + 0.3f, hh[2]};
@@ -809,56 +818,56 @@ static void rigCorpse(const Mon *m, IqmMat *skin) {
     for (int s = 0; s < step; s++) chainStep(&c->head, w[0], 0, groundH, dt / (float)step);
     rigDir(m, w[0], c->head.p[0], u);
     iqmAim(skin[hd], up, u, hh, neck);
-    memcpy(skin[rig.jt[JT_JAW]], skin[hd], sizeof(IqmMat));
+    memcpy(skin[r->jt[JT_JAW]], skin[hd], sizeof(IqmMat));
 }
 
 /* alive: the head turns towards the player */
-static void rigLook(const Mon *m, IqmMat *skin) {
+static void rigLook(const Rig *r, const Mon *m, IqmMat *skin) {
     if (!m->seen) return;
     float a = atan2f(playerX - m->x, playerZ - m->z) - m->faceA;
     a = atan2f(sinf(a), cosf(a));
     a = fmaxf(-LOOK_MAX, fminf(LOOK_MAX, a));
     static const float Y[3] = {0, 1, 0};
     float at[3];
-    iqmPoint(skin[rig.jt[JT_HEAD]], rig.q->joint[rig.jt[JT_HEAD]].head, at);
+    iqmPoint(skin[r->jt[JT_HEAD]], r->q->joint[r->jt[JT_HEAD]].head, at);
     IqmMat turn, t;
     iqmRotation(turn, Y, a, at);
     for (int k = 0; k < 2; k++) {
-        int j = rig.jt[k ? JT_JAW : JT_HEAD];
+        int j = r->jt[k ? JT_JAW : JT_HEAD];
         iqmMul(t, turn, skin[j]);
         memcpy(skin[j], t, sizeof(IqmMat));
     }
 }
 
 /* skin matrices of this instant */
-static void rigPose(Mon *m, const LegPose *legs, float painP, IqmMat *skin) {
-    const Iqm *q = rig.q;
+static void rigPose(const Rig *r, Mon *m, const LegPose *legs, float painP, IqmMat *skin) {
+    const Iqm *q = r->q;
     float pose[IQM_MAXJOINTS * IQM_POSE], other[IQM_MAXJOINTS * IQM_POSE];
     float dead = m->alive ? 0 : DIE_TIME - m->die;                      /* seconds since death */
-    iqmSample(q, rig.clip[CL_IDLE], (levelTime - dead + m->x * 1.7f + m->z) * 30, 1, pose);
+    iqmSample(q, r->clip[CL_IDLE], (levelTime - dead + m->x * 1.7f + m->z) * 30, 1, pose);
     if (m->alive) {
         if (m->rise <= 0) {
-            int c = rig.clip[CL_WALK];
+            int c = r->clip[CL_WALK];
             iqmSample(q, c, m->walkT * 0.8f / 6.2831853f * (float)(q->anim[c].n - 1), 1, other);
             iqmBlend(pose, other, q->njoint, m->moving);
         }
         if (m->wind > 0 && m->windMax > 0) {
             float w = 1 - m->wind / m->windMax;
-            iqmSample(q, rig.clip[CL_ATTACK], w * ATTACK_HIT, 0, other);
+            iqmSample(q, r->clip[CL_ATTACK], w * ATTACK_HIT, 0, other);
             iqmBlend(pose, other, q->njoint, w * 4);
         } else if (m->strike > 0) {
-            int c = rig.clip[CL_ATTACK];
+            int c = r->clip[CL_ATTACK];
             float e = 1 - m->strike / STRIKE_TIME;
             iqmSample(q, c, ATTACK_HIT + e * ((float)(q->anim[c].n - 1) - ATTACK_HIT), 0, other);
             iqmBlend(pose, other, q->njoint, (1 - e) * 4);
         }
         if (painP > 0) {
-            int c = rig.clip[CL_PAIN];
+            int c = r->clip[CL_PAIN];
             iqmSample(q, c, (1 - painP) * (float)(q->anim[c].n - 1), 0, other);
             iqmBlend(pose, other, q->njoint, painP);
         }
     } else {
-        iqmSample(q, rig.clip[CL_DEATH], dead * 30, 0, other);
+        iqmSample(q, r->clip[CL_DEATH], dead * 30, 0, other);
         iqmBlend(pose, other, q->njoint, dead / 0.2f);
     }
     iqmSkin(q, pose, skin);
@@ -867,32 +876,32 @@ static void rigPose(Mon *m, const LegPose *legs, float painP, IqmMat *skin) {
     for (int l = 0; l < nLegs[m->type]; l++) {
         const LegGeo *g = &legGeo[m->type][l];
         const LegPose *p = &legs[l];
-        int side = g->hx * q->joint[rig.jt[JT_THIGH]].head[0] > 0 ? 0 : 1;
+        int side = g->hx * q->joint[r->jt[JT_THIGH]].head[0] > 0 ? 0 : 1;
         float hip[3] = {g->hx, g->hy, g->hz}, knee[3] = {g->hx, g->ky, g->kz}, ankle[3] = {g->hx, g->ay, g->az};
         IqmMat a, b, c;
         iqmRotation(a, Z, p->roll, hip); iqmRotation(b, X, p->hip, hip);
-        iqmMul(skin[rig.jt[JT_THIGH + side]], a, b);
+        iqmMul(skin[r->jt[JT_THIGH + side]], a, b);
         iqmRotation(a, X, p->knee, knee);
-        iqmMul(skin[rig.jt[JT_SHIN + side]], skin[rig.jt[JT_THIGH + side]], a);
+        iqmMul(skin[r->jt[JT_SHIN + side]], skin[r->jt[JT_THIGH + side]], a);
         iqmRotation(a, Z, p->footRoll, ankle); iqmRotation(b, X, p->foot, ankle);
         iqmMul(c, a, b);
-        iqmMul(skin[rig.jt[JT_FOOT + side]], skin[rig.jt[JT_SHIN + side]], c);
+        iqmMul(skin[r->jt[JT_FOOT + side]], skin[r->jt[JT_SHIN + side]], c);
         /* the hips turn with the pelvis: the whole leg follows them */
         float at[3], moved[3];
         for (int k = 0; k < 3; k++) at[k] = hip[k];
-        iqmPoint(skin[rig.jt[JT_PELVIS]], at, moved);
+        iqmPoint(skin[r->jt[JT_PELVIS]], at, moved);
         for (int j = JT_THIGH; j <= JT_FOOT; j += 2)
-            for (int k = 0; k < 3; k++) skin[rig.jt[j + side]][k * 4 + 3] += moved[k] - at[k];
+            for (int k = 0; k < 3; k++) skin[r->jt[j + side]][k * 4 + 3] += moved[k] - at[k];
     }
     if (m->alive) {
         struct Corpse *old = corpseSlot(m, 0);
         if (old) old->m = 0;
-        if (m->rise <= 0) rigLook(m, skin);
-    } else if (m->limp) rigCorpse(m, skin);
+        if (m->rise <= 0) rigLook(r, m, skin);
+    } else if (m->limp) rigCorpse(r, m, skin);
 
     if (m->alive || !m->limp || m->arm <= 0) return;
     for (int i = 0; i < 2; i++) {               /* 0 = left, on +x like m->elb[0] */
-        int up = rig.jt[JT_UARM + i], fo = rig.jt[JT_FORE + i];
+        int up = r->jt[JT_UARM + i], fo = r->jt[JT_FORE + i];
         const float *hu = q->joint[up].head, *hf = q->joint[fo].head;
         float l[3] = {i ? -m->shx : m->shx, m->shy, 0}, sh[3], w[3], u[3], f[3], at[3], rest[3], elbow[3];
         LegFrame fr = {0, 0, 0, 0, m->faceA, m->tx, m->tz};
@@ -906,7 +915,10 @@ static void rigPose(Mon *m, const LegPose *legs, float painP, IqmMat *skin) {
         iqmPoint(skin[up], hu, at);                                     /* the shoulder stays on the chest */
         iqmAim(skin[up], rest, u, hu, at);
         iqmPoint(skin[up], hf, elbow);
+        IqmMat was;
+        memcpy(was, skin[fo], sizeof(IqmMat));
         iqmAim(skin[fo], rest, f, hf, elbow);
+        iqmFollow(q, skin, fo, was);            /* hand and fingers */
     }
 }
 
@@ -949,10 +961,11 @@ void monSpan(Mon *m, float *lo, float *hi) {
     }
     float atkP = pose > 0 ? pose / 0.6f : 0, windP = pose < 0 ? -pose : 0, tw = levelTime + m->x;
     float l = 1e9f, h = -1e9f;
-    Iqm *q = m->type == 0 ? ghoulRig() : 0;
+    const Rig *r = monRig(m->type);
+    const Iqm *q = r ? r->q : 0;
     if (q) {
         IqmMat skin[IQM_MAXJOINTS];
-        rigPose(m, legs, painP, skin);
+        rigPose(r, m, legs, painP, skin);
         for (int k = 0; k < q->nvert; k += 1 + q->nvert / 1000) {
             float v[3];
             iqmVertex(q, skin, k, v, 0);
@@ -1033,14 +1046,14 @@ static void pieceEnd(const Piece *pc, int custom, int sh) {
 }
 
 /* the skinned vertices, mesh by mesh: colors come from the part of the same name */
-static void rigDraw(int type, int pass, float pulse, float painP, int custom, int sh) {
-    const Iqm *q = rig.q;
+static void rigDraw(const Rig *r, int type, int pass, float pulse, float painP, int custom, int sh) {
+    const Iqm *q = r->q;
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glVertexPointer(3, GL_FLOAT, 0, rig.pos);
-    glNormalPointer(GL_FLOAT, 0, rig.nrm);
-    glTexCoordPointer(2, GL_FLOAT, 0, rig.uv);
+    glVertexPointer(3, GL_FLOAT, 0, r->pos);
+    glNormalPointer(GL_FLOAT, 0, r->nrm);
+    glTexCoordPointer(2, GL_FLOAT, 0, r->uv);
     for (int k = 0; k < q->nmesh; k++) {
         const IqmMesh *me = &q->mesh[k];
         const Piece *pc = 0;
@@ -1086,11 +1099,12 @@ void drawMonModel(Mon *m) {
      * or the detail texture chosen in the .parts (crow feathers) */
     int custom = texName[m->type][0] != 0;
     static const GLfloat planeS[4] = {1.1f, 0, 0.8f, 0}, planeT[4] = {0, 1.1f, 0.5f, 0};
-    Iqm *skinned = m->type == 0 ? ghoulRig() : 0;
+    const Rig *r = monRig(m->type);
+    const Iqm *skinned = r ? r->q : 0;
     if (skinned) {
         IqmMat skin[IQM_MAXJOINTS];
-        rigPose(m, legs, painP, skin);
-        for (int v = 0; v < skinned->nvert; v++) iqmVertex(skinned, skin, v, rig.pos + v * 3, rig.nrm + v * 3);
+        rigPose(r, m, legs, painP, skin);
+        for (int v = 0; v < skinned->nvert; v++) iqmVertex(skinned, skin, v, r->pos + v * 3, r->nrm + v * 3);
     }
     if (!custom) {
         glEnable(GL_TEXTURE_2D);
@@ -1129,7 +1143,7 @@ void drawMonModel(Mon *m) {
             glPushMatrix();
             glScalef(1.06f, 1.03f, 1.06f);
         }
-        if (skinned) rigDraw(m->type, pass, pulse, painP, custom, sh);
+        if (skinned) rigDraw(r, m->type, pass, pulse, painP, custom, sh);
         for (int i = 0; !skinned && i < np; i++) {
             Piece *pc = &pieces[i];
             MPart *part = partFind(md, pc->part);
