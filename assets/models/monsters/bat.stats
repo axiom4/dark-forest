@@ -1,13 +1,13 @@
 # vampire bat: low swarms, jerky flight, bites you and feeds on your blood.
 health       8
-speed        6.5
+speed        7.5
 stagger      0
-sight        20
+sight        28
 attack       melee
 reach        1.3
 projspeed    0
-windup       0.3
-cooldown     0.8
+windup       0.25
+cooldown     0.55
 damage       4
 knockback    0.35
 ghost        0
@@ -18,5 +18,5 @@ drain        1         share of the damage dealt that returns to it as health
 mass         1.5
 radius       0.25
 height       0.28
-accel        18
+accel        22
 perch        0

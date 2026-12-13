@@ -1,13 +1,13 @@
 # wraith: passes through walls and trees, incorporeal at times
 health       40
-speed        3.2
+speed        4.3
 stagger      0
-sight        20
+sight        28
 attack       melee
 reach        1.7
 projspeed    0
-windup       0.45
-cooldown     1.2
+windup       0.35
+cooldown     0.8
 damage       9
 knockback    4
 ghost        1
@@ -18,5 +18,5 @@ drain        0         share of the damage dealt that returns to it as health
 mass         30
 radius       0.4
 height       2.35
-accel        5
+accel        7
 perch        0

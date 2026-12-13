@@ -138,6 +138,10 @@ void damageMon(Mon *m, int dmg) {
     if (d < 0.01f) d = 0.01f;
     m->hp -= dmg;
     m->seen = 1;
+    for (int i = 0; i < nmon; i++) {                  /* a shot wakes the pack around it */
+        float ax = mons[i].x - m->x, az = mons[i].z - m->z;
+        if (mons[i].alive && ax * ax + az * az < 15 * 15) mons[i].seen = 1;
+    }
     /* push in the direction of the blow; strong hits interrupt the attack */
     float push = dmg * monStats[m->type].knockback;
     bodyPush(&m->b, dx / d * push, dz / d * push);
@@ -551,7 +555,7 @@ void updateMons(float dt) {
                 sfxGroan(m->type, m->x, m->z);
                 continue;
             }
-            if (sees && m->seen && d < 14) speed *= 1.35f;   /* it saw you: runs */
+            if (m->seen) speed *= 1.35f;                     /* hunting you: runs */
         }
 
         /* telegraphed attack: wind-up → strike (dodgeable) */
@@ -583,12 +587,12 @@ void updateMons(float dt) {
                     }
                 }
             }
-        } else if (sees && m->seen) {
+        } else if (m->seen) {                                 /* once it has seen you it does not give up */
             if (st->ranged) {
                 /* ranged: closes to half range, backs off if you are too close */
                 if (d > st->reach * 0.55f) steer(m, dx / d, dz / d, speed);
                 else if (d < st->reach * 0.27f) steer(m, -dx / d, -dz / d, speed * 0.6f);
-                if (d < st->reach && m->atk <= 0 && m->strike <= 0) {
+                if (sees && d < st->reach && m->atk <= 0 && m->strike <= 0) {
                     m->wind = m->windMax = st->windup;
                     sfxGroan(m->type, m->x, m->z);
                 }
@@ -638,7 +642,7 @@ void updateMons(float dt) {
         /* looks where it goes; at you, if backing off, attacking or standing still */
         float sp = sqrtf(m->vx * m->vx + m->vz * m->vz);
         float targetA = atan2f(cosf(m->wanderA), sinf(m->wanderA));
-        if (sees && m->seen) {
+        if (m->seen) {
             targetA = atan2f(dx, dz);
             if (sp > 0.8f && m->wind <= 0 && m->pain <= 0 && d > st->reach && !st->ranged &&
                 m->vx * dx + m->vz * dz > 0) targetA = atan2f(m->vx, m->vz);

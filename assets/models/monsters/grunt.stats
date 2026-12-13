@@ -1,14 +1,14 @@
 # ghoul: keeps its distance and throws skulls
 # key        value     (words after the value are comments)
 health       30        hit points
-speed        2.0       meters per second
+speed        2.9       meters per second
 stagger      1         1 = advances in lurches, 0 = steady step
-sight        18        distance at which it sees you (m)
+sight        26        distance at which it sees you (m)
 attack       ranged    ranged = throws skulls, melee = hand to hand
 reach        15        distance it attacks from (m)
-projspeed    10        skull speed (m/s, ranged only)
-windup       0.6       wind-up before the strike (s): window to dodge
-cooldown     1.4       pause between two attacks (s)
+projspeed    13        skull speed (m/s, ranged only)
+windup       0.45      wind-up before the strike (s): window to dodge
+cooldown     0.9       pause between two attacks (s)
 damage       10        damage to the player
 knockback    8         push of your hits, N·s per point of damage (speed = push / mass)
 ghost        0         1 = wraith: flies and senses you through everything, incorporeal at times
@@ -19,5 +19,5 @@ drain        0         share of the damage dealt that returns to it as health
 mass         70        kg
 radius       0.4       body radius in collisions (m, 1 max)
 height       2.57      body height (m): top of the .obj model, also used for aiming
-accel        5         thrust of legs or wings (m/s²): low = slow to start and turn
+accel        7         thrust of legs or wings (m/s²): low = slow to start and turn
 perch        0         1 = flyers land on the ground now and then (only if they do not see you)

@@ -1,13 +1,13 @@
 # brute: slow, hits hard
 health       60
-speed        2.6
+speed        3.6
 stagger      1
-sight        18
+sight        26
 attack       melee
 reach        2.2
 projspeed    0
-windup       0.55
-cooldown     1.1
+windup       0.42
+cooldown     0.75
 damage       15
 knockback    14
 ghost        0
@@ -18,5 +18,5 @@ drain        0         share of the damage dealt that returns to it as health
 mass         150
 radius       0.5
 height       3.27
-accel        4
+accel        6
 perch        0
