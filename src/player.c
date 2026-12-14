@@ -6,12 +6,14 @@
  *   a clean depth buffer, so it does not go into walls. Lights are already in
  *   eye coordinates (set by drawWorld): lanterns, moon and muzzle flash
  *   light the hands too.
- * drawPlayerBody: the hero, assets/models/player/hero.obj (see
- *   tools/gen_hero_model.py): torso, belt, legs and boots in the world, visible
- *   when looking down, with gait and legs tucked during the jump,
- *   plus a soft shadow on the ground. */
+ * drawPlayerBody: the hero, one skin on a skeleton (assets/models/player/hero.iqm,
+ *   see tools/gen_hero_blend.py), visible when looking down and in reflections:
+ *   legs on the terrain (legs.c), torso leaning with the gait, the clips of
+ *   hero.blend for arms, limp, jump and pain, blood when hurt, plus a soft
+ *   shadow on the ground. The arms that hold the weapons are rigid, from hero.obj. */
 #include "forest.h"
 #include "hands.h"                        /* grips, P3 and meshes in assets/models/player/hand_*.obj */
+#include "iqm.h"
 
 #define DEG 57.29578f
 
@@ -524,7 +526,6 @@ static struct {
     float fwd;                                /* step direction: 1 forward, 0 sideways, -1 backward */
     float push, side, climb, bank;            /* thrust forward and right (degrees), slope forward and right (rad) */
     float lean, roll, twist, hipTwist, hipRoll, hipX;
-    float armL, elbowL;                       /* free left arm (axe) */
 } gp;
 
 static void gaitPose(void) {
@@ -556,8 +557,6 @@ static void gaitPose(void) {
     gp.hipTwist = -6 * a * c;
     gp.hipRoll = gp.bank * DEG * 0.3f - 3 * a * n;
     gp.hipX = -0.02f * a * n;
-    gp.armL = -(24 + 10 * gp.run) * a * c + 2 * breathe + 25 * gp.air;
-    gp.elbowL = 10 + 14 * a + 45 * gp.run + 12 * a * fmaxf(0, -c) + 20 * gp.air;
 }
 
 /* looking straight ahead the torso is out of view: you feel it through the head, which
@@ -906,52 +905,181 @@ static void torsoPose(float z) {
     glTranslatef(0, -WAIST, -z);
 }
 
-/* free left arm: hangs from the shoulder and swings opposite to the left leg */
-static void leftArm(void) {
-    Model *h = weaponModel(3);
-    skinOn();
-    glPushMatrix();
-    glTranslatef(-0.22f, 1.50f, 0.04f);
-    glRotatef(-5, 0, 0, 1);
-    glRotatef(gp.armL, 1, 0, 0);
-    glTranslatef(0.22f, -1.50f, -0.04f);
-    modelPart(h, "uparmL");
-    rotXAt(1.16f, 0.04f, gp.elbowL);
-    modelPart(h, "forearmL");
-    modelPart(h, "handL");
-    glPopMatrix();
+/* ---- the skin ----------------------------------------------------------- */
+
+enum { HC_IDLE, HC_WALK, HC_RUN, HC_JUMP, HC_LIMP, HC_HURT, HC_COUNT };
+enum { HM_SKIN = 1, HM_LEFT = 2, HM_HEAD = 4, HM_HIDE = 8, HM_BLOOD = 16, HM_DRIP = 32 };
+
+static struct {
+    Iqm *q;
+    int clip[HC_COUNT];
+    int hips, spine, chest, neck;
+    int upper[2], thigh[2], shin[2], foot[2];  /* upper: [0] right [1] left, as shoulderE; the legs: [0] left, as lg */
+    int flags[256];
+    float rgb[256][3];
+    float *pos, *nrm;
+} hero;
+
+static int heroLoad(void) {
+    static int tried;
+    if (tried) return hero.q != 0;
+    tried = 1;
+    Iqm *q = iqmLoad("assets/models/player/hero.iqm");
+    if (!q) { fprintf(stderr, "model: loading failed assets/models/player/hero.iqm\n"); return 0; }
+    static const char *clips[HC_COUNT] = {"idle", "walk", "run", "jump", "limp", "hurt"};
+    int ok = 1;
+    for (int i = 0; i < HC_COUNT; i++) ok &= (hero.clip[i] = iqmAnim(q, clips[i])) >= 0;
+    struct { int *at; const char *name; } joints[] = {
+        {&hero.hips, "hips"}, {&hero.spine, "spine"}, {&hero.chest, "chest"}, {&hero.neck, "neck"},
+        {&hero.upper[0], "upperarm.R"}, {&hero.upper[1], "upperarm.L"}, {&hero.thigh[0], "thigh.L"}, {&hero.thigh[1], "thigh.R"},
+        {&hero.shin[0], "shin.L"}, {&hero.shin[1], "shin.R"}, {&hero.foot[0], "foot.L"}, {&hero.foot[1], "foot.R"}};
+    for (size_t i = 0; i < sizeof(joints) / sizeof(*joints); i++) ok &= (*joints[i].at = iqmJoint(q, joints[i].name)) >= 0;
+    hero.pos = malloc((size_t)q->nvert * 3 * sizeof(float));
+    hero.nrm = malloc((size_t)q->nvert * 3 * sizeof(float));
+    if (!ok || !hero.pos || !hero.nrm) { fprintf(stderr, "model: hero.iqm misses a clip or a bone\n"); iqmFree(q); return 0; }
+    static const struct { const char *part; int flags; } kinds[] = {
+        {"head", HM_SKIN | HM_HEAD}, {"face", HM_HEAD}, {"chest", HM_SKIN}, {"belly", HM_SKIN},
+        {"uparmL", HM_SKIN | HM_LEFT}, {"forearmL", HM_SKIN | HM_LEFT}, {"handL", HM_SKIN | HM_LEFT},
+        {"uparmR", HM_HIDE}, {"sleeveR", HM_HIDE}, {"handR", HM_HIDE},                /* drawn with the weapon */
+        {"stain", HM_BLOOD}, {"stainhead", HM_BLOOD | HM_HEAD}, {"drip", HM_BLOOD | HM_DRIP}};
+    for (int i = 0; i < q->nmesh; i++) {                        /* mesh names: "part:RRGGBB" */
+        const char *name = q->mesh[i].name, *sep = strchr(name, ':');
+        unsigned rgb = sep ? (unsigned)strtoul(sep + 1, 0, 16) : 0x808080;
+        for (int k = 0; k < 3; k++) hero.rgb[i][k] = (float)(rgb >> (16 - 8 * k) & 255) / 255;
+        for (size_t k = 0; sep && k < sizeof(kinds) / sizeof(*kinds); k++)
+            if (strlen(kinds[k].part) == (size_t)(sep - name) && !strncmp(name, kinds[k].part, (size_t)(sep - name))) hero.flags[i] = kinds[k].flags;
+    }
+    hero.q = q;
+    return 1;
 }
 
-static void mirrorUpper(void) {
-    float bend = pitch * DEG - mirrorLean();                    /* the neck does the rest of the look */
-    Model *h = weaponModel(3);
-    GLfloat m[16];
-    glPushMatrix();
-    glTranslatef(0, 0, BODYZ);
-    glPushMatrix();
-    glRotatef(-mirrorTwist(), 0, 1, 0);
-    glGetFloatv(GL_MODELVIEW_MATRIX, m);
-    for (int l = 0; l < 2; l++) {
-        float x = l ? -0.22f : 0.22f, y = 1.50f, z = 0.04f;
-        shoulderE[l] = v3(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13],
-                          m[2] * x + m[6] * y + m[10] * z + m[14]);
+/* the clips of hero.blend mixed as the player moves */
+static void heroPose(float *pose, float moving, int mirror) {
+    const Iqm *q = hero.q;
+    float other[IQM_MAXJOINTS * IQM_POSE], fast[IQM_MAXJOINTS * IQM_POSE];
+    float step = (bobT + 1.5707963f) / 6.2831853f;             /* left leg forward at bobT 0, as the legs */
+    iqmSample(q, hero.clip[HC_IDLE], levelTime * 30, 1, pose);
+    iqmSample(q, hero.clip[HC_WALK], step * 32, 1, other);
+    iqmSample(q, hero.clip[HC_RUN], step * 20, 1, fast);
+    iqmBlend(other, fast, q->njoint, gp.run);
+    iqmBlend(pose, other, q->njoint, moving * (1 - gp.air));
+    float limp = limpK(health), pain = hurtT > 0 ? fminf(1, hurtT / 0.15f) : 0;
+    if (limp > 0) {
+        iqmSample(q, hero.clip[HC_LIMP], step * 40, 1, other);
+        iqmBlend(pose, other, q->njoint, limp);
     }
-    modelPart(h, "shoulders");
-    skinOn();
-    modelPart(h, "chest");
-    if (curWeapon == 0) leftArm();                              /* with the axe the left is free */
-    glPopMatrix();
-    glTranslatef(0, 1.62f, 0.02f);                              /* the neck compensates the torso: the gaze stays still */
-    glRotatef(-gp.twist, 0, 1, 0);
-    glRotatef(gp.lean - 0.9f * bend, 1, 0, 0);
-    glRotatef(gp.roll, 0, 0, 1);
-    glTranslatef(0, -1.62f, -0.02f);
-    modelPart(h, "head");
-    worldShaderDetail(0, 0);
-    gloveOff();
-    modelPart(h, "face");
+    iqmSample(q, hero.clip[HC_JUMP], 25 - 6 * fmaxf(-1, fminf(1, playerBody.vy / 4.2f)), 0, other);    /* rising, top, falling */
+    iqmBlend(pose, other, q->njoint, gp.air);
+    if (pain > 0) {
+        iqmSample(q, hero.clip[HC_HURT], (0.35f - hurtT) / 0.35f * 22, 0, other);
+        iqmBlend(pose, other, q->njoint, pain);
+    }
+    /* the torso moves as gaitPose says; the clips bend it for a limp or a blow only in the reflection:
+     * in first person it would bring the neck under the eyes */
+    for (int k = 0; k < 2; k++) {
+        float *p = pose + (k ? hero.chest : hero.spine) * IQM_POSE;
+        const float still[IQM_POSE] = {p[0], p[1], p[2], 0, 0, 0, 1};
+        iqmBlend(p, still, 1, mirror ? 1 - fmaxf(limp, pain) : 1);
+    }
+}
+
+/* the current GL matrix as a skin matrix: the gait functions are written for GL */
+static void glMat(IqmMat m) {
+    GLfloat g[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, g);
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++) m[r * 4 + c] = g[c * 4 + r];
+}
+
+/* replaces a bone, the bones below move with it */
+static void heroPut(IqmMat *skin, int joint, const IqmMat m) {
+    IqmMat before;
+    memcpy(before, skin[joint], sizeof(IqmMat));
+    memcpy(skin[joint], m, sizeof(IqmMat));
+    iqmFollow(hero.q, skin, joint, before);
+}
+
+/* the body, in the frame of its axis (feet at the origin, forward -Z) */
+static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float moving) {
+    if (!heroLoad()) return;
+    const Iqm *q = hero.q;
+    float pose[IQM_MAXJOINTS * IQM_POSE];
+    IqmMat skin[IQM_MAXJOINTS], m, t;
+    heroPose(pose, moving, mirror);
+    iqmSkin(q, pose, skin);
+    glPushMatrix();
+    glLoadIdentity(); glMat(m);
+    heroPut(skin, hero.hips, m);                                /* the clips' pelvis stays: the game's one rules */
+    torsoPose(0.04f);
+    if (mirror) rotXAt(WAIST, 0.04f, -mirrorLean());
+    glMat(m); iqmMul(t, m, skin[hero.spine]);
+    heroPut(skin, hero.spine, t);
+    if (mirror) {                                               /* the neck compensates the torso: the gaze stays still */
+        glLoadIdentity();
+        glTranslatef(0, 1.62f, 0.02f);
+        glRotatef(-gp.twist, 0, 1, 0);
+        glRotatef(gp.lean - 0.9f * (pitch * DEG - mirrorLean()), 1, 0, 0);
+        glRotatef(gp.roll, 0, 0, 1);
+        glTranslatef(0, -1.62f, -0.02f);
+        glMat(m); iqmMul(t, skin[hero.neck], m);
+        heroPut(skin, hero.neck, t);
+    }
+    for (int s = 0; s < 2; s++) {                               /* the model's front is -Z: left is at x < 0 */
+        glLoadIdentity();
+        legHip(&lg[s], &leg[s], -1);   glMat(skin[hero.thigh[s]]);
+        legKnee(&lg[s], &leg[s], -1);  glMat(skin[hero.shin[s]]);
+        legAnkle(&lg[s], &leg[s], -1); glMat(skin[hero.foot[s]]);
+    }
+    glLoadIdentity();
+    glTranslatef(0, WAIST, 0);
+    glRotatef(gp.hipTwist, 0, 1, 0);
+    glRotatef(gp.hipRoll, 0, 0, 1);
+    glTranslatef(0, -WAIST, 0);
+    glMat(skin[hero.hips]);
     glPopMatrix();
 
+    if (mirror) {                                               /* the weapon arms start from these shoulders */
+        GLfloat mv[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+        for (int l = 0; l < 2; l++) {
+            float p[3];
+            iqmPoint(skin[hero.upper[l]], q->joint[hero.upper[l]].head, p);
+            shoulderE[l] = v3(mv[0] * p[0] + mv[4] * p[1] + mv[8] * p[2] + mv[12], mv[1] * p[0] + mv[5] * p[1] + mv[9] * p[2] + mv[13],
+                              mv[2] * p[0] + mv[6] * p[1] + mv[10] * p[2] + mv[14]);
+        }
+    }
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 0, hero.pos);
+    glNormalPointer(GL_FLOAT, 0, hero.nrm);
+    for (int i = 0; i < q->nmesh; i++) {
+        const IqmMesh *me = &q->mesh[i];
+        int f = hero.flags[i];
+        if ((f & HM_HIDE) || ((f & HM_HEAD) && !mirror) || ((f & HM_LEFT) && curWeapon != 0) ||
+            ((f & HM_BLOOD) && health >= 70 && hurtT <= 0) || ((f & HM_DRIP) && health >= 40)) continue;
+        for (int v = me->first_vert; v < me->first_vert + me->nvert; v++)
+            iqmVertex(q, (const IqmMat *)skin, v, hero.pos + v * 3, hero.nrm + v * 3);
+        if (f & HM_SKIN) skinOn();
+        else {
+            worldShaderDetail(0, 0);
+            if (f & HM_BLOOD) metalSpec(); else gloveOff();     /* wet */
+        }
+        glColor3fv(hero.rgb[i]);
+        glPushMatrix();
+        if (f & HM_DRIP) glTranslatef(0, -0.45f * fmodf(levelTime / 0.75f, 1), 0);
+        glDrawElements(GL_TRIANGLES, me->ntri * 3, GL_UNSIGNED_INT, q->tri + me->first_tri * 3);
+        glPopMatrix();
+    }
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    worldShaderDetail(0, 0);
+    gloveOff();
+}
+
+/* the weapon and its arms in the reflection */
+static void mirrorWeapon(void) {
+    float bend = pitch * DEG - mirrorLean();                    /* the neck does the rest of the look */
     glPushMatrix();
     glTranslatef(0, 0, BODYZ); glRotatef(-gp.twist, 0, 1, 0); glTranslatef(0, 0, -BODYZ);      /* the weapon stays pointed forward */
     rotXAt(1.50f, 0.14f, gp.lean - bend);                       /* around the shoulders: the weapon stays within reach wherever you look */
@@ -1013,9 +1141,6 @@ void drawPlayerBody(int mirror) {
     float ox = gp.hipX - HIPBACK * sinf(gp.roll / DEG), oz = HIPBACK * sinf(gp.lean / DEG);
     if (!mirror) oz += 0.17f * ss(0.6f, 1.3f, pitch);  /* looking at your feet you stick your head out: the neck stays behind the eyes */
     glTranslatef(ox, 0, oz);
-    Model *h = weaponModel(3);
-    modelSplit(h, "shinL", "shoeL", 0.11f);
-    modelSplit(h, "shinR", "shoeR", 0.11f);
     float face = playerYaw + 3.14159265f - (mirror ? mirrorTwist() / DEG : 0);
     LegFrame fr = {playerX + cosf(playerYaw) * ox + sinf(playerYaw) * (BODYZ + oz), camY - 1.8f, playerZ - sinf(playerYaw) * ox + cosf(playerYaw) * (BODYZ + oz), playerBody.y, face, 0, 0};
     LegPose leg[2], tuck[2];
@@ -1023,44 +1148,18 @@ void drawPlayerBody(int mirror) {
     legsLoose(lg, 2, 0.26f, -0.18f, tuck);
     legsBlend(leg, tuck, 2, air);
     glTranslatef(0, -drop, 0);                         /* the pelvis drops, and the whole body with it */
+    glPushMatrix();
+    glTranslatef(0, 0, BODYZ);
+    if (mirror) glRotatef(-mirrorTwist(), 0, 1, 0);
+    heroDraw(mirror, lg, leg, moving);
+    glPopMatrix();
     if (mirror) {
         glPushMatrix();
         torsoPose(0.14f);
         rotXAt(WAIST, 0.14f, -mirrorLean());
-        mirrorUpper();
+        mirrorWeapon();
         glPopMatrix();
     }
-    glTranslatef(0, 0, BODYZ);
-    if (mirror) glRotatef(-mirrorTwist(), 0, 1, 0);
-
-    gloveOff();
-    for (int s = 0; s < 2; s++) {                      /* the model's front is -Z: left is at x < 0 */
-        glPushMatrix();
-        legHip(&lg[s], &leg[s], -1);
-        modelPart(h, s ? "thighR" : "thighL");
-        legKnee(&lg[s], &leg[s], -1);
-        modelPart(h, s ? "shinR" : "shinL");
-        legAnkle(&lg[s], &leg[s], -1);
-        modelPart(h, s ? "shoeR" : "shoeL");
-        glPopMatrix();
-    }
-    glPushMatrix();
-    glTranslatef(0, WAIST, 0);
-    glRotatef(gp.hipTwist, 0, 1, 0);
-    glRotatef(gp.hipRoll, 0, 0, 1);
-    glTranslatef(0, -WAIST, 0);
-    modelPart(h, "hips");
-    glPopMatrix();
-    torsoPose(0.04f);
-    if (mirror) rotXAt(WAIST, 0.04f, -mirrorLean());
-    modelPart(h, "torso");
-    if (!mirror) modelPart(h, "shoulders");            /* looking down you see shoulders and free arm swinging */
-    if (!mirror && curWeapon == 0) leftArm();
-    skinOn();
-    if (!mirror) modelPart(h, "chest");
-    modelPart(h, "belly");
-    worldShaderDetail(0, 0);
-    gloveOff();
     glPopMatrix();
     worldShaderEnd();
     glDisable(GL_COLOR_MATERIAL);

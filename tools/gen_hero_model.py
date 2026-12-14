@@ -22,6 +22,7 @@ Parts, moved by src/player.c (keep names and pivots):
   handR                       steel gauntlet, file only: in game the right always holds the weapon
 
 Usage:  python3 tools/gen_hero_model.py      (about ten seconds)
+Then tools/gen_hero_blend.py -- --rebuild brings it into hero.blend (losing hand edits there).
 """
 import math
 import os
@@ -115,7 +116,7 @@ def hit(f, o, d, rmax):
 
 def grid(o, P, N, mat, wrap=True, keep=None):
     """shared-vertex mesh; P[j][i] rows of points, mat(p) or name"""
-    base, w = len(o.v), len(P[0])
+    base, w, first = len(o.v), len(P[0]), len(o.cur)
     for r, q in zip(P, N):
         o.v += r
         o.n += q
@@ -131,6 +132,27 @@ def grid(o, P, N, mat, wrap=True, keep=None):
             if dot(cross(sub(pts[2], pts[0]), sub(pts[3], pts[1])), n) < 0:
                 c.reverse()
             o.cur.append((mat if isinstance(mat, str) else mat(m), [base + a * w + b + 1 for a, b in c]))
+    if keep:
+        ease(o, o.cur[first:], base, w, len(P))
+
+
+def ease(o, faces, base, w, rows):
+    """smooths the line where the mesh was cut (not the first and last row, which join other parts)"""
+    edges = {}
+    for _, idx in faces:
+        for a, b in zip(idx, idx[1:] + idx[:1]):
+            key = (min(a, b), max(a, b))
+            edges[key] = edges.get(key, 0) + 1
+    near = {}
+    for (a, b), n in edges.items():
+        if n == 1:
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+    for _ in range(4):
+        moved = {a: tuple((2 * o.v[a - 1][k] + o.v[n[0] - 1][k] + o.v[n[1] - 1][k]) / 4 for k in range(3))
+                 for a, n in near.items() if len(n) == 2 and 0 < (a - base - 1) // w < rows - 1}
+        for a, p in moved.items():
+            o.v[a - 1] = p
 
 
 def column(o, f, mat, ys, axis, nu, rmax=0.3, keep=None):
@@ -157,10 +179,16 @@ def rings(o, mat, rows, sides=28, e=0.9, caps=True):
 # ---- torso -------------------------------------------------------------------
 BODY = field([(ell((0, 1.28, 0.040), (0.160, 0.22, 0.104)), 0.01, 1), (ell((0, 1.06, 0.036), (0.142, 0.20, 0.092)), 0.06, 1),
               (ell((0, 0.92, 0.035), (0.164, 0.11, 0.108)), 0.05, 1),
-              (ell((0.074, 1.358, -0.022), (0.086, 0.062, 0.036)), 0.036, 1),              # pectorals
-              (ell((0.030, 1.20, -0.052), (0.026, 0.030, 0.012)), 0.014, 1),               # abs
-              (ell((0.029, 1.135, -0.050), (0.025, 0.028, 0.012)), 0.014, 1),
-              (ell((0.028, 1.07, -0.048), (0.025, 0.030, 0.012)), 0.014, 1),
+              (ell((0.080, 1.362, -0.020), (0.090, 0.052, 0.027)), 0.026, 1),              # pectorals
+              (cap((0.018, 1.304, -0.066), (0.125, 1.322, -0.033), 0.004), 0.018, -1),     # their lower edge
+              (cap((0, 1.40, -0.068), (0, 1.02, -0.060), 0.005), 0.012, -1),               # midline
+              (ell((0.031, 1.242, -0.058), (0.027, 0.027, 0.016)), 0.007, 1),              # abs
+              (ell((0.030, 1.184, -0.058), (0.027, 0.026, 0.016)), 0.007, 1),
+              (ell((0.029, 1.127, -0.056), (0.026, 0.026, 0.016)), 0.007, 1),
+              (ell((0.028, 1.067, -0.052), (0.025, 0.030, 0.014)), 0.008, 1),
+              (cap((0.082, 1.245, -0.040), (0.128, 1.275, 0.000), 0.009), 0.008, 1),       # serratus
+              (cap((0.084, 1.212, -0.038), (0.126, 1.238, 0.002), 0.009), 0.008, 1),
+              (cap((0.080, 1.175, -0.038), (0.070, 1.030, -0.052), 0.008), 0.012, -1),     # line of the obliques
               (ell((0.128, 1.30, 0.070), (0.050, 0.13, 0.050)), 0.035, 1),                 # lats
               (cap((0.03, 1.475, 0.035), (0.180, 1.465, 0.040), 0.044, 0.050), 0.045, 1),    # shoulders
               (cap((0.02, 1.585, 0.056), (0.150, 1.500, 0.050), 0.034, 0.028), 0.050, 1),   # trapezius
@@ -256,21 +284,21 @@ def wound(o, f, a, b, w=0.0016):
 
 def body(o):
     ax = lambda y: (0, 0.04 if y < 1.5 else 0.04 - (y - 1.5) * 0.12)
-    low, high = span(0.93, CUT, 62), span(CUT, 1.565, 34)
+    low, high = span(0.93, CUT, 84), span(CUT, 1.565, 46)
     have = lambda p: not torn(p)
     bare = lambda p: torn((p[0] * 0.93, p[1], p[2])) or torn(p) or p[2] < 0.05 and p[0] < 0.04 and p[1] > 1.08
     o.part("torso")
-    column(o, SHIRT, cloth, low, ax, 108, keep=have)
+    column(o, SHIRT, cloth, low, ax, 144, keep=have)
     top = [hit(SHIRT, (0, CUT - 0.001, 0.04), (sin(2 * pi * i / 48), 0, -cos(2 * pi * i / 48)), 0.3) for i in range(48)]
     top = [(p[0] * 0.95, p[1], 0.04 + (p[2] - 0.04) * 0.93) for p in top]
     o.poly("shirt0", top, (0, 1, 0), g.ident)                        # cap: in first person the torso is seen from above
     o.part("belly")
-    column(o, BODY, dirty, span(1.04, CUT, 40), ax, 84, keep=bare)
+    column(o, BODY, dirty, span(1.04, CUT, 56), ax, 112, keep=bare)
     for a, b in (((-0.135, 1.27, 0.0), (-0.085, 1.22, -0.05)), ((-0.14, 1.24, 0.0), (-0.095, 1.195, -0.05)),
                  ((-0.14, 1.205, 0.0), (-0.11, 1.175, -0.04))):
         wound(o, BODY, a, b, 0.0022)
     o.part("shoulders")
-    column(o, SHIRT, cloth, high, ax, 108, keep=have)
+    column(o, SHIRT, cloth, high, ax, 144, keep=have)
     for s in (-1, 1):                                                # open collar
         P, N = [], []
         for v in span(0, 1, 5):
@@ -285,7 +313,7 @@ def body(o):
             N.append([norm((p[0], 0.06, p[2] - 0.04)) for p in P[j]])
         grid(o, P, N, "shirt2", wrap=False)
     o.part("chest")
-    column(o, BODY, dirty, span(CUT, 1.69, 44), ax, 84, keep=lambda p: bare(p) or p[1] > 1.49)
+    column(o, BODY, dirty, span(CUT, 1.69, 56), ax, 112, keep=lambda p: bare(p) or p[1] > 1.49)
     wound(o, BODY, (-0.10, 1.43, -0.05), (-0.045, 1.385, -0.07), 0.002)
     wound(o, BODY, (-0.115, 1.415, -0.05), (-0.065, 1.375, -0.07), 0.0016)
 
@@ -333,12 +361,12 @@ FACE = field([
     (ell((0, 1.812, -0.014), (0.073, 0.083, 0.096)), 0.01, 1),               # skull
     (cap((0, 1.750, -0.030), (0, 1.640, -0.024), 0.054, 0.053), 0.030, 1),   # nape: goes into the neck
     (ell((0, 1.768, 0.028), (0.0590, 0.088, 0.060)), 0.030, 1),              # facial mass
-    (cap((0.0520, 1.718, 0.006), (0.0250, 1.6840, 0.066), 0.0170, 0.0155), 0.022, 1),   # jaw
-    (ell((0, 1.6815, 0.0765), (0.0260, 0.0175, 0.0190)), 0.016, 1),          # chin
-    (cap((0.0090, 1.7985, 0.0830), (0.0480, 1.8030, 0.0655), 0.0090, 0.0078), 0.011, 1),   # brow ridge
-    (ell((0.0450, 1.7620, 0.0560), (0.0170, 0.0110, 0.0190)), 0.018, 1),     # cheekbone
+    (cap((0.0500, 1.718, 0.006), (0.0240, 1.6840, 0.066), 0.0130, 0.0125), 0.012, 1),   # jaw
+    (ell((0, 1.6815, 0.0765), (0.0240, 0.0170, 0.0190)), 0.010, 1),          # chin
+    (cap((0.0090, 1.7985, 0.0830), (0.0480, 1.8030, 0.0655), 0.0090, 0.0078), 0.007, 1),   # brow ridge
+    (ell((0.0455, 1.7620, 0.0570), (0.0170, 0.0100, 0.0190)), 0.010, 1),     # cheekbone
     (ell((0, 1.7140, 0.0700), (0.0270, 0.0230, 0.0210)), 0.018, 1),          # mouth (relief)
-    (ell((0.0620, 1.7330, 0.0620), (0.0110, 0.0160, 0.0140)), 0.026, -1),    # hollow cheek
+    (ell((0.0610, 1.7330, 0.0620), (0.0080, 0.0130, 0.0120)), 0.020, -1),    # hollow cheek
     (ell((0.0320, 1.7860, 0.0930), (0.0185, 0.0110, 0.0145)), 0.012, -1),    # eye socket
     (cap((0, 1.7990, 0.0830), (0, 1.7540, 0.1030), 0.0065, 0.0085), 0.010, 1),     # bridge of the nose
     (ell((0, 1.7475, 0.1060), (0.0092, 0.0085, 0.0100)), 0.006, 1),          # tip
@@ -398,7 +426,8 @@ def head(o):
             row.append(hit(HEAD, C, (sin(v) * sin(a), cos(v), -sin(v) * cos(a)), 0.17))
         P.append(row)
         N.append([grad(HEAD, p, 0.0005) for p in row])
-    grid(o, P, N, skinface)
+    # under the jaw the skull would stand out around the neck as a slab: the neck (chest) shows there
+    grid(o, P, N, skinface, keep=lambda p: p[1] > 1.70 or p[2] > 0.02 or (p[1] > 1.655 and p[2] < -0.030))
     for s in (-1, 1):                                                # ears: concha, helix, lobe
         E = field([(ell((0, 0, 0), (0.0065, 0.0285, 0.0165)), 0.004, 1), (ell((0.006, 0.001, -0.002), (0.0055, 0.0185, 0.0095)), 0.004, -1),
                    (cap((0.004, -0.004, 0.005), (0.005, 0.016, 0.002), 0.0024), 0.004, 1), (ell((0.002, -0.023, -0.003), (0.0045, 0.0085, 0.0070)), 0.005, 1)], False)
@@ -563,13 +592,13 @@ def arms(o):
     for s, n in ((-1, "L"), (1, "R")):
         x, e, w = s * SHX, SHY - UPARM, SHY - UPARM - FOREARM
         up = field([(cap((x, SHY - 0.02, SHZ), (x, e, SHZ), 0.047, 0.039), 0.01, 1),
-                    (ell((x + s * 0.004, SHY - 0.030, SHZ), (0.060, 0.080, 0.065)), 0.022, 1),        # deltoid
-                    (ell((x, 1.335, SHZ - 0.022), (0.040, 0.080, 0.040)), 0.014, 1),                  # biceps
-                    (ell((x + s * 0.006, 1.365, SHZ + 0.022), (0.041, 0.092, 0.040)), 0.014, 1),      # triceps
+                    (ell((x + s * 0.006, SHY - 0.028, SHZ), (0.064, 0.078, 0.068)), 0.012, 1),        # deltoid
+                    (ell((x, 1.325, SHZ - 0.027), (0.041, 0.068, 0.042)), 0.006, 1),                  # biceps
+                    (ell((x + s * 0.008, 1.355, SHZ + 0.028), (0.042, 0.080, 0.042)), 0.006, 1),      # triceps
                     (ell((x, e + 0.005, SHZ + 0.016), (0.030, 0.034, 0.026)), 0.016, 1)], False)
         lo = field([(cap((x, e + 0.005, SHZ), (x, w, SHZ), 0.040, 0.0200), 0.01, 1),
-                    (ell((x + s * 0.012, e - 0.055, SHZ - 0.012), (0.034, 0.085, 0.038)), 0.018, 1),  # extensors
-                    (ell((x - s * 0.010, e - 0.065, SHZ + 0.008), (0.033, 0.085, 0.036)), 0.018, 1),  # flexors
+                    (ell((x + s * 0.016, e - 0.052, SHZ - 0.014), (0.035, 0.078, 0.040)), 0.008, 1),  # extensors
+                    (ell((x - s * 0.014, e - 0.064, SHZ + 0.010), (0.034, 0.080, 0.038)), 0.008, 1),  # flexors
                     (cap((x, w + 0.05, SHZ - 0.008), (x, w, SHZ - 0.012), 0.016, 0.0155), 0.014, 1),
                     (cap((x, w + 0.05, SHZ + 0.008), (x, w, SHZ + 0.011), 0.016, 0.0150), 0.014, 1)], False)
         ax = lambda y: (x, SHZ)
@@ -656,15 +685,15 @@ def check(o):
 
 if __name__ == "__main__":
     g.MATS.clear()
-    g.MATS.update({"skin": (0.40, 0.30, 0.245), "grime1": (0.365, 0.272, 0.220), "grime2": (0.325, 0.240, 0.193),
-                   "beard1": (0.350, 0.265, 0.222), "beard2": (0.300, 0.232, 0.198), "lip": (0.34, 0.20, 0.175),
-                   "mouth": (0.10, 0.045, 0.04), "blood": (0.20, 0.025, 0.02),
-                   "eye": (0.50, 0.47, 0.43), "iris": (0.14, 0.085, 0.05), "dark": (0.025, 0.022, 0.022),
-                   "hair0": (0.030, 0.026, 0.025), "hair1": (0.048, 0.040, 0.037), "hair2": (0.070, 0.058, 0.052),
-                   "shirt0": (0.066, 0.066, 0.108), "shirt1": (0.078, 0.078, 0.127), "shirt2": (0.090, 0.090, 0.146), "shirt3": (0.103, 0.102, 0.162),
-                   "pants0": (0.075, 0.070, 0.068), "pants1": (0.095, 0.088, 0.084), "pants2": (0.115, 0.105, 0.098),
-                   "leather": (0.125, 0.070, 0.042), "steel": (0.42, 0.40, 0.36), "gaunt": (0.30, 0.30, 0.32), "button": (0.22, 0.21, 0.24),
-                   "boot0": (0.085, 0.060, 0.045), "boot1": (0.110, 0.078, 0.058), "sole": (0.045, 0.040, 0.038)})
+    g.MATS.update({"skin": (0.56, 0.39, 0.29), "grime1": (0.52, 0.36, 0.265), "grime2": (0.47, 0.32, 0.235),
+                   "beard1": (0.45, 0.32, 0.25), "beard2": (0.36, 0.265, 0.215), "lip": (0.48, 0.23, 0.20),
+                   "mouth": (0.10, 0.045, 0.04), "blood": (0.36, 0.015, 0.01),
+                   "eye": (0.72, 0.70, 0.66), "iris": (0.17, 0.11, 0.06), "dark": (0.020, 0.017, 0.017),
+                   "hair0": (0.035, 0.027, 0.023), "hair1": (0.070, 0.050, 0.038), "hair2": (0.120, 0.088, 0.062),
+                   "shirt0": (0.085, 0.115, 0.215), "shirt1": (0.098, 0.132, 0.245), "shirt2": (0.112, 0.150, 0.275), "shirt3": (0.126, 0.168, 0.300),
+                   "pants0": (0.105, 0.090, 0.075), "pants1": (0.125, 0.108, 0.090), "pants2": (0.145, 0.126, 0.105),
+                   "leather": (0.255, 0.125, 0.052), "steel": (0.68, 0.66, 0.60), "gaunt": (0.44, 0.45, 0.50), "button": (0.45, 0.43, 0.40),
+                   "boot0": (0.130, 0.082, 0.050), "boot1": (0.165, 0.105, 0.065), "sole": (0.045, 0.040, 0.038)})
     hero = Obj("hero", "tools/gen_hero_model.py", "player")
     body(hero)
     head(hero)

@@ -222,8 +222,28 @@ static void testFlyer(int type) {
     if (moved < (type == 3 ? 0.08f : 0.2f)) { printf("%s does not move: %.3f\n", MNAMES[type], moved); exit(1); }
 }
 
+/* the hero's skin: the bones and clips src/player.c asks for, and the clips move him */
+static void testHero(void) {
+    Iqm *q = iqmLoad("assets/models/player/hero.iqm");
+    assert(q);
+    const char *bones[] = {"hips", "spine", "chest", "neck", "upperarm.L", "upperarm.R", "thigh.L", "thigh.R",
+                           "shin.L", "shin.R", "foot.L", "foot.R"};
+    for (size_t i = 0; i < sizeof(bones) / sizeof(*bones); i++) assert(iqmJoint(q, bones[i]) >= 0);
+    const char *clips[] = {"idle", "walk", "run", "jump", "limp", "hurt"};
+    for (int i = 0; i < 6; i++) assert(iqmAnim(q, clips[i]) >= 0);
+    for (int i = 0; i < q->nmesh; i++) assert(strchr(q->mesh[i].name, ':'));      /* "part:RRGGBB" */
+    float a[IQM_MAXJOINTS * IQM_POSE], b[IQM_MAXJOINTS * IQM_POSE], swing = 0;
+    iqmSample(q, iqmAnim(q, "walk"), 8, 1, a);
+    iqmSample(q, iqmAnim(q, "walk"), 24, 1, b);
+    int arm = iqmJoint(q, "upperarm.L");
+    for (int k = 3; k < 7; k++) swing += fabsf(a[arm * IQM_POSE + k] - b[arm * IQM_POSE + k]);
+    assert(swing > 0.1f);
+    iqmFree(q);
+}
+
 int main(void) {
     int vi, ti, ni;
+    testHero();
     testRig(0);
     testRig(1);
     testDog();

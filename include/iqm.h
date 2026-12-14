@@ -1,10 +1,10 @@
-/* Skinned models in IQM format (tools/gen_anim_grunt.py): loading, poses and
+/* Skinned models in IQM format (tools/gen_anim_grunt.py, gen_hero_blend.py): loading, poses and
  * CPU skinning. No GL. Joints have no bind rotation: a pose is, per joint,
  * the translation from the parent and a rotation around the model axes. */
 #ifndef IQM_H
 #define IQM_H
 
-#define IQM_MAXJOINTS 32
+#define IQM_MAXJOINTS 64
 #define IQM_POSE 7                  /* per joint: translation xyz, quaternion xyzw */
 
 typedef struct { char name[32]; int first_vert, nvert, first_tri, ntri; } IqmMesh;
