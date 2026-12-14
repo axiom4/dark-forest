@@ -673,7 +673,7 @@ static const char *WORLD_VS =
  * fog fades them towards black instead of towards its color) */
 static const char *WORLD_FS =
     "#version 120\n"
-    "uniform sampler2D tex, hTex; uniform vec3 upE; uniform float unlit, time, mistK, obj, tri, wet, snow;\n"
+    "uniform sampler2D tex, hTex; uniform vec3 upE; uniform float unlit, time, mistK, obj, tri, wet, snow, env;\n"
     "uniform vec2 mistOff;\n"                 /* distance travelled by the haze with the wind */
     "uniform vec4 hMap;\n"                 /* height map: offset, 1/side, scale, minimum */
     "varying vec3 vP, vN, vW, vO, vNO; varying vec4 vC;\n"
@@ -735,6 +735,14 @@ static const char *WORLD_FS =
     "  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (1.0 - abs(up));\n"
     "  vec3 col = base.rgb * lit + spec * (0.4 + base.rgb) + rim * mc * (0.15 + base.rgb) * 0.45\n"
     "           + gl_FrontMaterial.emission.rgb;\n"
+    /* polished things mirror the night: dark ground, pale sky, the moon; stronger at grazing angles */
+    "  if (env > 0.0) {\n"
+    "    vec3 R = reflect(-V, N); float m = max(dot(R, Lm), 0.0);\n"
+    "    vec3 sky = mix(vec3(0.035, 0.028, 0.022), gl_Fog.color.rgb * 1.7 + amb * 0.45, smoothstep(-0.35, 0.55, dot(R, upE)))\n"
+    "             + mc * (pow(m, 14.0) * 1.3 + 0.3 * smoothstep(0.7, 0.95, m));\n"
+    "    float fr = 0.3 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 3.0);\n"
+    "    col += sky * (fr * env * gloss) + amb * base.rgb * 0.18;\n"   /* and a little fill, or they are lost in the dark */
+    "  }\n"
     "  col = mix(gl_Fog.color.rgb, col, f);\n"
     /* low moving haze: dense on the ground below the point, grows with distance */
     "  float gY = texture2D(hTex, (vW.xz + hMap.x) * hMap.y).r * hMap.z + hMap.w;\n"
@@ -852,7 +860,7 @@ static const char *SKY_FS =
 
 static GLuint progWorld, progSky, progWater;
 static int shadersTried;
-static GLint uWorldTex, uWorldUp, uWorldInvV, uWorldTexGen, uWorldUnlit, uWorldTime, uWorldMist, uWorldObj, uWorldHTex, uWorldHMap, uWorldTri, uWorldWet, uWorldSnow, uWorldMistOff, uWorldSway, uWorldWind, uWorldPress[NPRESS], uSky[9];
+static GLint uWorldTex, uWorldUp, uWorldInvV, uWorldTexGen, uWorldUnlit, uWorldTime, uWorldMist, uWorldObj, uWorldHTex, uWorldHMap, uWorldTri, uWorldWet, uWorldSnow, uWorldMistOff, uWorldSway, uWorldEnv, uWorldWind, uWorldPress[NPRESS], uSky[9];
 static GLuint hTexId;
 static float hMin, hRange;
 static GLfloat viewInv[16], viewUp[3];
@@ -879,6 +887,7 @@ static void initShaders(void) {
         uWorldSnow = glGetUniformLocation(progWorld, "snow");
         uWorldMistOff = glGetUniformLocation(progWorld, "mistOff");
         uWorldSway = glGetUniformLocation(progWorld, "sway");
+        uWorldEnv = glGetUniformLocation(progWorld, "env");
         uWorldWind = glGetUniformLocation(progWorld, "wind");
         for (int k = 0; k < NPRESS; k++) {
             char name[16];
@@ -954,6 +963,7 @@ int worldShaderBegin(int mode) {
     glUniform1f(uWorldWet, mode == 0 ? wx.wet : 0);           /* world only: monsters stay dry */
     glUniform1f(uWorldSnow, mode == 0 ? wx.snowCover : 0);
     glUniform1f(uWorldSway, 0);
+    glUniform1f(uWorldEnv, 0);
     return 1;
 }
 /* after worldShaderBegin(1): the caller gives texture coordinates instead of the object planes */
@@ -965,6 +975,8 @@ void worldShaderDetail(GLuint tex, float rep) {
     glBindTexture(GL_TEXTURE_2D, tex ? tex : texGet("white"));
     glUniform1f(uWorldTri, tex ? rep : 0.0f);
 }
+/* how much the object mirrors its surroundings, 0 = not at all */
+void worldShaderEnv(float k) { if (progWorld) glUniform1f(uWorldEnv, k); }
 void worldShaderEnd(void) { if (progWorld) glUseProgram(0); }
 
 /* additive + fog: fog would add its color → black */

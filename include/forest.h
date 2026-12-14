@@ -414,6 +414,7 @@ void worldShaderTexcoords(void);
 void worldShaderUnlit(int mode);               /* 0 lit, 1 unlit, 2 additive */
 void worldShaderEnd(void);
 void worldShaderDetail(GLuint tex, float rep);   /* world.c: rust/grain on the weapons */
+void worldShaderEnv(float k);                     /* world.c: reflections on polished parts */
 GLuint glslProgram(const char *name, const char *vs, const char *fs);   /* shader.c: 0 if it fails */   /* post.c: glow around lights */
 void drawOverlay(int s, const char *l1, const char *l2, const char *l3);
 void drawMenu(void);

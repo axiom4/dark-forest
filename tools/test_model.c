@@ -414,6 +414,22 @@ int main(void) {
             if (!strcmp(n, "monsters/grasp_hand") && (hi > 0.1f || lo > -1.0f)) { printf("grasp_hand: y %.2f..%.2f\n", lo, hi); return 1; }
             objFree(&o);
         }
+        /* the weapons: src/player.c moves these parts by name */
+        static const char *weap[3][2] = {{"w_pistol", "frame grip cylinder hammer gate round"},
+            {"w_shotgun", "receiver stock barrels forend rimL rimR shell"}, {"w_axe", "handle head blood"}};
+        for (int w = 0; w < 3; w++) {
+            char path[96], names[96];
+            snprintf(path, sizeof(path), "assets/models/weapons/%s.obj", weap[w][0]);
+            snprintf(names, sizeof(names), "%s", weap[w][1]);
+            ObjMesh o;
+            if (!objParse(path, &o)) { printf("%s: empty or missing\n", path); return 1; }
+            for (char *n = strtok(names, " "); n; n = strtok(0, " ")) {
+                int tri = 0;
+                for (int t = 0; t < o.ntri; t++) tri += o.grp[t] >= 0 && !strcmp(o.gname[o.grp[t]], n);
+                if (!tri) { printf("%s: part %s missing\n", path, n); return 1; }
+            }
+            objFree(&o);
+        }
         /* materials: mushrooms glow (Ke), the fir trunk has bark */
         ObjMesh o;
         objParse("assets/models/props/mushrooms.obj", &o);

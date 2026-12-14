@@ -98,7 +98,7 @@ shaders.
 
 ```sh
 make test      # physics, model reader, PNG, weather, audio and settings tests
-make models    # regenerate hands (needs Python 3); props, trees, plants and textures: Blender, tools/gen_props.py, gen_trees.py, gen_plants.py, gen_hd_textures.py
+make models    # regenerate hands (needs Python 3); props, trees, plants, textures and weapons: Blender, tools/gen_props.py, gen_trees.py, gen_plants.py, gen_hd_textures.py, gen_weapons_blend.py
 make clean
 ```
 
