@@ -47,7 +47,7 @@ int main(void) {
     int w, h;
 
     /* a real game texture */
-    uint8_t *img = pngLoad("assets/textures/grass.png", &w, &h);
+    uint8_t *img = pngLoad("assets/textures/ground.png", &w, &h);
     assert(img && w > 0 && h > 0);
     free(img);
 
@@ -64,7 +64,7 @@ int main(void) {
     assert(!load(&w, &h));
 
     /* file truncated halfway */
-    FILE *f = fopen("assets/textures/grass.png", "rb");
+    FILE *f = fopen("assets/textures/ground.png", "rb");
     assert(f);
     blen = fread(buf, 1, sizeof(buf), f);
     fclose(f);

@@ -257,12 +257,22 @@ static V3 vnorm(V3 a) { float l = vlen(a); return l > 1e-6f ? vscl(a, 1 / l) : v
 /* MODELS (display lists built once)                                   */
 
 static GLuint L_pine[TREEVARS], L_dead[TREEVARS], L_grave[3], L_rock[3], L_lantern, L_stump,
-              L_log, L_mush, L_bones, L_gate, L_menhir;
-static GLuint terrList, decorList, grassList, shoreList;   /* shore = grass and mushrooms near water: only these are reflected */
+              L_log, L_mush, L_bones, L_gate, L_menhir, L_pebble;
+static GLuint terrList, decorList, grassList, shoreList;   /* shore = mushrooms and bones near water: only these are reflected */
+
+/* plants (tools/gen_plants.py): grass tufts, then bushes. One list per chunk of cells, so that only the ones in view are
+ * drawn; [1] = near water, reflected too. They bend in the world shader: with the wind, and under the feet in press[] */
+#define NGRASS 3
+#define NBUSH 5
+#define CHUNK 4
+#define NCHUNK ((MAPW + 2 + CHUNK - 1) / CHUNK)      /* cells -1..MAPW */
+static GLuint plantList[NCHUNK][NCHUNK][2];
+#define NPRESS 24
+static struct { float x, z, r, k; int on; } press[NPRESS];
 static int modelsBuilt;
 
 static void buildModels(void) {
-    /* models are in assets/models/props/<name>.obj (tools/gen_props.c, the trees tools/gen_trees.py) */
+    /* models are in assets/models/props/<name>.obj (tools/gen_props.py, the trees tools/gen_trees.py) */
     static const char *nm[4] = {"pine", "dead", "grave", "rock"};
     GLuint *L[4] = {L_pine, L_dead, L_grave, L_rock};
     char name[32];
@@ -270,6 +280,7 @@ static void buildModels(void) {
         for (int v = 0; v < (k < 2 ? TREEVARS : 3); v++) { snprintf(name, sizeof(name), "props/%s%d", nm[k], v); L[k][v] = objList(name); }
     L_lantern = objList("props/lantern"); L_stump = objList("props/stump"); L_log = objList("props/log");
     L_mush = objList("props/mushrooms"); L_bones = objList("props/bones"); L_gate = objList("props/gate"); L_menhir = objList("props/menhir");
+    L_pebble = objList("props/pebble");
     modelsBuilt = 1;
 }
 
@@ -403,13 +414,65 @@ static int nearWater(int i, int j) {
     return 0;
 }
 
+/* copies one plant into the list being compiled: the texture coordinate r carries how far the vertex can bend */
+static void emitPlant(const ObjMesh *o, float x, float z, float rot, float s, float stiff, const float *col) {
+    float c = cosf(rot), sn = sinf(rot), g = groundH(x, z) - 0.02f;
+    for (int v = 0; v < o->ntri * 3; v++) {
+        const float *d = o->v + v * 11;               /* position, normal, uv, colour */
+        float y = d[1] * s, h = fmaxf(y, 0);
+        glColor3f(d[8] * col[0], d[9] * col[1], d[10] * col[2]);
+        glNormal3f(c * d[3] + sn * d[5], d[4], c * d[5] - sn * d[3]);
+        glTexCoord3f(d[6], d[7], stiff * h * h / (h + 0.25f));
+        glVertex3f(x + s * (c * d[0] + sn * d[2]), g + y, z + s * (c * d[2] - sn * d[0]));
+    }
+}
+
+static void buildPlants(void) {
+    static ObjMesh mesh[NGRASS + NBUSH];
+    static const float stiff[NGRASS + NBUSH] = {1, 1, 1, 0.45f, 0.8f, 0.4f, 0.5f, 0.45f};
+    for (int k = 0; k < NGRASS + NBUSH; k++) {
+        if (mesh[k].ntri) continue;
+        char path[64];
+        snprintf(path, sizeof(path), "assets/models/props/%s%d.obj", k < NGRASS ? "grass" : "bush", k < NGRASS ? k : k - NGRASS);
+        if (!objParse(path, &mesh[k])) fprintf(stderr, "objmesh: loading failed %s\n", path);
+    }
+    const LvP *P = lp();
+    GLuint leafT = texGet("leaf");
+    for (int cy = 0; cy < NCHUNK; cy++)
+        for (int cx = 0; cx < NCHUNK; cx++)
+            for (int shore = 0; shore < 2; shore++) {
+                if (!plantList[cy][cx][shore]) plantList[cy][cx][shore] = glGenLists(1);
+                glNewList(plantList[cy][cx][shore], GL_COMPILE);
+                glBindTexture(GL_TEXTURE_2D, leafT);
+                glBegin(GL_TRIANGLES);
+                for (int j = cy * CHUNK - 1; j < (cy + 1) * CHUNK - 1 && j <= MAPH; j++)
+                    for (int i = cx * CHUNK - 1; i < (cx + 1) * CHUNK - 1 && i <= MAPW; i++) {
+                        int c = cellChar(i, j);
+                        if (c == 'C' || c == 'd' || nearWater(i, j) != shore) continue;
+                        srand((unsigned)(hash2(i, j, 777 + level) * 16777215));
+                        int ngrass = c == '#' ? 3 : 7, nbush = rndf() < (c == '#' ? 0.8f : 0.5f) ? 1 + (rndf() < 0.35f) : 0;
+                        int kind = rand() % NBUSH;                       /* a cell grows one kind of bush */
+                        for (int t = 0; t < ngrass + nbush; t++) {
+                            float x = (i + rndf()) * T, z = (j + rndf()) * T;
+                            int m = t < ngrass ? rand() % NGRASS : NGRASS + kind;
+                            float rot = rndf() * 6.2832f, s = (t < ngrass ? 1.0f : 0.8f) + rndf() * 0.6f, k = 0.8f + rndf() * 0.4f;
+                            if (t >= ngrass) k *= 0.95f;               /* the broad leaves catch more light than the blades */
+                            float col[3] = {P->tint[0] * k, P->tint[1] * 1.1f * k, P->tint[2] * 0.95f * k};
+                            for (int q = 0; q < 3; q++) col[q] = fminf(col[q], 1.3f);
+                            if (waterDepth(x, z) <= 0) emitPlant(&mesh[m], x, z, rot, s, stiff[m], col);
+                        }
+                    }
+                glEnd();
+                glEndList();
+            }
+}
+
 static void buildDecor(void) {
     if (decorList) { glDeleteLists(decorList, 1); glDeleteLists(grassList, 1); glDeleteLists(shoreList, 1); }
     decorList = glGenLists(1);
     grassList = glGenLists(1);
     shoreList = glGenLists(1);
-    const LvP *P = lp();
-    GLuint grassT = texGet("grass"), ruinT = texGet("ruin");
+    GLuint ruinT = texGet("ruin");
     glNewList(decorList, GL_COMPILE);
 
     /* fixed objects */
@@ -462,7 +525,7 @@ static void buildDecor(void) {
 
     glEndList();
 
-    /* grass, mushrooms, bones, pebbles on free cells and slopes */
+    /* mushrooms, bones, pebbles on free cells */
     for (int shore = 0; shore < 2; shore++) {
     glNewList(shore ? shoreList : grassList, GL_COMPILE);
     for (int j = -1; j <= MAPH; j++)
@@ -470,25 +533,6 @@ static void buildDecor(void) {
             int c = cellChar(i, j);
             if (c == 'C' || c == 'd' || nearWater(i, j) != shore) continue;
             srand((unsigned)(hash2(i, j, 4242 + level) * 16777215));   /* per cell: the two lists do not affect each other */
-            int nt = (c == '#') ? 3 : 7;
-            glBindTexture(GL_TEXTURE_2D, grassT);
-            glBegin(GL_QUADS);
-            for (int t = 0; t < nt; t++) {
-                float x = (i + rndf()) * T, z = (j + rndf()) * T;
-                float g = groundH(x, z), w = 0.3f + rndf() * 0.4f, h = 0.35f + rndf() * 0.5f;
-                float a = rndf() * 3.14f, k_ = 0.5f + rndf() * 0.5f;
-                if (waterDepth(x, z) > 0) continue;
-                glColor3f(P->tint[0] * 0.85f * k_, P->tint[1] * 1.0f * k_, P->tint[2] * 0.75f * k_);
-                glNormal3f(0, 1, 0);
-                for (int q = 0; q < 2; q++) {
-                    float ca = cosf(a + q * 1.5708f) * w, sa = sinf(a + q * 1.5708f) * w;
-                    glTexCoord2f(0, 1); glVertex3f(x - ca, g - 0.05f, z - sa);
-                    glTexCoord2f(1, 1); glVertex3f(x + ca, g - 0.05f, z + sa);
-                    glTexCoord2f(1, 0); glVertex3f(x + ca, g + h, z + sa);
-                    glTexCoord2f(0, 0); glVertex3f(x - ca, g + h, z - sa);
-                }
-            }
-            glEnd();
             if (c == '#') continue;
             float x = (i + 0.2f + rndf() * 0.6f) * T, z = (j + 0.2f + rndf() * 0.6f) * T;
             float r = rndf();
@@ -499,7 +543,7 @@ static void buildDecor(void) {
                 glPushMatrix(); place(x, z, rndf() * 360, 1.0f); glCallList(L_bones); glPopMatrix();
             } else if (r < 0.35f) {
                 glPushMatrix(); place(x, z, rndf() * 360, 0.15f + rndf() * 0.2f);
-                glCallList(L_rock[rand() % 3]); glPopMatrix();
+                glCallList(L_pebble); glPopMatrix();
             }
         }
     glEndList();
@@ -511,7 +555,7 @@ static void uploadHeights(void);
 void worldBuild(void) {
     /* textures must be loaded BEFORE glNewList: glTexImage2D inside
      * a list would be recorded, not executed */
-    static const char *pre[] = {"ground", "bark", "stone", "ruin", "rock", "grass",
+    static const char *pre[] = {"ground", "bark", "stone", "ruin", "rock", "leaf",
                                 "mist", "clouds", "moon", "flesh", "proj_skull"};
     for (unsigned k = 0; k < sizeof(pre) / sizeof(*pre); k++) texGet(pre[k]);
     glEnable(GL_NORMALIZE);
@@ -521,6 +565,8 @@ void worldBuild(void) {
     buildTerrain();
     buildWater();
     buildDecor();
+    buildPlants();
+    memset(press, 0, sizeof(press));
     memset(prints, 0, sizeof(prints));            /* new level: untouched snow */
     srand(9000 + level);
 }
@@ -596,13 +642,28 @@ static void setupLights(void) {
  * fixed pipeline remains the identical fallback. */
 static const char *WORLD_VS =
     "#version 120\n"
-    "uniform mat4 invV; uniform float texGen;\n"
+    "uniform mat4 invV; uniform float texGen, sway, time;\n"
+    "uniform vec2 wind; uniform vec4 press[24];\n"     /* plants: wind in m/s; x, z, radius, strength of who treads */
     "varying vec3 vP, vN, vW, vO, vNO; varying vec4 vC;\n"
     "void main() {\n"
     "  vec4 e = gl_ModelViewMatrix * gl_Vertex;\n"
     "  vP = e.xyz; vN = gl_NormalMatrix * gl_Normal; vC = gl_Color;\n"
     "  vO = gl_Vertex.xyz; vNO = gl_Normal;\n"
     "  vW = (invV * e).xyz;\n"
+    "  float flex = gl_MultiTexCoord0.p;\n"
+    "  if (sway > 0.5 && flex > 0.0) {\n"
+    "    vec2 d = wind * (0.022 + 0.014 * sin(time * 2.3 + dot(vW.xz, vec2(0.9, 0.7))))\n"    /* gusts run across the meadow */
+    "           + 0.07 * vec2(sin(time * 1.7 + vW.x * 1.3 + vW.z), cos(time * 1.4 + vW.z * 1.1));\n"
+    "    float crush = 0.0;\n"
+    "    for (int i = 0; i < 24; i++) {\n"
+    "      if (press[i].w <= 0.0) continue;\n"
+    "      vec2 r = vW.xz - press[i].xy; float l = length(r), k = press[i].w * max(1.0 - l / press[i].z, 0.0);\n"
+    "      d += r / (l + 0.05) * k * 1.4; crush = max(crush, min(k * 1.8, 1.0));\n"
+    "    }\n"
+    "    float far = length(d); if (far > 1.1) d *= 1.1 / far;\n"
+    "    vec3 mv = vec3(d.x, -min(crush * 0.8 + dot(d, d) * 0.3, 0.85), d.y) * flex;\n"
+    "    vW += mv; e.xyz += transpose(mat3(invV)) * mv; vP = e.xyz;\n"   /* the view is rigid: its inverse rotation, transposed */
+    "  }\n"
     "  vec4 tc = gl_MultiTexCoord0;\n"
     "  if (texGen > 0.5) tc = vec4(dot(gl_Vertex, gl_ObjectPlaneS[0]), dot(gl_Vertex, gl_ObjectPlaneT[0]), 0.0, 1.0);\n"
     "  gl_TexCoord[0] = gl_TextureMatrix[0] * tc;\n"
@@ -791,7 +852,7 @@ static const char *SKY_FS =
 
 static GLuint progWorld, progSky, progWater;
 static int shadersTried;
-static GLint uWorldTex, uWorldUp, uWorldInvV, uWorldTexGen, uWorldUnlit, uWorldTime, uWorldMist, uWorldObj, uWorldHTex, uWorldHMap, uWorldTri, uWorldWet, uWorldSnow, uWorldMistOff, uSky[9];
+static GLint uWorldTex, uWorldUp, uWorldInvV, uWorldTexGen, uWorldUnlit, uWorldTime, uWorldMist, uWorldObj, uWorldHTex, uWorldHMap, uWorldTri, uWorldWet, uWorldSnow, uWorldMistOff, uWorldSway, uWorldWind, uWorldPress[NPRESS], uSky[9];
 static GLuint hTexId;
 static float hMin, hRange;
 static GLfloat viewInv[16], viewUp[3];
@@ -817,6 +878,13 @@ static void initShaders(void) {
         uWorldWet = glGetUniformLocation(progWorld, "wet");
         uWorldSnow = glGetUniformLocation(progWorld, "snow");
         uWorldMistOff = glGetUniformLocation(progWorld, "mistOff");
+        uWorldSway = glGetUniformLocation(progWorld, "sway");
+        uWorldWind = glGetUniformLocation(progWorld, "wind");
+        for (int k = 0; k < NPRESS; k++) {
+            char name[16];
+            snprintf(name, sizeof(name), "press[%d]", k);
+            uWorldPress[k] = glGetUniformLocation(progWorld, name);
+        }
     }
     if (progSky) {
         static const char *nm[9] = {"fogC", "zenC", "moonD", "moonC", "time", "flash", "cloudOnly", "cover", "cloudOff"};
@@ -885,6 +953,7 @@ int worldShaderBegin(int mode) {
     glUniform2f(uWorldMistOff, wx.mistX, wx.mistZ);
     glUniform1f(uWorldWet, mode == 0 ? wx.wet : 0);           /* world only: monsters stay dry */
     glUniform1f(uWorldSnow, mode == 0 ? wx.snowCover : 0);
+    glUniform1f(uWorldSway, 0);
     return 1;
 }
 /* after worldShaderBegin(1): the caller gives texture coordinates instead of the object planes */
@@ -1193,6 +1262,29 @@ static float footH(float x, float z, float r) {
     return h;
 }
 
+/* chunks within the fog and not behind the camera */
+static void drawPlants(float viewCos, float viewSin) {
+    if (progWorld && cfg.shaders) {
+        glUniform1f(uWorldSway, 1);
+        glUniform2f(uWorldWind, wx.windX, wx.windZ);
+        for (int k = 0; k < NPRESS; k++) glUniform4f(uWorldPress[k], press[k].x, press[k].z, press[k].r, press[k].k);
+    }
+    float fx = -sinf(playerYaw), fz = -cosf(playerYaw), R = CHUNK * T * 0.71f, far = lp()->fogEnd + R;
+    glEnable(GL_ALPHA_TEST);                     /* the outline of the leaves is in the texture */
+    glAlphaFunc(GL_GREATER, 0.4f);
+    for (int cy = 0; cy < NCHUNK; cy++)
+        for (int cx = 0; cx < NCHUNK; cx++) {
+            float dx = (cx * CHUNK - 1 + CHUNK * 0.5f) * T - playerX, dz = (cy * CHUNK - 1 + CHUNK * 0.5f) * T - playerZ;
+            float d2 = dx * dx + dz * dz;
+            if (d2 > far * far) continue;                              /* lost in the fog */
+            if (d2 > R * R && fabsf(dx * fz - dz * fx) * viewCos - (dx * fx + dz * fz) * viewSin > R) continue;
+            glCallList(plantList[cy][cx][1]);
+            if (!mirrorPass) glCallList(plantList[cy][cx][0]);       /* far from water: not reflected in it */
+        }
+    glDisable(GL_ALPHA_TEST);
+    if (progWorld && cfg.shaders) glUniform1f(uWorldSway, 0);
+}
+
 void drawWorld(void) {
     setupLights();
     glEnable(GL_LIGHTING);
@@ -1217,6 +1309,7 @@ void drawWorld(void) {
      * widen looking up or down) */
     float tv = viewTan, hf = atan2f(tv * screenW / screenH, cosf(pitch) - tv * fabsf(sinf(pitch)));
     float ch = cosf(hf), sh = sinf(hf);
+    drawPlants(ch, sh);
     /* looking down you only see nearby: distance at which the highest ray
      * (a screen corner) drops below the base of the trees, or in the
      * reflection passes above their top */
@@ -1226,6 +1319,8 @@ void drawWorld(void) {
 
     /* trees: sway in the wind, culled if out of view or beyond the fog */
     float fx = -sinf(playerYaw), fz = -cosf(playerYaw), far2 = (lp()->fogEnd + 8) * (lp()->fogEnd + 8);
+    glEnable(GL_ALPHA_TEST);                     /* foliage is cut out; low threshold: mipmaps thin it far away */
+    glAlphaFunc(GL_GREATER, 0.3f);
     for (int k = 0; k < nprop; k++) {
         Prop *p = &props[k];
         if (p->type != PR_PINE && p->type != PR_DEAD) continue;
@@ -1243,6 +1338,7 @@ void drawWorld(void) {
         glCallList(p->type == PR_PINE ? L_pine[p->var] : L_dead[p->var]);
         glPopMatrix();
     }
+    glDisable(GL_ALPHA_TEST);
     drawGates();
     if (progWorld) glUseProgram(0);
 
@@ -1532,8 +1628,32 @@ static float roomAround(void) {
     return hit / 16.0f;
 }
 
+/* who treads on the plants: each step leaves a press that fades, so they spring back behind */
+static void tread(float x, float z, float r) {
+    int best = -1;
+    for (int k = 0; k < NPRESS; k++) {
+        float dx = press[k].x - x, dz = press[k].z - z;
+        if (press[k].k > 0 && dx * dx + dz * dz < 0.45f * 0.45f) { press[k].on = 1; return; }
+        if (!press[k].on && (best < 0 || press[k].k < press[best].k)) best = k;
+    }
+    if (best >= 0) { press[best].x = x; press[best].z = z; press[best].r = r; press[best].k = 0.01f; press[best].on = 1; }
+}
+
+static void updatePress(float dt) {
+    for (int k = 0; k < NPRESS; k++) press[k].on = 0;
+    if (playerBody.y - groundH(playerX, playerZ) < 0.5f) tread(playerX, playerZ, 1.2f);
+    for (int k = 0; k < nmon; k++) {
+        const Mon *m = &mons[k];
+        float dx = m->x - playerX, dz = m->z - playerZ;
+        if (m->rise < 0.5f && dx * dx + dz * dz < 20 * 20 && m->y - groundH(m->x, m->z) < 0.3f) tread(m->x, m->z, 1.1f);
+    }
+    for (int k = 0; k < NPRESS; k++)
+        press[k].k = press[k].on ? fminf(1, press[k].k + dt * 7) : fmaxf(0, press[k].k - dt / 1.4f);
+}
+
 void updateFx(float dt) {
     wt += dt;
+    updatePress(dt);
     updateStream();
     weatherUpdate(dt);
     windVol = fminf(1, wx.windS / 10);

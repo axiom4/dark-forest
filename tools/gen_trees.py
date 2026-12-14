@@ -19,6 +19,8 @@ BLEND = os.path.join(DIR, "trees.blend")
 NAMES = [f"{k}{v}" for k in ("pine", "dead") for v in range(6)]       # 6 = TREEVARS in forest.h
 UP = Vector((0, 1, 0))                      # game coordinates, +Y up, everywhere but in the Blender mesh
 DEEP = -1.8
+LEAVES = {"needles": "fir", "tuft": "pine", "strands": "willow"}    # material: cut-out texture
+MATS = ["bark", *LEAVES, "birch"]
 
 
 class Tree:
@@ -59,8 +61,18 @@ class Tree:
         for k in range(sides):
             self.face([rings[-1][k], rings[-1][(k + 1) % sides], tip], mat)
 
-    def tri(self, pts, cols):
-        self.face([self.vert(p, c) for p, c in zip(pts, cols)], "needles")
+    def cone(self, pts, col):
+        """a triangle of fir sprig from the apex down, round the trunk"""
+        self.face([self.vert(p, col) for p in pts], "needles", [(0.5, 0.97), (0.06, 0.12), (0.94, 0.12)])
+
+    def card(self, rows, vs, cols, mat):
+        """a strip of cut-out foliage: rows of points across it, v runs along the sprig from 0 to 1"""
+        ids = [[self.vert(p, c) for p in row] for row, c in zip(rows, cols)]
+        n = len(rows[0]) - 1
+        for i in range(len(rows) - 1):
+            for k in range(n):
+                self.face([ids[i][k], ids[i][k + 1], ids[i + 1][k + 1], ids[i + 1][k]], mat,
+                          [(k / n, vs[i]), ((k + 1) / n, vs[i]), ((k + 1) / n, vs[i + 1]), (k / n, vs[i + 1])])
 
     def roots(self, rnd, n, r, reach, col):
         for k in range(n):
@@ -72,6 +84,11 @@ class Tree:
 
 def ring(a, r, y):
     return Vector((math.cos(a) * r, y, math.sin(a) * r))
+
+
+def tint(v):
+    """the sprig textures carry the colour: the vertex colour only brightens or darkens them"""
+    return (min(v, 1.0) * 0.94, min(v, 1.0), min(v, 1.0) * 0.98)
 
 
 def pine(v, base=1.5, span=6.8, radius=2.7, layers=0):
@@ -87,10 +104,10 @@ def pine(v, base=1.5, span=6.8, radius=2.7, layers=0):
     for k in range(layers):
         f = k / layers
         y, R = base + k * (span / layers), radius * (1 - 0.92 * f) + 0.2
-        heart = (0.030, 0.052, 0.045)                   # dark heart: the trunk does not show through
+        heart = (0.22, 0.24, 0.26)                      # dark heart: the trunk does not show through
         for q in range(7):
-            t.tri([Vector((0, y + 1.0, 0)), ring(q * math.tau / 7 + k, R * 0.42, y - 0.05),
-                   ring((q + 1) * math.tau / 7 + k, R * 0.42, y - 0.05)], [heart] * 3)
+            t.cone([Vector((0, y + 1.0, 0)), ring(q * math.tau / 7 + k, R * 0.42, y - 0.05),
+                    ring((q + 1) * math.tau / 7 + k, R * 0.42, y - 0.05)], heart)
         nb, a0 = 9 - int(f * 4), rnd.random() * math.tau
         for b in range(nb):
             an = a0 + b * math.tau / nb + (rnd.random() - 0.5) * 0.45
@@ -102,22 +119,14 @@ def pine(v, base=1.5, span=6.8, radius=2.7, layers=0):
             def spine(s, side=0.0, dy=0.0):             # out along the bough, down, up again at the tip
                 return out * (ln * s) + side_v * side + UP * (y0 - droop * (2.0 * s - 1.25 * s * s) + dy)
 
-            dark, young = (0.050 * g, 0.090 * g, 0.078 * g), (0.105 * g, 0.180 * g, 0.135 * g)
-            for i in range(6):                          # twigs, narrower towards the tip
-                t0 = i * 0.16
-                w = ln * 0.28 * (1 - 0.65 * t0)
-                for side in (-1, 1):
-                    tip = out * (ln * (t0 + 0.25)) + side_v * (side * w)
-                    tip.y = spine(t0 + 0.25).y - w * 0.45
-                    t.tri([spine(t0), spine(t0 + 0.20), tip], [dark, dark, young])
-            mid = (0.075 * g, 0.130 * g, 0.105 * g)
-            t.tri([spine(0.80, ln * 0.05), spine(0.80, -ln * 0.05), spine(1.12)],
-                  [mid, mid, (0.120 * g, 0.200 * g, 0.150 * g)])
-    spire = (0.075, 0.130, 0.105)
+            hw, along = ln * 0.36, (0.0, 0.4, 0.78, 1.14)        # half width, stations out along the bough
+            t.card([[spine(x, -hw, -hw * 0.35), spine(x), spine(x, hw, -hw * 0.35)] for x in along],
+                   [x / along[-1] for x in along],
+                   [tint(g * f) for f in (0.45, 0.62, 0.80, 0.95)], "needles")
     for q in range(6):
         w = min(0.34, radius * 0.126)
-        t.tri([Vector((0, top + 1.0, 0)), ring(q * math.tau / 6, w, top - 0.4), ring((q + 1) * math.tau / 6, w, top - 0.4)],
-              [spire] * 3)
+        t.cone([Vector((0, top + 1.0, 0)), ring(q * math.tau / 6, w * 1.6, top - 0.4),
+                ring((q + 1) * math.tau / 6, w * 1.6, top - 0.4)], tint(0.6))
     return t
 
 
@@ -130,13 +139,14 @@ def scots():
     t.roots(rnd, 5, 0.17, 0.75, bark)
 
     def clump(c, r):
-        for i in range(34):
+        for i in range(20):                             # shoots out all round, tilted every way
             a = rnd.random() * math.tau
-            d, side = ring(a, r * (0.6 + 0.5 * rnd.random()), 0), ring(a + math.pi / 2, r * 0.22, 0)
-            o = c + Vector((0, (rnd.random() - 0.5) * r * 0.5, 0))
+            d, side = ring(a, r * (0.8 + 0.45 * rnd.random()), 0), ring(a + math.pi / 2, r * 0.36, 0)
+            side.y = (rnd.random() - 0.5) * r * 0.5
+            o = c + Vector((0, (rnd.random() - 0.5) * r * 0.6, 0))
+            tip = o + d + Vector((0, (rnd.random() - 0.35) * r * 0.55, 0))
             g = 0.7 + 0.6 * rnd.random()
-            t.tri([o + side, o - side, o + d + Vector((0, -0.12 * r, 0))],
-                  [(0.045 * g, 0.085 * g, 0.060 * g)] * 2 + [(0.115 * g, 0.190 * g, 0.115 * g)])
+            t.card([[o - side, o + side], [tip - side, tip + side]], (0, 1), [tint(g * 0.5), tint(g * 0.85)], "tuft")
 
     for k in range(6):
         a, y = k * 2.4 + rnd.random(), 4.4 + k * 0.5
@@ -205,9 +215,9 @@ def willow():
             s = 1 + rnd.random() * 2.999
             p = arc[int(s)].lerp(arc[int(s) + 1], s % 1) + ring(rnd.random() * math.tau, rnd.random() * 0.35, 0)
             drop = min(p.y - 1.7, 1.0 + rnd.random() * 2.0)
-            side, g = ring(rnd.random() * math.tau, 0.07, 0), 0.7 + 0.6 * rnd.random()
-            t.tri([p + side, p - side, p + Vector((0, -drop, 0))],
-                  [(0.07 * g, 0.11 * g, 0.07 * g)] * 2 + [(0.12 * g, 0.17 * g, 0.10 * g)])
+            side, g = ring(rnd.random() * math.tau, 0.24, 0), 0.7 + 0.6 * rnd.random()
+            end = p + Vector((0, -drop, 0))
+            t.card([[p - side, p + side], [end - side, end + side]], (0, 1), [tint(g * 0.55), tint(g * 0.8)], "strands")
     return t
 
 
@@ -245,13 +255,13 @@ def dead(v):
 def to_object(t, name):
     me = bpy.data.meshes.new(name)
     me.from_pydata([(p.x, -p.z, p.y) for p in t.v], [], t.f)        # Blender is Z up
-    mats = ["bark", "needles", "birch"]
+    mats = MATS
     for m in mats:
         me.materials.append(bpy.data.materials.get(m) or bpy.data.materials.new(m))
     uv = me.uv_layers.new(name="UVMap")
     for poly, m, c in zip(me.polygons, t.mat, t.uv):
         poly.material_index = mats.index(m)
-        poly.use_smooth = m != "needles"
+        poly.use_smooth = m not in LEAVES
         for li, co in zip(poly.loop_indices, c):
             uv.data[li].uv = co
     col = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
@@ -275,7 +285,7 @@ def export(name):
     for tri in me.loop_triangles:
         mat, idx = mats[tri.material_index], []
         for li, vi in zip(tri.loops, tri.vertices):
-            if mat == "needles":                    # lit from above and outside; not too much above, or snow paints them white
+            if mat in LEAVES:                    # lit from above and outside; not too much above, or snow paints them white
                 x, z = (sum(pos[i][k] for i in tri.vertices) for k in (0, 2))  # of the face: an apex on the axis has none
                 n = Vector((x, 0, z)).normalized() * 0.77 + UP * 0.64
                 n.normalize()
@@ -309,4 +319,4 @@ for name in NAMES:
     export(name)
 with open(os.path.join(DIR, "trees.mtl"), "w") as f:
     f.write("# tree materials (tools/gen_trees.py): map_Kd = texture in assets/textures\n"
-            "newmtl bark\nmap_Kd bark\nnewmtl needles\nmap_Kd white\nnewmtl birch\nmap_Kd birch\n")
+            + "".join(f"newmtl {m}\nmap_Kd {LEAVES.get(m, m)}\n" for m in MATS))

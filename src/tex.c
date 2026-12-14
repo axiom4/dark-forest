@@ -1,5 +1,5 @@
 /* TEXTURES FROM FILE — lazy loading with cache.
- * Each texture lives in assets/textures/<name>.png (256x256) and is
+ * Each texture lives in assets/textures/<name>.png (power of two, any size) and is
  * uploaded to the GPU only the first time it is requested. */
 #include "forest.h"
 #include <dirent.h>
@@ -38,7 +38,8 @@ GLuint texGet(const char *name) {
         glBindTexture(GL_TEXTURE_2D, t);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                         GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);         /* no squares up close */
+        glTexParameterf(GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */, 8);  /* sharp ground at a grazing angle */
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA,

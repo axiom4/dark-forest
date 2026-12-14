@@ -392,12 +392,14 @@ int main(void) {
         monSpan(&d, &lo, &hi);
         if (lo > 0.05f || hi < 1.1f || hi > 1.5f) { printf("dog: %.3f..%.3f\n", lo, hi); return 1; }
     }
-    /* static .obj models (tools/gen_props.c, gen_hands.c, gen_grasp_hand.py) */
+    /* static .obj models (tools/gen_props.py, gen_hands.c, gen_grasp_hand.py) */
     {
         static const char *need[] = {"props/pine0", "props/pine1", "props/pine2", "props/dead0", "props/dead1", "props/dead2",
                                      "props/grave0", "props/grave1", "props/grave2", "props/rock0", "props/rock1", "props/rock2",
                                      "props/lantern", "props/stump", "props/log", "props/mushrooms", "props/bones",
-                                     "props/gate", "props/menhir", "props/mound", "monsters/grasp_hand"};
+                                     "props/gate", "props/menhir", "props/mound", "props/pebble", "monsters/grasp_hand",
+                                     "props/grass0", "props/grass1", "props/grass2", "props/bush0", "props/bush1",
+                                     "props/bush2", "props/bush3", "props/bush4"};
         for (int i = 0; i < (int)(sizeof(need) / sizeof(*need)) + NHANDS; i++) {
             const char *n = i < (int)(sizeof(need) / sizeof(*need)) ? need[i] : HAND_OBJ[i - (int)(sizeof(need) / sizeof(*need))];
             char path[160];

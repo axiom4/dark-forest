@@ -1,0 +1,3 @@
+# plant material (tools/gen_plants.py): colour from the vertices
+newmtl plant
+map_Kd leaf

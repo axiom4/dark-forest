@@ -2,7 +2,7 @@
  * menhir, mound of the buried (props/), first-person hands (player/),
  * arm from the ground (monsters/). The name passed includes the folder.
  *
- * Format (written by tools/gen_props.c and tools/gen_hands.c, editable in
+ * Format (written by tools/gen_props.py and tools/gen_hands.c, editable in
  * Blender): "v x y z [r g b]" with optional per-vertex color, vt, vn,
  * faces v/vt/vn or v//vn (polygons as fans). mtllib + usemtl: map_Kd is the
  * name of a texture in assets/textures, Ke the emission; "none" or no

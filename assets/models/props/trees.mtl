@@ -2,6 +2,10 @@
 newmtl bark
 map_Kd bark
 newmtl needles
-map_Kd white
+map_Kd fir
+newmtl tuft
+map_Kd pine
+newmtl strands
+map_Kd willow
 newmtl birch
 map_Kd birch

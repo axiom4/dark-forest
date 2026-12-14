@@ -2,7 +2,7 @@
 # make        = build
 # make run    = build and run
 # make test   = test physics, model reader, PNG, weather and spatial audio
-# make models = regenerate the static models in assets/models (props, hands, arm from the ground)
+# make models = regenerate the static models in assets/models (hands, arm from the ground)
 # make clean  = remove build/ and the binary
 
 # The target is taken from the compiler:
@@ -51,7 +51,6 @@ run: $(BIN)
 	./$(BIN)
 
 models: | build
-	$(CC) -O2 -Wall -Wextra tools/gen_props.c -o build/gen_props -lm && ./build/gen_props
 	$(CC) -O2 -Wall -Wextra -Iinclude tools/gen_hands.c -o build/gen_hands -lm && ./build/gen_hands
 	python3 tools/gen_grasp_hand.py
 

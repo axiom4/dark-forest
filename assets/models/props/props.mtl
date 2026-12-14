@@ -1,29 +1,18 @@
-# prop materials (tools/gen_props.c): map_Kd = texture in assets/textures, Ke = emission
-newmtl none
-newmtl m0
+# prop materials (tools/gen_props.py): map_Kd = texture in assets/textures, Ke = emission
+newmtl stone
 map_Kd stone
-Ke 0.0000 0.0000 0.0000
-newmtl m1
+newmtl rock
 map_Kd rock
-Ke 0.0000 0.0000 0.0000
-newmtl m2
+newmtl bark
 map_Kd bark
-Ke 0.0000 0.0000 0.0000
-newmtl m3
+newmtl wood
+map_Kd old_wood
+newmtl iron
+map_Kd gun_rust
+newmtl earth
 map_Kd white
-Ke 0.0000 0.0000 0.0000
-newmtl m4
+newmtl plain
 map_Kd white
-Ke 0.2500 0.9526 0.7500
-newmtl m5
+newmtl glow
 map_Kd white
-Ke 0.2500 0.9689 0.7500
-newmtl m6
-map_Kd white
-Ke 0.2500 0.9325 0.7500
-newmtl m7
-map_Kd white
-Ke 0.2500 0.9415 0.7500
-newmtl m8
-map_Kd white
-Ke 0.2500 0.9138 0.7500
+Ke 0.2500 0.9300 0.7500
