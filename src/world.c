@@ -1930,6 +1930,25 @@ static void drawSouls(void) {
     glColor4f(1, 1, 1, 1);
 }
 
+/* round drop facing the camera, soft rim, with a tail opposite to its flight */
+static void dropShape(const Part *p, float rx, float rz, const float c[4]) {
+    float u = p->vx * rx + p->vz * rz, v = p->vy, sp = sqrtf(u * u + v * v);
+    float du = sp > 0.01f ? u / sp : 0, dv = sp > 0.01f ? v / sp : 1, r = p->size * 0.5f, tail = fminf(2.5f, sp * 0.6f);
+    float px[10], py[10];
+    for (int i = 0; i < 10; i++) {
+        float an = i * 0.6283185f, along = cosf(an) * r, side = sinf(an) * r;
+        if (i == 5) along *= 1 + tail;                     /* the point opposite to the motion */
+        px[i] = du * along - dv * side; py[i] = dv * along + du * side;
+    }
+    for (int i = 0; i < 10; i++) {
+        int j = (i + 1) % 10;
+        glColor4fv(c); glVertex3f(p->x, p->y, p->z);
+        glColor4f(c[0], c[1], c[2], c[3] * 0.25f);
+        glVertex3f(p->x + rx * px[i], p->y + py[i], p->z + rz * px[i]);
+        glVertex3f(p->x + rx * px[j], p->y + py[j], p->z + rz * px[j]);
+    }
+}
+
 /* leaves and solid particles, in the reflection too */
 static void drawBits(void) {
     float rx = cosf(playerYaw), rz = -sinf(playerYaw);
@@ -1960,18 +1979,20 @@ static void drawBits(void) {
 #undef LV
     }
     glEnd();
-    glBegin(GL_QUADS);
+    glShadeModel(GL_SMOOTH);
+    glBegin(GL_TRIANGLES);
     for (int k = 0; k < npart; k++) {
         Part *p = &parts[k];
         float t = p->life / p->max;
         if (p->kind == FX_SOUL || p->kind == FX_BREATH) continue;
-        if (p->kind == FX_ICHOR) glColor4f(0.12f, 0.22f, 0.05f, t);
-        else if (p->kind == FX_DIRT) glColor4f(0.22f, 0.17f, 0.12f, fminf(1, t * 3));
-        else if (p->kind == FX_SPLASH) glColor4f(0.45f, 0.55f, 0.60f, t * 0.6f);
-        else glColor4f(1.0f, 0.8f, 0.4f, t);
-        billboardQuad(p->x, p->y, p->z, p->size, p->size);
+        float c[4] = {1.0f, 0.8f, 0.4f, t};          /* spark */
+        if (p->kind == FX_ICHOR) { c[0] = 0.12f; c[1] = 0.22f; c[2] = 0.05f; }
+        else if (p->kind == FX_DIRT) { c[0] = 0.22f; c[1] = 0.17f; c[2] = 0.12f; c[3] = fminf(1, t * 3); }
+        else if (p->kind == FX_SPLASH) { c[0] = 0.45f; c[1] = 0.55f; c[2] = 0.60f; c[3] = t * 0.6f; }
+        dropShape(p, rx, rz, c);
     }
     glEnd();
+    glShadeModel(GL_FLAT);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glEnable(GL_TEXTURE_2D);

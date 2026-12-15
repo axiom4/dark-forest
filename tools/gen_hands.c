@@ -389,8 +389,9 @@ static void handPose(int id, Pose *p) {
     } else if (id == H_FORE) {
         p->td = v3(-0.78f, 0.54f, -0.30f); p->tn = v3(-0.57f, -0.82f, 0);   /* stretched forward along the side of the forend */
         p->tf[0] = 0; p->tf[1] = 8; p->tf[2] = 8;
-    } else if (id == H_PISR) {
-        p->fl[0][0] = 8; p->fl[0][1] = 48; p->fl[0][2] = 22;      /* index on the trigger */
+    } else if (id == H_PISR || id == H_PISF) {
+        int f = id == H_PISF;
+        p->fl[0][0] = 44; p->fl[0][1] = f ? 74 : 42; p->fl[0][2] = 18;      /* index through the guard, on the trigger; PISF pulls it */
         p->td = v3(0.12f, 0.70f, -0.70f); p->tn = v3(-0.70f, -0.36f, -0.60f);   /* along the left side, under the hammer */
         p->tf[0] = 0; p->tf[1] = 8; p->tf[2] = 6;
     } else if (id == H_PISL) {

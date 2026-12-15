@@ -28,7 +28,7 @@ MATS = {  # base colours; rust and grain come from the gun_rust and old_wood tex
     "leather": (0.17, 0.10, 0.06),
 }
 WORN = {"csteel": "worn", "cblue": "worn", "cdark": "worn", "ccase": "worn", "cwood": "wornwood"}   # rubbed bright
-PARTS = {"w_pistol": ["frame", "grip", "cylinder", "hammer", "gate", "round"],
+PARTS = {"w_pistol": ["frame", "grip", "cylinder", "hammer", "gate", "round", "trigger"],
          "w_shotgun": ["receiver", "stock", "barrels", "forend", "rimL", "rimR", "shell"],
          "w_axe": ["handle", "head", "blood"]}
 
@@ -297,20 +297,20 @@ def pistol():
                              (-0.0730, 0.0)], 18, (0, yc, 0)))
     for y, z, x in ((0.050, -0.0595, 0.0108), (0.040, 0.004, 0.0108), (0.055, 0.015, 0.0108), (0.0365, -0.016, 0.0108)):
         f += [screw(y, z, -x), screw(y, z, x)]
-    # trigger guard: a flat strap; trigger: a curved blade
+    # trigger guard: a flat strap
     gz, gy, gr = -0.026, 0.0210, 0.0185
     ring = [(0, gy - gr * math.cos(math.radians(a)), gz - gr * math.sin(math.radians(a))) for a in range(-90, 91, 12)]
     ring = [(0, 0.031, gz + 0.022)] + [(0, y if y < 0.031 else 0.031, z) for _, y, z in ring] + [(0, 0.031, gz - 0.021)]
     f.append(loft("csteel", ring, [(0.0055, 0.0017, 0.6)] * len(ring), 12))
-    f.append(bevel(plate("cdark", [(-0.0445, 0.0315), (-0.0385, 0.0315), (-0.0378, 0.022), (-0.0395, 0.014),
-                                   (-0.0432, 0.008), (-0.0470, 0.0065), (-0.0442, 0.012), (-0.0428, 0.019),
-                                   (-0.0432, 0.026)], 0.0022), 0.0009))
     for s in (-1, 1):                                            # frame flutes and a fine engraved line
         f += scroll((0.047, 0.010), s * 0.0110, 0.0075, s, 0.6, "worn")
         f.append(rod("worn", [(s * 0.0109, 0.089, -0.058), (s * 0.0109, 0.089, -0.016)], 0.00025, 5))
     for k in range(3):                                           # stamped lines along the top of the barrel
         f.append(box("cdark", (0, yb + 0.00875, -0.10 - k * 0.022), (0.0006, 0.0001, 0.008)))
     part("w_pistol", "frame", f)
+
+    # trigger: a curved blade, pivot at the origin (the game puts it at y 0.0315, z -0.0225)
+    part("w_pistol", "trigger", [bevel(plate("cdark", [(-0.0030, 0.0000), (0.0030, 0.0000), (0.0037, -0.0095), (0.0020, -0.0175), (-0.0017, -0.0235), (-0.0055, -0.0250), (-0.0027, -0.0195), (-0.0013, -0.0125), (-0.0017, -0.0055)], 0.0022), 0.0009)])
 
     # plow-handle grip: superellipse sections down a curved spine, walnut on the sides, steel straps
     turn = Matrix.Rotation(math.radians(-12), 3, "X")

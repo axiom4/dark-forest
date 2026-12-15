@@ -415,7 +415,7 @@ int main(void) {
             objFree(&o);
         }
         /* the weapons: src/player.c moves these parts by name */
-        static const char *weap[3][2] = {{"w_pistol", "frame grip cylinder hammer gate round"},
+        static const char *weap[3][2] = {{"w_pistol", "frame grip cylinder hammer gate round trigger"},
             {"w_shotgun", "receiver stock barrels forend rimL rimR shell"}, {"w_axe", "handle head blood"}};
         for (int w = 0; w < 3; w++) {
             char path[96], names[96];

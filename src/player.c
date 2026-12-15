@@ -80,7 +80,7 @@ static void handCompute(int id) { handTri[id] = objTris9(HAND_OBJ[id], &handNV[i
 
 static int SDLCALL handWorker(void *unused) {
     (void)unused;
-    static const int order[NHANDS] = {H_PISR, H_PISL, H_LOAD, H_AXE, H_STOCK, H_FORE, H_FENDR, H_FENDL, H_FENDLF};   /* pistol first, the starting weapon */
+    static const int order[NHANDS] = {H_PISR, H_PISL, H_LOAD, H_AXE, H_STOCK, H_FORE, H_FENDR, H_FENDL, H_FENDLF, H_PISF};   /* pistol first, the starting weapon */
     for (int i = 0; i < NHANDS; i++) {
         handCompute(order[i]);
         SDL_AtomicSet(&handReady[order[i]], 1);
@@ -216,9 +216,9 @@ static void arm(P3 c, P3 a, P3 d, int id, int left) {
  * Coordinates in the grip frame: (0,0.02,0) + rotX(-12) from the pistol
  * frame. Grip: x ±0.017, y -0.096..0.016, z -0.014..0.036
  * (front = -z). Trigger at about (0,0.01,-0.046). */
-static void handR(void) {                    /* right: grips, index on the trigger, thumb on the side */
+static void handR(int id) {                  /* right: grips, index on the trigger (H_PISF: pulling), thumb on the side */
     P3 c = v3(0, -0.022f, 0.012f), a = v3(0, -1, 0), d = v3(0.86f, 0, 0.51f);
-    arm(c, a, d, H_PISR, 0);
+    arm(c, a, d, id, 0);
 }
 
 static void handL(void) {                    /* left: wraps the right, thumb forward */
@@ -285,7 +285,7 @@ static void shell(float x, float y, float z) {             /* red cartridge, bra
 /* single-action Colt, old and rusty. cylA = cylinder rotation
  * (degrees, 60 per shot), hamA = hammer (0 cocked, -38 down),
  * gate = loading gate 0 closed .. 1 open */
-static void pistol(float cylA, float hamA, float gate) {
+static void pistol(float cylA, float hamA, float gate, float pull) {
     Model *m = weaponModel(1);
     static const float sp[4] = {0.20f, 0.19f, 0.18f, 1};      /* old steel: dull reflections */
     glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
@@ -293,6 +293,8 @@ static void pistol(float cylA, float hamA, float gate) {
     worldShaderDetail(texGet("gun_rust"), 9);                 /* one pattern every ~11 cm */
     worldShaderEnv(0.55f);
     modelPart(m, "frame");
+    glPushMatrix(); glTranslatef(0, 0.0315f, -0.0225f); glRotatef(-35 * pull, 1, 0, 0);
+    modelPart(m, "trigger"); glPopMatrix();
     glPushMatrix(); glTranslatef(0, 0.064f, -0.0335f); glRotatef(cylA, 0, 0, 1);
     modelPart(m, "cylinder"); glPopMatrix();
     glPushMatrix(); glTranslatef(0, 0.056f, 0.004f); glRotatef(hamA, 1, 0, 0);
@@ -391,7 +393,7 @@ void drawWeaponPickup(int w, float x, float y, float z, float t) {
     glRotatef(t * 60, 0, 1, 0);
     glRotatef(10 * sinf(t * 1.7f), 0, 0, 1);
     glScalef(1.5f, 1.5f, 1.5f);
-    if (w == 1) { glTranslatef(0, 0, 0.09f); pistol(0, 0, 0); }
+    if (w == 1) { glTranslatef(0, 0, 0.09f); pistol(0, 0, 0, 0); }
     else if (w == 2) { glTranslatef(0, -0.05f, 0.3f); shotgun(0, 0); }
     else { glTranslatef(0, -0.2f, 0.1f); axe(); }
     glPopMatrix();
@@ -440,6 +442,7 @@ static void weaponAnim(void) {
         int fired = MAG_PISTOL - magAmmo[1];
         float cylA = fired * 60.0f, hamA = 0, gate = 0, tilt = 0, sup = 0, ld = 0, ins = 0, rz = 0;
         int roundIn = 0;
+        float pull = wState == WS_FIRE ? 1 - ss(0.12f, 0.22f, t) : 0;   /* held back, then let go */
         if (wState == WS_FIRE) {
             float ck = ss(0.10f, 0.24f, t);
             hamA = -38 * (1 - ck);
@@ -465,19 +468,19 @@ static void weaponAnim(void) {
         }
         glTranslatef(-0.03f, 0.02f + tilt * 0.03f, -0.01f);           /* grip visible above the HUD */
         glRotatef(kp * 6, 1, 0, 0);
-        glRotatef(14, 0, 1, 0);                                       /* shows the left side and the fingers */
+        glRotatef(32, 0, 1, 0);                                       /* shows the left side: trigger and index */
         glRotatef(tilt * 42, 0, 1, 0);                                /* when reloading shows the gate, on the right */
         glRotatef(tilt * 28, 0, 0, 1);                                /* turns the pistol */
-        pistol(cylA, hamA, gate);
+        pistol(cylA, hamA, gate, pull);
         flash(0, 0.078f, -0.262f, 0.09f);
-        glPushMatrix(); gripFrame(); handR(); glPopMatrix();
+        glPushMatrix(); gripFrame(); handR(pull > 0.5f ? H_PISF : H_PISR); glPopMatrix();
         leftFree = fminf(1, fmaxf(sup * 4, weaponDown() * 4));
         glPushMatrix();
         if (ld > 0) {
             glTranslatef(0.0125f - 0.06f * (1 - ld), 0.0576f - 0.24f * (1 - ld), 0.045f * (1 - ins) + 0.05f * (1 - ld));
             if (roundIn) pistolRound(0, 0, rz);
             handLoad();
-        } else {
+        } else if (!armFP) {                                        /* first person: one-handed, the left shows only to reload */
             glTranslatef(-0.05f * sup, -0.22f * sup, 0.04f * sup);
             gripFrame();
             handL();
