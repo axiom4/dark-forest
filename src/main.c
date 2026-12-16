@@ -24,8 +24,21 @@ static const char *CFG = "settings.cfg";
 static double playTime;                         /* run duration (s): does not restart on death, pause does not count */
 
 /* recompute real pixels, rendering resolution and virtual HUD space */
+static void SDLCALL audioFeed(void *u, SDL_AudioStream *s, int need, int total) {
+    (void)total;
+    Uint8 buf[8192];
+    while (need > 0) {
+        int n = need < (int)sizeof(buf) ? need : (int)sizeof(buf);
+        n &= ~3;                                   /* whole stereo frames */
+        if (n <= 0) break;
+        audioCB(u, buf, n);
+        SDL_PutAudioStreamData(s, buf, n);
+        need -= n;
+    }
+}
+
 static void syncSize(SDL_Window *win) {
-    SDL_GL_GetDrawableSize(win, &winW, &winH);
+    SDL_GetWindowSizeInPixels(win, &winW, &winH);
     if (winW < 1) winW = 1;
     if (winH < 1) winH = 1;
     rW = winW; rH = winH;
@@ -39,9 +52,10 @@ static void syncSize(SDL_Window *win) {
 }
 
 static void applyVideo(SDL_Window *win) {
-    if (cfg.fullscreen) SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    if (cfg.fullscreen) SDL_SetWindowFullscreen(win, true);
     else {
-        SDL_SetWindowFullscreen(win, 0);
+        SDL_SetWindowFullscreen(win, false);
+        SDL_SyncWindow(win);
         SDL_SetWindowSize(win, WINRES[cfg.winRes][0], WINRES[cfg.winRes][1]);
         SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
@@ -150,8 +164,8 @@ static void menuAct(SDL_Window *win, int ia) {
 }
 
 static void menuEvent(SDL_Window *win, const SDL_Event *ev) {
-    if (ev->type == SDL_MOUSEMOTION || (ev->type == SDL_MOUSEBUTTONDOWN && ev->button.button == SDL_BUTTON_LEFT)) {
-        int w, h, motion = ev->type == SDL_MOUSEMOTION;
+    if (ev->type == SDL_EVENT_MOUSE_MOTION || (ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev->button.button == SDL_BUTTON_LEFT)) {
+        int w, h, motion = ev->type == SDL_EVENT_MOUSE_MOTION;
         SDL_GetWindowSize(win, &w, &h);
         float x = (motion ? ev->motion.x : ev->button.x) * (float)screenW / w - screenW / 2;
         float y = (motion ? ev->motion.y : ev->button.y) * (float)screenH / h;
@@ -191,8 +205,8 @@ static void restartRun(void) {
 int main(int argc, char **argv) {
     srand(12345);
     /* assets and settings.cfg are relative: start from the binary's folder, from Finder too */
-    char *base = SDL_GetBasePath();
-    if (base) { if (chdir(base)) perror(base); SDL_free(base); }
+    const char *base = SDL_GetBasePath();
+    if (base && chdir(base)) perror(base);
     settingsLoad("video.cfg");                       /* the old name: keeps the choices of those who have it */
     settingsLoad(CFG);
     int arg = 1;
@@ -224,10 +238,8 @@ int main(int argc, char **argv) {
                                  "No valid map in assets/maps/ (01.map, 02.map, ...)", NULL);
         return 1;
     }
-#ifdef SDL_HINT_WINDOWS_DPI_AWARENESS
-    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");    /* real pixels, not a stretched bitmap */
-#endif
-    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER);
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
+    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
     inputInit();
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);        /* core profile: what Metal-backed macOS, ANGLE and drivers all offer */
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
@@ -238,12 +250,12 @@ int main(int argc, char **argv) {
     for (int samples = cfg.msaa ? 1 << cfg.msaa : 0; !win; samples = 0) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 0);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
-        win = SDL_CreateWindow("DARK FOREST", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                               WINRES[cfg.winRes][0], WINRES[cfg.winRes][1],
-                               SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE |
-                               SDL_WINDOW_ALLOW_HIGHDPI);       /* without it macOS caps at half resolution */
+        win = SDL_CreateWindow("DARK FOREST", WINRES[cfg.winRes][0], WINRES[cfg.winRes][1],
+                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+                               SDL_WINDOW_HIGH_PIXEL_DENSITY);   /* without it macOS caps at half resolution */
         if (!samples) break;
     }
+    SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     SDL_GLContext glc = SDL_GL_CreateContext(win);
     (void)glc;
     SDL_GL_SetSwapInterval(cfg.vsync);
@@ -253,10 +265,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 #endif
-    SDL_DisplayMode dm;
-    if (!SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(win), &dm)) {
+    const SDL_DisplayMode *dmp = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
+    if (dmp) {
+        SDL_DisplayMode dm = *dmp;
         int pw, ph, ww, wh;
-        SDL_GL_GetDrawableSize(win, &pw, &ph);
+        SDL_GetWindowSizeInPixels(win, &pw, &ph);
         SDL_GetWindowSize(win, &ww, &wh);
         float scale = ww > 0 ? (float)pw / ww : 1;               /* pixels per point */
         settingsScreen(dm.w, dm.h, (int)(dm.w * scale + 0.5f), (int)(dm.h * scale + 0.5f));
@@ -286,15 +299,11 @@ int main(int argc, char **argv) {
 
     /* audio */
     audioLoad();
-    SDL_AudioSpec want, have;
-    memset(&want, 0, sizeof(want));
-    want.freq = 44100; want.format = AUDIO_S16SYS;
-    want.channels = 2; want.samples = 1024;
-    want.callback = audioCB;
-    /* allowed_changes = 0: if the hardware differs SDL converts, audioCB stays 44.1k stereo s16 */
-    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    audioDev = dev;
-    if (dev) SDL_PauseAudioDevice(dev, 0);
+    /* if the hardware differs SDL converts: audioCB stays 44.1k stereo s16 */
+    SDL_AudioSpec want = {SDL_AUDIO_S16, 2, 44100};
+    audioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, audioFeed, NULL);
+    if (audioStream) SDL_ResumeAudioStreamDevice(audioStream);
+    else fprintf(stderr, "audio: %s\n", SDL_GetError());
 
     gfxEnable(GL_DEPTH_TEST);
     gfxEnable(GL_TEXTURE_2D);
@@ -310,16 +319,16 @@ int main(int argc, char **argv) {
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_QUIT) {               /* window closed or Cmd+Q: asks; again, goes back */
+            if (ev.type == SDL_EVENT_QUIT) {               /* window closed or Cmd+Q: asks; again, goes back */
                 if ((state == ST_TITLE || paused) && menuPage() == PG_CONFIRM) menuBack();
                 else {
                     if (state != ST_TITLE && !paused) { paused = 1; menuReset(PG_PAUSE); quitFromPlay = 1; }
                     menuQuit();
                 }
             }
-            if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+            if (ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
                 syncSize(win);                       /* also when resizing with the mouse */
-            if (ev.type == SDL_KEYDOWN && ev.key.repeat) continue;   /* key held down: no rapid-fire pause/video nor autofire */
+            if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.repeat) continue;   /* key held down: no rapid-fire pause/video nor autofire */
             int inMenu = state == ST_TITLE || paused;
             int ia = inputAction(&ev, inMenu);
             if (ia == IA_FULLSCREEN) {
@@ -351,7 +360,7 @@ int main(int argc, char **argv) {
                 break;
             default: break;
             }
-            if (ev.type == SDL_MOUSEMOTION && state == ST_PLAY && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
+            if (ev.type == SDL_EVENT_MOUSE_MOTION && state == ST_PLAY && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
                 float k = 0.00025f * cfg.sensitivity;
                 playerYaw -= ev.motion.xrel * k;
                 pitch += ev.motion.yrel * (cfg.invertY ? -k : k);
@@ -365,8 +374,8 @@ int main(int argc, char **argv) {
         int inMenu = state == ST_TITLE || paused;
         if (captured == inMenu || captured < 0) {
             captured = !inMenu;
-            SDL_SetRelativeMouseMode(captured ? SDL_TRUE : SDL_FALSE);
-            SDL_ShowCursor(captured ? SDL_FALSE : SDL_TRUE);
+            SDL_SetWindowRelativeMouseMode(win, captured);
+            if (captured) SDL_HideCursor(); else SDL_ShowCursor();
         }
 
         Uint32 now = SDL_GetTicks();
@@ -475,7 +484,7 @@ int main(int argc, char **argv) {
         limitFps();
     }
 
-    SDL_CloseAudioDevice(dev);
+    if (audioStream) SDL_DestroyAudioStream(audioStream);
     SDL_Quit();
     return 0;
 }

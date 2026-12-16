@@ -85,9 +85,9 @@ static float urand(void) { return nrand() * 0.5f + 0.5f; }
 
 /* voices are shared with the audio thread: sfx called by the game
  * lock the device (the SDL mutex is recursive) */
-SDL_AudioDeviceID audioDev;
-#define AL do { if (audioDev) SDL_LockAudioDevice(audioDev); } while (0)
-#define AU do { if (audioDev) SDL_UnlockAudioDevice(audioDev); } while (0)
+SDL_AudioStream *audioStream;
+#define AL do { if (audioStream) SDL_LockAudioStream(audioStream); } while (0)
+#define AU do { if (audioStream) SDL_UnlockAudioStream(audioStream); } while (0)
 
 /* spatial context of the next sounds (only inside AL/AU) */
 static float ctxX, ctxY, ctxZ, ctxOcc;

@@ -8,7 +8,7 @@
 #define DEAD 0.22f                       /* the middle of a stick that does not rest at 0 */
 #define LOOKSPEED 2.6f                   /* rad/s at full stick, with mouse sensitivity 10 */
 
-static SDL_GameController *pad;
+static SDL_Gamepad *pad;
 static int trigWas;                      /* right trigger already counted as a press */
 
 /* stick axis -1..1 without the dead zone, 0 inside it (the rest of the range is stretched) */
@@ -22,37 +22,35 @@ float inputStick(int v) {
 }
 
 static void padOpen(void) {
-    for (int i = 0; !pad && i < SDL_NumJoysticks(); i++)
-        if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; ids && !pad && i < n; i++) pad = SDL_OpenGamepad(ids[i]);
+    SDL_free(ids);
 }
 
 void inputInit(void) { padOpen(); }
 int inputPadConnected(void) { return pad != NULL; }
 
 void inputRumble(float strength, int ms) {
-#if SDL_VERSION_ATLEAST(2, 0, 9)
     if (!pad || strength <= 0) return;
     if (strength > 1) strength = 1;
-    SDL_GameControllerRumble(pad, (Uint16)(strength * 0xFFFF), (Uint16)(strength * 0.6f * 0xFFFF), (Uint32)ms);
-#else
-    (void)strength; (void)ms;
-#endif
+    SDL_RumbleGamepad(pad, (Uint16)(strength * 0xFFFF), (Uint16)(strength * 0.6f * 0xFFFF), (Uint32)ms);
 }
 
-static float axis(SDL_GameControllerAxis a) { return pad ? inputStick(SDL_GameControllerGetAxis(pad, a)) : 0; }
-static int button(SDL_GameControllerButton b) { return pad && SDL_GameControllerGetButton(pad, b); }
+static float axis(SDL_GamepadAxis a) { return pad ? inputStick(SDL_GetGamepadAxis(pad, a)) : 0; }
+static int button(SDL_GamepadButton b) { return pad && SDL_GetGamepadButton(pad, b); }
 
 void inputMove(PlayerInput *in) {
-    const Uint8 *kb = SDL_GetKeyboardState(NULL);
+    const bool *kb = SDL_GetKeyboardState(NULL);
     in->fwd = (kb[SDL_SCANCODE_W] || kb[SDL_SCANCODE_UP]) - (kb[SDL_SCANCODE_S] || kb[SDL_SCANCODE_DOWN]);
     in->strafe = (kb[SDL_SCANCODE_D] || kb[SDL_SCANCODE_RIGHT]) - (kb[SDL_SCANCODE_A] || kb[SDL_SCANCODE_LEFT]);
     in->sprint = kb[SDL_SCANCODE_LSHIFT] || kb[SDL_SCANCODE_RSHIFT];
     in->jump = kb[SDL_SCANCODE_SPACE];
     if (pad) {
-        in->fwd -= axis(SDL_CONTROLLER_AXIS_LEFTY);
-        in->strafe += axis(SDL_CONTROLLER_AXIS_LEFTX);
-        in->sprint |= button(SDL_CONTROLLER_BUTTON_LEFTSTICK);
-        in->jump |= button(SDL_CONTROLLER_BUTTON_A);
+        in->fwd -= axis(SDL_GAMEPAD_AXIS_LEFTY);
+        in->strafe += axis(SDL_GAMEPAD_AXIS_LEFTX);
+        in->sprint |= button(SDL_GAMEPAD_BUTTON_LEFT_STICK);
+        in->jump |= button(SDL_GAMEPAD_BUTTON_SOUTH);
     }
     in->fwd = fmaxf(-1, fminf(1, in->fwd));
     in->strafe = fmaxf(-1, fminf(1, in->strafe));
@@ -61,25 +59,25 @@ void inputMove(PlayerInput *in) {
 /* right stick: how far to turn this frame (radians); the mouse comes as events */
 void inputLook(float dt, float *dyaw, float *dpitch) {
     float k = LOOKSPEED * cfg.sensitivity / 10.0f * dt;
-    *dyaw = -axis(SDL_CONTROLLER_AXIS_RIGHTX) * k;
-    *dpitch = axis(SDL_CONTROLLER_AXIS_RIGHTY) * (cfg.invertY ? -k : k);
+    *dyaw = -axis(SDL_GAMEPAD_AXIS_RIGHTX) * k;
+    *dpitch = axis(SDL_GAMEPAD_AXIS_RIGHTY) * (cfg.invertY ? -k : k);
 }
 
 /* an event → what the player wants. Pad plugging comes through here too. */
 int inputAction(const SDL_Event *ev, int inMenu) {
     switch (ev->type) {
-    case SDL_CONTROLLERDEVICEADDED: padOpen(); return IA_NONE;
-    case SDL_CONTROLLERDEVICEREMOVED:
-        if (pad && ev->cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
-            SDL_GameControllerClose(pad); pad = NULL; padOpen();
+    case SDL_EVENT_GAMEPAD_ADDED: padOpen(); return IA_NONE;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        if (pad && ev->gdevice.which == SDL_GetGamepadID(pad)) {
+            SDL_CloseGamepad(pad); pad = NULL; padOpen();
         }
         return IA_NONE;
-    case SDL_KEYDOWN: {
-        SDL_Scancode k = ev->key.keysym.scancode;
-        Uint16 mod = ev->key.keysym.mod;
-        if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (mod & KMOD_ALT))) return IA_FULLSCREEN;
+    case SDL_EVENT_KEY_DOWN: {
+        SDL_Scancode k = ev->key.scancode;
+        Uint16 mod = ev->key.mod;
+        if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (mod & SDL_KMOD_ALT))) return IA_FULLSCREEN;
 #ifdef __APPLE__
-        if (k == SDL_SCANCODE_F && (mod & KMOD_GUI) && (mod & KMOD_CTRL)) return IA_FULLSCREEN;
+        if (k == SDL_SCANCODE_F && (mod & SDL_KMOD_GUI) && (mod & SDL_KMOD_CTRL)) return IA_FULLSCREEN;
 #endif
         if (k == SDL_SCANCODE_F10) return IA_RESOLUTION;
         if (inMenu) {
@@ -100,27 +98,27 @@ int inputAction(const SDL_Event *ev, int inMenu) {
         if (k == SDL_SCANCODE_LCTRL) return IA_FIRE;
         return IA_NONE;
     }
-    case SDL_MOUSEBUTTONDOWN: return ev->button.button == SDL_BUTTON_LEFT ? IA_FIRE : IA_NONE;
-    case SDL_MOUSEWHEEL: return ev->wheel.y > 0 ? IA_PREV : ev->wheel.y < 0 ? IA_NEXT : IA_NONE;
-    case SDL_CONTROLLERAXISMOTION:
-        if (ev->caxis.axis != SDL_CONTROLLER_AXIS_TRIGGERRIGHT) return IA_NONE;
-        if (ev->caxis.value > 16000 && !trigWas) { trigWas = 1; return inMenu ? IA_NONE : IA_FIRE; }
-        if (ev->caxis.value < 8000) trigWas = 0;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: return ev->button.button == SDL_BUTTON_LEFT ? IA_FIRE : IA_NONE;
+    case SDL_EVENT_MOUSE_WHEEL: return ev->wheel.y > 0 ? IA_PREV : ev->wheel.y < 0 ? IA_NEXT : IA_NONE;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (ev->gaxis.axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) return IA_NONE;
+        if (ev->gaxis.value > 16000 && !trigWas) { trigWas = 1; return inMenu ? IA_NONE : IA_FIRE; }
+        if (ev->gaxis.value < 8000) trigWas = 0;
         return IA_NONE;
-    case SDL_CONTROLLERBUTTONDOWN:
-        switch (ev->cbutton.button) {
-        case SDL_CONTROLLER_BUTTON_A: return inMenu ? IA_OK : IA_CONFIRM;      /* jump is polled; when dead or at the end it restarts */
-        case SDL_CONTROLLER_BUTTON_B: return inMenu ? IA_BACK : IA_NONE;
-        case SDL_CONTROLLER_BUTTON_START: return inMenu ? IA_BACK : IA_PAUSE;
-        case SDL_CONTROLLER_BUTTON_DPAD_UP: return inMenu ? IA_UP : IA_NONE;
-        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return inMenu ? IA_DOWN : IA_NONE;
-        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return inMenu ? IA_LEFT : IA_PREV;
-        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return inMenu ? IA_RIGHT : IA_NEXT;
-        case SDL_CONTROLLER_BUTTON_X: return inMenu ? IA_NONE : IA_RELOAD;
-        case SDL_CONTROLLER_BUTTON_Y: return inMenu ? IA_NONE : IA_NEXT;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return inMenu ? IA_NONE : IA_PREV;
-        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return inMenu ? IA_NONE : IA_NEXT;
-        case SDL_CONTROLLER_BUTTON_BACK: return inMenu ? IA_NONE : IA_GUIDE;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        switch (ev->gbutton.button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH: return inMenu ? IA_OK : IA_CONFIRM;      /* jump is polled; when dead or at the end it restarts */
+        case SDL_GAMEPAD_BUTTON_EAST: return inMenu ? IA_BACK : IA_NONE;
+        case SDL_GAMEPAD_BUTTON_START: return inMenu ? IA_BACK : IA_PAUSE;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: return inMenu ? IA_UP : IA_NONE;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return inMenu ? IA_DOWN : IA_NONE;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return inMenu ? IA_LEFT : IA_PREV;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return inMenu ? IA_RIGHT : IA_NEXT;
+        case SDL_GAMEPAD_BUTTON_WEST: return inMenu ? IA_NONE : IA_RELOAD;
+        case SDL_GAMEPAD_BUTTON_NORTH: return inMenu ? IA_NONE : IA_NEXT;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return inMenu ? IA_NONE : IA_PREV;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return inMenu ? IA_NONE : IA_NEXT;
+        case SDL_GAMEPAD_BUTTON_BACK: return inMenu ? IA_NONE : IA_GUIDE;
         default: return IA_NONE;
         }
     default: return IA_NONE;

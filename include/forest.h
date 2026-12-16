@@ -7,14 +7,14 @@
 #define FOREST_H
 
 #define GL_SILENCE_DEPRECATION
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #ifdef __APPLE__
 #include <OpenGL/gl3.h>             /* core profile: no fixed pipeline here, see gfx.c */
 #else
 #ifndef _WIN32
 #define GL_GLEXT_PROTOTYPES
 #endif
-#include <SDL2/SDL_opengl.h>
+#include <SDL3/SDL_opengl.h>
 #ifdef _WIN32
 #include "glwin.h"
 #endif
@@ -344,7 +344,7 @@ float inputStick(int axis);                              /* SDL axis → -1..1 w
 /* audio.c — sound effects, music and ambience from the files of assets/audio */
 void audioLoad(void);              /* loads assets/audio, before the device is opened */
 void audioCB(void *u, Uint8 *stream, int len);
-extern SDL_AudioDeviceID audioDev;
+extern SDL_AudioStream *audioStream;
 void sfxShot(void);
 void sfxShotgun(void);
 void sfxDryFire(void);

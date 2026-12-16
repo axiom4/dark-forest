@@ -73,7 +73,7 @@ static float *handTri[NHANDS];
 static int handNV[NHANDS];
 static GLuint handList[NHANDS];
 static SDL_Thread *handThread;
-static SDL_atomic_t handReady[NHANDS];
+static SDL_AtomicInt handReady[NHANDS];
 
 
 static void handCompute(int id) { handTri[id] = objTris9(HAND_OBJ[id], &handNV[id]); }   /* tools/gen_hands.c */
@@ -83,7 +83,7 @@ static int SDLCALL handWorker(void *unused) {
     static const int order[NHANDS] = {H_PISR, H_PISL, H_LOAD, H_AXE, H_STOCK, H_FORE, H_FENDR, H_FENDL, H_FENDLF, H_PISF};   /* pistol first, the starting weapon */
     for (int i = 0; i < NHANDS; i++) {
         handCompute(order[i]);
-        SDL_AtomicSet(&handReady[order[i]], 1);
+        SDL_SetAtomicInt(&handReady[order[i]], 1);
     }
     return 0;
 }
@@ -95,7 +95,7 @@ void startHandBuild(void) {
 static void handMesh(int id) {
     if (!handList[id]) {
         if (handThread) {
-            if (!SDL_AtomicGet(&handReady[id])) return;          /* still computing: no hand for a few frames, no stall */
+            if (!SDL_GetAtomicInt(&handReady[id])) return;          /* still computing: no hand for a few frames, no stall */
         } else if (!handTri[id]) handCompute(id);                /* thread never started */
         handList[id] = gfxMeshNew();
         gfxMeshBegin(handList[id]);

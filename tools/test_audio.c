@@ -17,8 +17,8 @@ int cellWall(int i, int j) { (void)j; return wall && i == 3; }
 int cellChar(int i, int j) { return cellWall(i, j) ? 'C' : '.'; }
 static int clear = 1;
 int losFree(float x0, float z0, float x1, float z1) { (void)x0; (void)z0; (void)x1; (void)z1; return clear; }
-void SDL_LockAudioDevice(SDL_AudioDeviceID d) { (void)d; }
-void SDL_UnlockAudioDevice(SDL_AudioDeviceID d) { (void)d; }
+bool SDL_LockAudioStream(SDL_AudioStream *d) { (void)d; return true; }
+bool SDL_UnlockAudioStream(SDL_AudioStream *d) { (void)d; return true; }
 
 /* energy left and right over `sec` seconds, minus the drone (equal on both sides) */
 static void render(float sec, double *eL, double *eR) {

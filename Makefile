@@ -6,11 +6,11 @@
 # make clean  = remove build/ and the binary
 
 # The target is taken from the compiler:
-#   macOS    brew install sdl2                          make
-#   Linux    apt install build-essential libsdl2-dev libgl-dev zlib1g-dev ; make
-#   Windows  MSYS2 MINGW64 shell: pacman -S make mingw-w64-x86_64-{gcc,SDL2,zlib} ; make
+#   macOS    brew install sdl3                          make
+#   Linux    apt install build-essential libsdl3-dev libgl-dev zlib1g-dev ; make
+#   Windows  MSYS2 MINGW64 shell: pacman -S make mingw-w64-x86_64-{gcc,SDL3,zlib} ; make
 #   cross    make CC=x86_64-w64-mingw32-gcc
-# On Windows ship SDL2.dll and zlib1.dll next to the .exe, with the assets/ folder.
+# On Windows ship SDL3.dll and zlib1.dll next to the .exe, with the assets/ folder.
 
 TARGET := $(shell $(CC) -dumpmachine)
 CFLAGS  = -O2 -Wall -Wextra -Iinclude
@@ -19,15 +19,15 @@ ifneq (,$(findstring darwin,$(TARGET)))
   CFLAGS += -I/opt/homebrew/include
   LDFLAGS = -L/opt/homebrew/lib
   GL      = -framework OpenGL
-  LIBS    = -lSDL2 $(GL) -framework Cocoa -lm -lz
+  LIBS    = -lSDL3 $(GL) -framework Cocoa -lm -lz
 else ifneq (,$(findstring mingw,$(TARGET)))
   EXE     = .exe
   SAN     =
   GL      = -lopengl32
-  LIBS    = -lmingw32 -lSDL2main -lSDL2 $(GL) -lm -lz -static-libgcc
+  LIBS    = -lmingw32 -lSDL3 $(GL) -lm -lz -static-libgcc
 else
   GL      = -lGL
-  LIBS    = -lSDL2 $(GL) -lm -lz
+  LIBS    = -lSDL3 $(GL) -lm -lz
 endif
 
 BIN     = dark-forest$(EXE)
