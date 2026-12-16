@@ -34,14 +34,14 @@ static void quadZoom(float cx, float cy, float s) {
 
 void texFit(GLuint *t, int *tw, int *th, int w, int h) {
     if (*t && *tw == w && *th == h) return;
-    if (!*t) glGenTextures(1, t);
+    if (!*t) gfxGenTextures(1, t);
     *tw = w; *th = h;
     gfxBindTexture(GL_TEXTURE_2D, *t);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gfxTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
 }
 
 void postBloom(int w, int h, float strength) {
@@ -57,23 +57,23 @@ void postBloom(int w, int h, float strength) {
     gfxSaveState();
     gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_FOG); gfxDisable(GL_LIGHTING);
     gfxDisable(GL_CULL_FACE); gfxDisable(GL_ALPHA_TEST);
-    glDepthMask(GL_FALSE);
+    gfxDepthMask(GL_FALSE);
     gfxEnable(GL_TEXTURE_2D);
 
     /* 1 */
     gfxBindTexture(GL_TEXTURE_2D, tScene);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
 
     /* 2: soft c^3 threshold at 1/4 resolution */
-    glViewport(0, 0, gw, gh);
+    gfxViewport(0, 0, gw, gh);
     gfxDisable(GL_BLEND);
     gfxColor3f(1, 1, 1);
     quad(0, 0);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_DST_COLOR, GL_ZERO);
+    gfxBlendFunc(GL_DST_COLOR, GL_ZERO);
     for (int k = 0; k < 2; k++) quad(0, 0);
     gfxBindTexture(GL_TEXTURE_2D, tGlow);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, gw, gh);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, gw, gh);
 
     /* 3: blur */
     static const float off[9][2] = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1},
@@ -86,10 +86,10 @@ void postBloom(int w, int h, float strength) {
         quad(0, 0);                                   /* clear only the small area */
         gfxEnable(GL_TEXTURE_2D);
         gfxEnable(GL_BLEND);
-        glBlendFunc(GL_ONE, GL_ONE);
+        gfxBlendFunc(GL_ONE, GL_ONE);
         gfxColor3f(1.0f / 9, 1.0f / 9, 1.0f / 9);
         for (int k = 0; k < 9; k++) quad(off[k][0] * r / gw, off[k][1] * r / gh);
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, gw, gh);
+        gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, gw, gh);
     }
 
     /* 4: moon rays (radial blur in two rounds: short, then long) */
@@ -100,7 +100,7 @@ void postBloom(int w, int h, float strength) {
             gfxDisable(GL_BLEND); gfxDisable(GL_TEXTURE_2D);
             gfxColor3f(0, 0, 0); quad(0, 0);
             gfxEnable(GL_TEXTURE_2D); gfxEnable(GL_BLEND);
-            glBlendFunc(GL_ONE, GL_ONE);
+            gfxBlendFunc(GL_ONE, GL_ONE);
             gfxBindTexture(GL_TEXTURE_2D, pass ? tRays : tGlow);
             for (int k = pass ? 0 : 1; k < 9; k++) {          /* without the unshifted copy: the moon does not "burn out" */
                 float wgt = (1 - k / 9.0f) * 0.24f;
@@ -108,18 +108,18 @@ void postBloom(int w, int h, float strength) {
                 quadZoom(moonSX, moonSY, 1 + k * step);
             }
             gfxBindTexture(GL_TEXTURE_2D, tRays);
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, gw, gh);
+            gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, gw, gh);
         }
     }
 
     /* 5: scene + glow + rays */
-    glViewport(0, 0, w, h);
+    gfxViewport(0, 0, w, h);
     gfxDisable(GL_BLEND);
     gfxColor3f(1, 1, 1);
     gfxBindTexture(GL_TEXTURE_2D, tScene);
     quad(0, 0);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
+    gfxBlendFunc(GL_ONE, GL_ONE);
     gfxColor3f(strength * 0.9f, strength, strength * 1.05f);
     gfxBindTexture(GL_TEXTURE_2D, tGlow);
     quad(0, 0);
@@ -131,8 +131,8 @@ void postBloom(int w, int h, float strength) {
     }
 
     gfxRestoreState();
-    glDepthMask(GL_TRUE);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxDepthMask(GL_TRUE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxColor4f(1, 1, 1, 1);
     gfxMatrixMode(GL_PROJECTION); gfxPopMatrix();
     gfxMatrixMode(GL_MODELVIEW); gfxPopMatrix();
@@ -167,31 +167,31 @@ void postHurt(int w, int h) {
     gfxSaveState();
     gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_FOG); gfxDisable(GL_LIGHTING);
     gfxDisable(GL_CULL_FACE); gfxDisable(GL_ALPHA_TEST); gfxDisable(GL_BLEND);
-    glDepthMask(GL_FALSE);
+    gfxDepthMask(GL_FALSE);
     gfxShadeModel(GL_SMOOTH);
     gfxEnable(GL_TEXTURE_2D);
     gfxColor3f(1, 1, 1);
 
     /* shrink in two halvings: one jump to 1/4 would shimmer */
     gfxBindTexture(GL_TEXTURE_2D, tScene);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-    glViewport(0, 0, hw, hh);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+    gfxViewport(0, 0, hw, hh);
     quad(0, 0);
     gfxBindTexture(GL_TEXTURE_2D, tHalf);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, hw, hh);
-    glViewport(0, 0, qw, qh);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, hw, hh);
+    gfxViewport(0, 0, qw, qh);
     quad(0, 0);
     gfxBindTexture(GL_TEXTURE_2D, tSmall);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, qw, qh);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, qw, qh);
     for (int i = 0; i < 4; i++) {                               /* running average of 4 shifted copies */
         gfxColor4f(1, 1, 1, 1.0f / (i + 1));
         gfxEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         quad((i & 1 ? 1.5f : -1.5f) / qw, (i & 2 ? 1.5f : -1.5f) / qh);
     }
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, qw, qh);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, qw, qh);
 
-    glViewport(0, 0, w, h);
+    gfxViewport(0, 0, w, h);
     gfxDisable(GL_BLEND);
     gfxColor3f(1, 1, 1);
     gfxBindTexture(GL_TEXTURE_2D, tScene);
@@ -203,14 +203,14 @@ void postHurt(int w, int h) {
     ring(0.8f, k, 1.5f, k);
 
     gfxDisable(GL_TEXTURE_2D);                                    /* tunnel vision */
-    glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+    gfxBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
     float beat = 0.5f + 0.5f * sinf(levelTime * 7), edge = 0.75f - 0.25f * k - 0.05f * k * beat;
     ring(edge - 0.2f, 0, edge + 0.3f, 0.75f * k);
     ring(edge + 0.3f, 0.75f * k, 1.5f, 0.97f * k);
 
     gfxRestoreState();
-    glDepthMask(GL_TRUE);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxDepthMask(GL_TRUE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxColor4f(1, 1, 1, 1);
     gfxMatrixMode(GL_PROJECTION); gfxPopMatrix();
     gfxMatrixMode(GL_MODELVIEW); gfxPopMatrix();

@@ -751,3 +751,28 @@ void gfxInit(void) {
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
 }
+
+/* ---- thin wrappers: the OpenGL backend forwards them ---- */
+void gfxBlendFunc(GLenum s, GLenum d) { glBlendFunc(s, d); }
+void gfxDepthMask(GLboolean on) { glDepthMask(on); }
+void gfxViewport(GLint x, GLint y, GLsizei w, GLsizei h) { glViewport(x, y, w, h); }
+void gfxGetViewport(GLint *vp) { glGetIntegerv(GL_VIEWPORT, vp); }
+void gfxClear(GLbitfield m) { glClear(m); }
+void gfxClearColor(float r, float g, float b, float a) { glClearColor(r, g, b, a); }
+void gfxReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void *px) { glReadPixels(x, y, w, h, f, t, px); }
+void gfxPolygonOffset(float f, float u) { glPolygonOffset(f, u); }
+void gfxActiveTexture(GLenum u) { glActiveTexture(u); }
+void gfxGenTextures(GLsizei n, GLuint *ids) { glGenTextures(n, ids); }
+void gfxTexParameteri(GLenum t, GLenum p, GLint v) { glTexParameteri(t, p, v); }
+void gfxTexParameterf(GLenum t, GLenum p, float v) { glTexParameterf(t, p, v); }
+void gfxTexImage2D(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *px) { glTexImage2D(t, l, i, w, h, b, f, ty, px); }
+void gfxCopyTexSubImage2D(GLenum t, GLint l, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h) { glCopyTexSubImage2D(t, l, xo, yo, x, y, w, h); }
+void gfxGenerateMipmap(GLenum t) { glGenerateMipmap(t); }
+void gfxPixelStorei(GLenum p, GLint v) { glPixelStorei(p, v); }
+GLint gfxUniformLoc(GLuint p, const char *n) { return glGetUniformLocation(p, n); }
+void gfxUniform1f(GLint l, float a) { glUniform1f(l, a); }
+void gfxUniform1i(GLint l, int a) { glUniform1i(l, a); }
+void gfxUniform2f(GLint l, float a, float b) { glUniform2f(l, a, b); }
+void gfxUniform3f(GLint l, float a, float b, float c) { glUniform3f(l, a, b, c); }
+void gfxUniform4f(GLint l, float a, float b, float c, float d) { glUniform4f(l, a, b, c, d); }
+void gfxUniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const float *m) { glUniformMatrix4fv(l, n, t, m); }

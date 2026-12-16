@@ -1351,8 +1351,8 @@ static void aura(const Rig *r, const Mon *m, float k) {
     gfxDisable(GL_LIGHTING);
     gfxDisable(GL_FOG);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-    glDepthMask(GL_FALSE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    gfxDepthMask(GL_FALSE);
     for (int i = 0; i < 80; i++) {
         int v = (i * q->nvert / 80 + i * 131) % q->nvert;      /* spread over the skin, always the same */
         float ph = fmodf(levelTime * (0.45f + 0.03f * (i % 7)) + i * 0.618f, 1.0f);
@@ -1363,8 +1363,8 @@ static void aura(const Rig *r, const Mon *m, float k) {
         mist(c, right, up, w, w * 1.6f, sinf(3.14159f * ph) * 0.16f * k);
     }
     mist(mid, right, up, size * 0.85f, size * 1.15f, 0.17f * k);
-    glDepthMask(GL_TRUE);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxDepthMask(GL_TRUE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxDisable(GL_BLEND);
     gfxEnable(GL_LIGHTING);
     if (fog) gfxEnable(GL_FOG);
@@ -1431,8 +1431,8 @@ void drawMonModel(Mon *m) {
             /* halo: inflated model, additive, no depth writes */
             gfxDisable(GL_LIGHTING);
             gfxEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            glDepthMask(GL_FALSE);
+            gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            gfxDepthMask(GL_FALSE);
             /* on top of you the inflated shell would wrap the camera and veil everything */
             float a = ((0.10f + 0.06f * sinf(levelTime * 3.1f + m->z * 2)) * fade
                     + 0.25f * painP) * (m->pin > 0 || m == pullMon ? 0 : 1);
@@ -1478,8 +1478,8 @@ void drawMonModel(Mon *m) {
         }
         if (pass == 1) {
             gfxPopMatrix();
-            glDepthMask(GL_TRUE);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gfxDepthMask(GL_TRUE);
+            gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             gfxDisable(GL_BLEND);
             gfxEnable(GL_LIGHTING);
         }
@@ -1568,8 +1568,8 @@ void drawWraith(Mon *m) {
 
     for (int pass = 0; pass < 2; pass++) {
         /* pass 0: body; pass 1: additive halo of the inflated cloak */
-        if (pass) { glBlendFunc(GL_SRC_ALPHA, GL_ONE); glDepthMask(GL_FALSE); }
-        else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        if (pass) { gfxBlendFunc(GL_SRC_ALPHA, GL_ONE); gfxDepthMask(GL_FALSE); }
+        else gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         for (int i = 0; i < nPieces[3]; i++) {
             const Piece *pc = &pieceTab[3][i];
             MPart *part = partFind(md, pc->part);
@@ -1585,11 +1585,11 @@ void drawWraith(Mon *m) {
                 if (!me) continue;
                 int cloak = pc->anim == AN_CLOAK;
                 float c[4] = {r, g, b, (cloak ? 0.88f : pc->anim == AN_REACH ? 0.8f : 1.0f) * a}, sc = 1;
-                if (pc->glow) { worldShaderUnlit(2); glBlendFunc(GL_SRC_ALPHA, GL_ONE); memcpy(c, (float[4]){pc->r, pc->g, pc->b, e}, sizeof(c)); }
+                if (pc->glow) { worldShaderUnlit(2); gfxBlendFunc(GL_SRC_ALPHA, GL_ONE); memcpy(c, (float[4]){pc->r, pc->g, pc->b, e}, sizeof(c)); }
                 else if (pass) { worldShaderUnlit(2); sc = 1.12f; memcpy(c, (float[4]){0.3f, 1.0f, 0.8f, (0.10f + 0.25f * painP) * a}, sizeof(c)); }
                 else worldShaderUnlit(0);
                 wraithMesh(rig, me, c, sc, cloak);
-                if (pc->glow) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                if (pc->glow) gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                 continue;
             }
             if (pc->anim == AN_CLOAK) {
@@ -1600,7 +1600,7 @@ void drawWraith(Mon *m) {
             gfxPushMatrix();
             if (pc->glow) {
                 worldShaderUnlit(2);
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+                gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
                 gfxColor4f(pc->r, pc->g, pc->b, e);
             } else {
                 worldShaderUnlit(0);
@@ -1613,12 +1613,12 @@ void drawWraith(Mon *m) {
             }
             partDraw(part);
             gfxPopMatrix();
-            if (pc->glow) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            if (pc->glow) gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }
-        if (pass) glDepthMask(GL_TRUE);
+        if (pass) gfxDepthMask(GL_TRUE);
     }
     if (sh) worldShaderEnd();
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxDisable(GL_BLEND);
     gfxEnable(GL_LIGHTING);
 }

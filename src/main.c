@@ -77,18 +77,18 @@ static void upscale(void) {
     static int tw, th;
     if (rW == winW && rH == winH) return;
     if (!tex || tw < winW || th < winH) {
-        if (!tex) glGenTextures(1, &tex);
+        if (!tex) gfxGenTextures(1, &tex);
         tw = winW; th = winH;
         gfxBindTexture(GL_TEXTURE_2D, tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, tw, th, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gfxTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, tw, th, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
     }
     gfxBindTexture(GL_TEXTURE_2D, tex);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, rW, rH);
-    glViewport(0, 0, winW, winH);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, rW, rH);
+    gfxViewport(0, 0, winW, winH);
     gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity(); gfxOrtho(0, 1, 0, 1, -1, 1);
     gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
     gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_FOG); gfxDisable(GL_LIGHTING); gfxDisable(GL_BLEND);
@@ -309,7 +309,7 @@ int main(int argc, char **argv) {
     gfxEnable(GL_TEXTURE_2D);
     gfxEnable(GL_FOG);
     /* fog: color and distance per level, set by drawSky */
-    glClearColor(0.05f, 0.08f, 0.10f, 1);
+    gfxClearColor(0.05f, 0.08f, 0.10f, 1);
 
     menuReset(PG_TITLE);
     int captured = -1;                          /* mouse captured while playing, free in the menus */
@@ -404,8 +404,8 @@ int main(int argc, char **argv) {
         if (!paused) updateFx(dt);
 
         /* 3D rendering */
-        glViewport(0, 0, rW, rH);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        gfxViewport(0, 0, rW, rH);
+        gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         gfxMatrixMode(GL_PROJECTION);
         gfxLoadIdentity();
         float fk = fendK * fendK * (3 - 2 * fendK);          /* on the ground with the dog: wider framing, the whole action is visible */
@@ -470,8 +470,8 @@ int main(int argc, char **argv) {
             unsigned char *px = malloc((size_t)w * h * 3);
             FILE *f = px ? fopen(shot, "wb") : NULL;
             if (f) {
-                glPixelStorei(GL_PACK_ALIGNMENT, 1);
-                glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px);
+                gfxPixelStorei(GL_PACK_ALIGNMENT, 1);
+                gfxReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px);
                 fprintf(f, "P6 %d %d 255\n", w, h);
                 for (int y = h - 1; y >= 0; y--) fwrite(px + (size_t)y * w * 3, 3, w, f);
                 fclose(f);

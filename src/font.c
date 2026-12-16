@@ -33,12 +33,12 @@ static void run(float x, float y, int s, const char *str, float sway) {
     gfxEnable(GL_TEXTURE_2D);
     gfxBindTexture(GL_TEXTURE_2D, t);
     if (!filtered) {                          /* the other textures are deliberately pixelated, the letters are not */
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -0.6f);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gfxTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -0.6f);
         filtered = 1;
     }
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxBegin(GL_QUADS);
     for (int i = 0; *str; str++, i++) {
         int g = glyph((unsigned char)*str);

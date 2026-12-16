@@ -181,6 +181,33 @@ void gfxArrays(const float *pos, const float *nrm, const float *tc, int nv);   /
 void gfxDrawElements(const unsigned *idx, int n);                              /* triangles */
 void gfxArraysEnd(void);
 
+/* state, textures and framebuffer: thin on purpose, same arguments as the GL calls they were */
+void gfxBlendFunc(GLenum src, GLenum dst);
+void gfxDepthMask(GLboolean on);
+void gfxViewport(GLint x, GLint y, GLsizei w, GLsizei h);
+void gfxGetViewport(GLint *vp);
+void gfxClear(GLbitfield mask);
+void gfxClearColor(float r, float g, float b, float a);
+void gfxReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum type, void *px);
+void gfxPolygonOffset(float factor, float units);
+void gfxActiveTexture(GLenum unit);
+void gfxGenTextures(GLsizei n, GLuint *ids);
+void gfxTexParameteri(GLenum target, GLenum pname, GLint v);        /* on the texture bound now */
+void gfxTexParameterf(GLenum target, GLenum pname, float v);
+void gfxTexImage2D(GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei h, GLint border, GLenum fmt, GLenum type, const void *px);
+void gfxCopyTexSubImage2D(GLenum target, GLint level, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h);   /* screen -> bound texture */
+void gfxGenerateMipmap(GLenum target);
+void gfxPixelStorei(GLenum pname, GLint v);
+
+/* uniforms of the game's own programs (the program must be the one in use) */
+GLint gfxUniformLoc(GLuint prog, const char *name);
+void gfxUniform1f(GLint l, float a);
+void gfxUniform1i(GLint l, int a);
+void gfxUniform2f(GLint l, float a, float b);
+void gfxUniform3f(GLint l, float a, float b, float c);
+void gfxUniform4f(GLint l, float a, float b, float c, float d);
+void gfxUniformMatrix4fv(GLint l, GLsizei n, GLboolean transpose, const float *m);
+
 /* programs: source gets the standard prelude (attributes a_pos, a_nrm, a_col, a_tc and the
  * u_* uniforms below); the game state feeds the uniforms at each draw */
 GLuint gfxProgram(const char *name, const char *vs, const char *fs);

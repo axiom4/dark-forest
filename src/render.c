@@ -98,8 +98,8 @@ void drawMons(void) {
     gfxEnable(GL_TEXTURE_2D);
     gfxBindTexture(GL_TEXTURE_2D, texGet("proj_skull"));
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-    glDepthMask(GL_FALSE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    gfxDepthMask(GL_FALSE);
     for (int i = 0; i < nproj; i++) {
         float p = 0.8f + 0.2f * sinf(levelTime * 25.0f + i);
         float y = groundH(projs[i].x, projs[i].z) + 1.0f;
@@ -108,10 +108,10 @@ void drawMons(void) {
         billboard(projs[i].x, y, projs[i].z, 0.38f, 0.76f);
         gfxEnd();
     }
-    glDepthMask(GL_TRUE);
+    gfxDepthMask(GL_TRUE);
     gfxFogfv(GL_FOG_COLOR, fogc);
     gfxColor4f(1, 1, 1, 1);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxDisable(GL_BLEND);
 }
 
@@ -183,7 +183,7 @@ void drawGhosts(void) {
     float t = levelTime + (float)SDL_GetTicks() / 1000.f * (state != ST_PLAY);
     gfxDisable(GL_TEXTURE_2D);
     gfxEnable(GL_BLEND);
-    glDepthMask(GL_FALSE);
+    gfxDepthMask(GL_FALSE);
     gfxShadeModel(GL_SMOOTH);                          /* faded alpha */
     for (int i = 0; i < nghost; i++) {
         float ph = gph[i];
@@ -198,11 +198,11 @@ void drawGhosts(void) {
         GLfloat black[4] = {0, 0, 0, 1}, fogc[4];
         gfxGetFloatv(GL_FOG_COLOR, fogc);
         gfxFogfv(GL_FOG_COLOR, black);                 /* additive + fog */
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);            /* glow */
+        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);            /* glow */
         drawGhost(x, y, z, t + ph, a);
         gfxFogfv(GL_FOG_COLOR, fogc);
         /* empty sockets: dark eyes over the glow */
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gfxBegin(GL_QUADS);
         for (int s = -1; s <= 1; s += 2) {
             float u = s * 0.08f, v = 0.34f;
@@ -213,8 +213,8 @@ void drawGhosts(void) {
         }
         gfxEnd();
     }
-    glDepthMask(GL_TRUE);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxDepthMask(GL_TRUE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxDisable(GL_BLEND);
     gfxColor4f(1, 1, 1, 1);
     gfxShadeModel(GL_FLAT);
@@ -226,7 +226,7 @@ void drawPickups(void) {
     gfxDisable(GL_LIGHTING);
     gfxEnable(GL_TEXTURE_2D);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     for (int i = 0; i < npick; i++) {
         Pickup *p = &picks[i];
         if (p->taken) continue;
@@ -234,7 +234,7 @@ void drawPickups(void) {
         if (p->type >= 2) {                       /* weapons: 3D model */
             drawWeaponPickup(p->type - 1, p->x, bob, p->z, t + i);
             gfxEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             continue;
         }
         gfxBindTexture(GL_TEXTURE_2D,
@@ -271,7 +271,7 @@ void drawHUD(void) {
         float b = 160, h = screenH - HUDH;
         float r = health < 35 ? 0.15f : 0;
         gfxEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gfxShadeModel(GL_SMOOTH);
         gfxBegin(GL_QUADS);
         gfxColor4f(r, 0.02f, 0.03f, v); gfxVertex2f(0, 0); gfxVertex2f(0, h);
@@ -369,7 +369,7 @@ void drawHUD(void) {
     /* red damage flash */
     if (hurtT > 0) {
         gfxEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gfxColor4f(0.5f, 0.0f, 0.02f, hurtT * 1.1f);
         gfxRectf(0, 0, screenW, screenH - HUDH);
         gfxDisable(GL_BLEND);
@@ -388,7 +388,7 @@ void drawOverlay(int s, const char *l1, const char *l2, const char *l3) {
     gfxDisable(GL_TEXTURE_2D);
     gfxDisable(GL_FOG);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxColor4f(0, 0.02f, 0.02f, 0.5f);
     gfxRectf(0, 0, screenW, screenH);
     gfxDisable(GL_BLEND);
@@ -459,8 +459,8 @@ void drawBrightness(void) {
     gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_TEXTURE_2D); gfxDisable(GL_FOG);
     gfxEnable(GL_BLEND);
     /* multiply, so black stays black: dst * k, or dst * 1 + dst * (k - 1) */
-    if (k < 1) { glBlendFunc(GL_ZERO, GL_SRC_COLOR); gfxColor3f(k, k, k); }
-    else { glBlendFunc(GL_DST_COLOR, GL_ONE); gfxColor3f(k - 1, k - 1, k - 1); }
+    if (k < 1) { gfxBlendFunc(GL_ZERO, GL_SRC_COLOR); gfxColor3f(k, k, k); }
+    else { gfxBlendFunc(GL_DST_COLOR, GL_ONE); gfxColor3f(k - 1, k - 1, k - 1); }
     gfxRectf(0, 0, 1, 1);
     gfxDisable(GL_BLEND);
     gfxEnable(GL_DEPTH_TEST); gfxEnable(GL_TEXTURE_2D); gfxEnable(GL_FOG);

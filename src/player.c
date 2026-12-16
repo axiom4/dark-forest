@@ -240,8 +240,8 @@ static void flash(float x, float y, float z, float s) {
     gfxDisable(GL_LIGHTING);
     worldShaderUnlit(2);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-    glDepthMask(GL_FALSE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    gfxDepthMask(GL_FALSE);
     float a = flashT / 0.08f, r = s * (0.8f + rndf() * 0.5f);
     gfxBegin(GL_TRIANGLE_FAN);
     gfxColor4f(1, 0.95f, 0.7f, a);
@@ -252,7 +252,7 @@ static void flash(float x, float y, float z, float s) {
         gfxVertex3f(x + cosf(an) * rr, y + sinf(an) * rr, z - rndf() * s);
     }
     gfxEnd();
-    glDepthMask(GL_TRUE);
+    gfxDepthMask(GL_TRUE);
     gfxDisable(GL_BLEND);
     gfxEnable(GL_LIGHTING);
     worldShaderUnlit(0);
@@ -370,8 +370,8 @@ void drawWeaponPickup(int w, float x, float y, float z, float t) {
     float g = groundH(x, z);
     gfxDisable(GL_TEXTURE_2D);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-    glDepthMask(GL_FALSE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    gfxDepthMask(GL_FALSE);
     gfxShadeModel(GL_SMOOTH);
     float pu = 0.5f + 0.2f * sinf(t * 3);
     gfxBegin(GL_TRIANGLE_FAN);                                    /* halo */
@@ -380,7 +380,7 @@ void drawWeaponPickup(int w, float x, float y, float z, float t) {
     gfxColor4f(0.3f, 1.0f, 0.6f, 0);
     for (int k = 0; k <= 16; k++) gfxVertex3f(x + cosf(k * 0.3927f) * 0.9f, g + 0.04f, z + sinf(k * 0.3927f) * 0.9f);
     gfxEnd();
-    glDepthMask(GL_TRUE);
+    gfxDepthMask(GL_TRUE);
     gfxDisable(GL_BLEND);
 
     gfxEnable(GL_LIGHTING);
@@ -830,7 +830,7 @@ void drawViewModel(void) {
     vmScale = tv / viewTan;
     gfxMatrixMode(GL_MODELVIEW);
     gfxLoadIdentity();
-    if (vs < 0.5f) glClear(GL_DEPTH_BUFFER_BIT);
+    if (vs < 0.5f) gfxClear(GL_DEPTH_BUFFER_BIT);
     gfxEnable(GL_DEPTH_TEST);
     gfxDisable(GL_FOG);
     gfxDisable(GL_TEXTURE_2D);
@@ -1120,8 +1120,8 @@ void drawPlayerBody(int mirror) {
     gfxDisable(GL_LIGHTING);
     gfxDisable(GL_TEXTURE_2D);
     gfxEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxDepthMask(GL_FALSE);
     gfxShadeModel(GL_SMOOTH);
     float sr = 0.45f - jumpY * 0.15f;
     gfxBegin(GL_TRIANGLE_FAN);
@@ -1132,7 +1132,7 @@ void drawPlayerBody(int mirror) {
         gfxVertex3f(playerX + cosf(k * 0.3927f) * sr, groundH(playerX + cosf(k * 0.3927f) * sr,
                    playerZ + sinf(k * 0.3927f) * sr) + 0.03f, playerZ + sinf(k * 0.3927f) * sr);
     gfxEnd();
-    glDepthMask(GL_TRUE);
+    gfxDepthMask(GL_TRUE);
     gfxDisable(GL_BLEND);
     }
 
