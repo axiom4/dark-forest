@@ -255,6 +255,7 @@ int main(int argc, char **argv) {
     if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     gfxAttach(win);                                                /* context or device, shaders */
+    gfxVsync(cfg.vsync);
     const SDL_DisplayMode *dmp = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
     if (dmp) {
         SDL_DisplayMode dm = *dmp;

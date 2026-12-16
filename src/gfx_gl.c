@@ -33,7 +33,6 @@ static void glVsync(int on) { SDL_GL_SetSwapInterval(on); }
 static int glInit(SDL_Window *win) {
     window = win;
     if (!SDL_GL_CreateContext(win)) { fprintf(stderr, "gl: %s\n", SDL_GetError()); return 0; }
-    SDL_GL_SetSwapInterval(cfg.vsync);
 #ifdef _WIN32
     if (!glWinLoad()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenGL 3.3 driver required", NULL);
