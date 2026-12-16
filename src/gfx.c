@@ -314,7 +314,12 @@ static void syncUniforms(Prog *pr) {
         float nm[9];
         normalMatrix(G.mv[G.dmv], nm);
         U(L[U_MV], UK_M4, 1, G.mv[G.dmv]);
-        U(L[U_PROJ], UK_M4, 1, G.pr[G.dpr]);
+        if (be->clip01 && L[U_PROJ] >= 0) {          /* GL clip depth -w..w to 0..w: z' = (z + w) / 2 */
+            static const float R[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0.5f, 1};
+            float pz[16];
+            mul(pz, R, G.pr[G.dpr]);
+            be->uni(L[U_PROJ], UK_M4, 1, pz);
+        } else U(L[U_PROJ], UK_M4, 1, G.pr[G.dpr]);
         U(L[U_TM], UK_M4, 1, G.tm[G.dtm]);
         U(L[U_NRM], UK_M3, 1, nm);
         s[G_MAT] = G.ver[G_MAT] + 1;
@@ -641,6 +646,11 @@ void gfxArraysEnd(void) { arr.n = 0; }
 /* ---- init ---- */
 static const GfxBE *chosen = &gfxGL;
 void gfxChoose(const GfxBE *b) { chosen = b; }
+const GfxBE *gfxByName(const char *n) { return !n ? NULL : !strcmp(n, "opengl") ? &gfxGL : !strcmp(n, "gpu") ? &gfxGPU : NULL; }
+void gfxVsync(int on) { chosen->vsync(on); }
+int gfxSelect(const char *name) { const GfxBE *b = gfxByName(name); if (b) chosen = b; return b != NULL; }
+SDL_WindowFlags gfxWindowFlags(void) { return chosen->windowFlags; }
+void gfxPreWindow(int samples) { chosen->preWindow(samples); }
 const GfxBE *gfxBackend(void) { return chosen; }
 void gfxAttach(SDL_Window *win) {
     be = chosen;

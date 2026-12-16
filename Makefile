@@ -59,9 +59,9 @@ clean:
 
 # physics and OBJ reader test, without a window
 test: | build
-	$(CC) $(CFLAGS) tools/test_physics.c src/physics.c src/legs.c src/gfx.c src/gfx_gl.c $(LDFLAGS) -lSDL3 $(GL) -o build/test_physics -lm $(TESTLIBS)
+	$(CC) $(CFLAGS) tools/test_physics.c src/physics.c src/legs.c src/gfx.c src/gfx_gl.c src/gfx_gpu.c $(LDFLAGS) -lSDL3 $(GL) -o build/test_physics -lm $(TESTLIBS)
 	./build/test_physics
-	$(CC) $(CFLAGS) $(SAN) tools/test_model.c src/iqm.c src/ragdoll.c src/gfx.c src/gfx_gl.c $(LDFLAGS) -lSDL3 $(GL) -o build/test_model -lm $(TESTLIBS)
+	$(CC) $(CFLAGS) $(SAN) tools/test_model.c src/iqm.c src/ragdoll.c src/gfx.c src/gfx_gl.c src/gfx_gpu.c $(LDFLAGS) -lSDL3 $(GL) -o build/test_model -lm $(TESTLIBS)
 	./build/test_model
 	$(CC) $(CFLAGS) $(SAN) tools/test_png.c src/png.c -o build/test_png -lz $(TESTLIBS)
 	./build/test_png
@@ -86,3 +86,6 @@ audio: | build
 .PHONY: models all run clean test audio
 
 -include $(DEP)
+shaders:
+	python3 tools/build_shaders.py
+.PHONY: shaders

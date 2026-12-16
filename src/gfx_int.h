@@ -18,6 +18,10 @@ enum { UK_F1 = 1, UK_F2, UK_F3, UK_F4, UK_M3 = 9, UK_M4 = 16, UK_I1 = 100 };   /
 
 typedef struct GfxBE {
     const char *name;
+    SDL_WindowFlags windowFlags;                               /* SDL_WINDOW_OPENGL for GL, 0 for SDL GPU */
+    void (*preWindow)(int samples);                            /* context attributes, before the window exists */
+    int clip01;                                                /* clip-space depth is 0..1 (Metal, Vulkan, D3D) instead of -1..1 */
+    void (*vsync)(int on);
     int (*init)(SDL_Window *win);                              /* 0 = failed */
     void (*frameBegin)(void);
     void (*present)(void);                                     /* end of frame: show it */
@@ -50,6 +54,7 @@ typedef struct GfxBE {
 extern const GfxBE gfxGL;
 extern const GfxBE gfxGPU;
 void gfxChoose(const GfxBE *be);
+const GfxBE *gfxByName(const char *name);   /* "opengl", "gpu"; NULL if unknown */
 const GfxBE *gfxBackend(void);
 void gfxAttach(SDL_Window *win);       /* after the window exists: init the backend (replaces gfxInit's argument) */
 #endif

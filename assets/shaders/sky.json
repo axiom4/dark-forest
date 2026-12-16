@@ -1,0 +1,332 @@
+{
+ "vert": {
+  "size": 848,
+  "members": {
+   "u_mv": {
+    "off": 0,
+    "type": "mat4",
+    "stride": 16,
+    "n": 1
+   },
+   "u_proj": {
+    "off": 64,
+    "type": "mat4",
+    "stride": 16,
+    "n": 1
+   },
+   "u_tm": {
+    "off": 128,
+    "type": "mat4",
+    "stride": 16,
+    "n": 1
+   },
+   "u_nrm": {
+    "off": 192,
+    "type": "mat3",
+    "stride": 16,
+    "n": 1
+   },
+   "u_lpos": {
+    "off": 240,
+    "type": "vec4",
+    "stride": 16,
+    "n": 5
+   },
+   "u_ldif": {
+    "off": 320,
+    "type": "vec4",
+    "stride": 16,
+    "n": 5
+   },
+   "u_lamb": {
+    "off": 400,
+    "type": "vec4",
+    "stride": 16,
+    "n": 5
+   },
+   "u_lmamb": {
+    "off": 480,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_latt": {
+    "off": 496,
+    "type": "vec3",
+    "stride": 16,
+    "n": 5
+   },
+   "u_lon": {
+    "off": 576,
+    "type": "float",
+    "stride": 16,
+    "n": 5
+   },
+   "u_mamb": {
+    "off": 656,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_mdif": {
+    "off": 672,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_mspec": {
+    "off": 688,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_memis": {
+    "off": 704,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_shin": {
+    "off": 720,
+    "type": "float",
+    "stride": 0,
+    "n": 1
+   },
+   "u_fogc": {
+    "off": 736,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_fog": {
+    "off": 752,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_f0": {
+    "off": 768,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_f1": {
+    "off": 784,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_planeS": {
+    "off": 800,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_planeT": {
+    "off": 816,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_color": {
+    "off": 832,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   }
+  },
+  "samplers": []
+ },
+ "frag": {
+  "size": 936,
+  "members": {
+   "u_mv": {
+    "off": 0,
+    "type": "mat4",
+    "stride": 16,
+    "n": 1
+   },
+   "u_proj": {
+    "off": 64,
+    "type": "mat4",
+    "stride": 16,
+    "n": 1
+   },
+   "u_tm": {
+    "off": 128,
+    "type": "mat4",
+    "stride": 16,
+    "n": 1
+   },
+   "u_nrm": {
+    "off": 192,
+    "type": "mat3",
+    "stride": 16,
+    "n": 1
+   },
+   "u_lpos": {
+    "off": 240,
+    "type": "vec4",
+    "stride": 16,
+    "n": 5
+   },
+   "u_ldif": {
+    "off": 320,
+    "type": "vec4",
+    "stride": 16,
+    "n": 5
+   },
+   "u_lamb": {
+    "off": 400,
+    "type": "vec4",
+    "stride": 16,
+    "n": 5
+   },
+   "u_lmamb": {
+    "off": 480,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_latt": {
+    "off": 496,
+    "type": "vec3",
+    "stride": 16,
+    "n": 5
+   },
+   "u_lon": {
+    "off": 576,
+    "type": "float",
+    "stride": 16,
+    "n": 5
+   },
+   "u_mamb": {
+    "off": 656,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_mdif": {
+    "off": 672,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_mspec": {
+    "off": 688,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_memis": {
+    "off": 704,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_shin": {
+    "off": 720,
+    "type": "float",
+    "stride": 0,
+    "n": 1
+   },
+   "u_fogc": {
+    "off": 736,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_fog": {
+    "off": 752,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_f0": {
+    "off": 768,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_f1": {
+    "off": 784,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_planeS": {
+    "off": 800,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_planeT": {
+    "off": 816,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "u_color": {
+    "off": 832,
+    "type": "vec4",
+    "stride": 0,
+    "n": 1
+   },
+   "fogC": {
+    "off": 848,
+    "type": "vec3",
+    "stride": 0,
+    "n": 1
+   },
+   "zenC": {
+    "off": 864,
+    "type": "vec3",
+    "stride": 0,
+    "n": 1
+   },
+   "moonD": {
+    "off": 880,
+    "type": "vec3",
+    "stride": 0,
+    "n": 1
+   },
+   "moonC": {
+    "off": 896,
+    "type": "vec3",
+    "stride": 0,
+    "n": 1
+   },
+   "time": {
+    "off": 908,
+    "type": "float",
+    "stride": 0,
+    "n": 1
+   },
+   "flash": {
+    "off": 912,
+    "type": "float",
+    "stride": 0,
+    "n": 1
+   },
+   "cloudOnly": {
+    "off": 916,
+    "type": "float",
+    "stride": 0,
+    "n": 1
+   },
+   "cover": {
+    "off": 920,
+    "type": "float",
+    "stride": 0,
+    "n": 1
+   },
+   "cloudOff": {
+    "off": 928,
+    "type": "vec2",
+    "stride": 0,
+    "n": 1
+   }
+  },
+  "samplers": []
+ }
+}

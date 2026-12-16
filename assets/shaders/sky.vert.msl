@@ -1,0 +1,50 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct VU
+{
+    float4x4 u_mv;
+    float4x4 u_proj;
+    float4x4 u_tm;
+    float3x3 u_nrm;
+    float4 u_lpos[5];
+    float4 u_ldif[5];
+    float4 u_lamb[5];
+    float4 u_lmamb;
+    float3 u_latt[5];
+    float4 u_lon[5];
+    float4 u_mamb;
+    float4 u_mdif;
+    float4 u_mspec;
+    float4 u_memis;
+    float u_shin;
+    float4 u_fogc;
+    float4 u_fog;
+    float4 u_f0;
+    float4 u_f1;
+    float4 u_planeS;
+    float4 u_planeT;
+    float4 u_color;
+};
+
+struct main0_out
+{
+    float3 vD [[user(locn0)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float3 a_pos [[attribute(0)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant VU& _38 [[buffer(0)]])
+{
+    main0_out out = {};
+    out.vD = float4(in.a_pos, 1.0).xyz;
+    out.gl_Position = (_38.u_proj * _38.u_mv) * float4(in.a_pos, 1.0);
+    return out;
+}
+

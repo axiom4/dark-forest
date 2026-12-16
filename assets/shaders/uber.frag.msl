@@ -1,0 +1,68 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct FU
+{
+    float4x4 u_mv;
+    float4x4 u_proj;
+    float4x4 u_tm;
+    float3x3 u_nrm;
+    float4 u_lpos[5];
+    float4 u_ldif[5];
+    float4 u_lamb[5];
+    float4 u_lmamb;
+    float3 u_latt[5];
+    float4 u_lon[5];
+    float4 u_mamb;
+    float4 u_mdif;
+    float4 u_mspec;
+    float4 u_memis;
+    float u_shin;
+    float4 u_fogc;
+    float4 u_fog;
+    float4 u_f0;
+    float4 u_f1;
+    float4 u_planeS;
+    float4 u_planeT;
+    float4 u_color;
+};
+
+struct main0_out
+{
+    float4 gfx_FragColor [[color(0)]];
+};
+
+struct main0_in
+{
+    float4 vC [[user(locn0)]];
+    float4 vCb [[user(locn1)]];
+    float3 vT [[user(locn2)]];
+    float vFz [[user(locn3)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant FU& _34 [[buffer(0)]], texture2d<float> tex [[texture(0)]], sampler texSmplr [[sampler(0)]], bool gl_FrontFacing [[front_facing]])
+{
+    main0_out out = {};
+    float4 c = select(in.vCb, in.vC, bool4(gl_FrontFacing));
+    if (_34.u_f0.z > 0.5)
+    {
+        c *= tex.sample(texSmplr, in.vT.xy);
+    }
+    if (c.w <= _34.u_f1.z)
+    {
+        discard_fragment();
+    }
+    if (_34.u_f0.y > 0.5)
+    {
+        float4 _80 = c;
+        float3 _97 = mix(_34.u_fogc.xyz, _80.xyz, float3(fast::clamp((_34.u_fog.x - in.vFz) * _34.u_fog.y, 0.0, 1.0)));
+        c.x = _97.x;
+        c.y = _97.y;
+        c.z = _97.z;
+    }
+    out.gfx_FragColor = c;
+    return out;
+}
+

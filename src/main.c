@@ -118,7 +118,7 @@ static void menuChange(SDL_Window *win, int item, int dir) {
     if (item == SET_DISPLAY || item == SET_RES) applyVideo(win);    /* also saves */
     else if (item == SET_WEATHER) { if (state != ST_TITLE) weatherReset(); }
     else {
-        if (item == SET_VSYNC) SDL_GL_SetSwapInterval(cfg.vsync);
+        if (item == SET_VSYNC) gfxVsync(cfg.vsync);
         settingsSave(CFG);
     }
     sfxClick();                                 /* lets you hear the new volume */
@@ -241,30 +241,20 @@ int main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
     inputInit();
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);        /* core profile: what Metal-backed macOS, ANGLE and drivers all offer */
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+    const char *backend = getenv("FOREST_BACKEND");              /* opengl (default) or gpu: Metal / Vulkan through SDL GPU */
+    if (backend && !gfxSelect(backend)) fprintf(stderr, "unknown FOREST_BACKEND %s: use opengl or gpu\n", backend);
     SDL_Window *win = NULL;
     /* antialiasing is fixed when the window is created; if the driver refuses it, go without */
     for (int samples = cfg.msaa ? 1 << cfg.msaa : 0; !win; samples = 0) {
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 0);
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
+        gfxPreWindow(samples);
         win = SDL_CreateWindow("DARK FOREST", WINRES[cfg.winRes][0], WINRES[cfg.winRes][1],
-                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+                               gfxWindowFlags() | SDL_WINDOW_RESIZABLE |
                                SDL_WINDOW_HIGH_PIXEL_DENSITY);   /* without it macOS caps at half resolution */
         if (!samples) break;
     }
+    if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-    SDL_GLContext glc = SDL_GL_CreateContext(win);
-    (void)glc;
-    SDL_GL_SetSwapInterval(cfg.vsync);
-#ifdef _WIN32
-    if (!glWinLoad()) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenGL 3.3 driver required", NULL);
-        return 1;
-    }
-#endif
+    gfxAttach(win);                                                /* context or device, shaders */
     const SDL_DisplayMode *dmp = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
     if (dmp) {
         SDL_DisplayMode dm = *dmp;
@@ -274,7 +264,6 @@ int main(int argc, char **argv) {
         float scale = ww > 0 ? (float)pw / ww : 1;               /* pixels per point */
         settingsScreen(dm.w, dm.h, (int)(dm.w * scale + 0.5f), (int)(dm.h * scale + 0.5f));
     }
-    gfxAttach(win);
     startHandBuild();
     if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 
@@ -405,6 +394,7 @@ int main(int argc, char **argv) {
 
         /* 3D rendering */
         gfxViewport(0, 0, rW, rH);
+        gfxFrameBegin();
         gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         gfxMatrixMode(GL_PROJECTION);
         gfxLoadIdentity();
@@ -479,7 +469,6 @@ int main(int argc, char **argv) {
             free(px);
             break;
         }
-        if (getenv("FOREST_GLERR")) for (GLenum e; (e = glGetError()) != GL_NO_ERROR;) fprintf(stderr, "GL error 0x%x\n", e);   /* debug: any API misuse shows here */
         gfxPresent();
         limitFps();
     }

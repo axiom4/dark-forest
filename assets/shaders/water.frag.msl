@@ -1,0 +1,162 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct FU
+{
+    float4x4 u_mv;
+    float4x4 u_proj;
+    float4x4 u_tm;
+    float3x3 u_nrm;
+    float4 u_lpos[5];
+    float4 u_ldif[5];
+    float4 u_lamb[5];
+    float4 u_lmamb;
+    float3 u_latt[5];
+    float4 u_lon[5];
+    float4 u_mamb;
+    float4 u_mdif;
+    float4 u_mspec;
+    float4 u_memis;
+    float u_shin;
+    float4 u_fogc;
+    float4 u_fog;
+    float4 u_f0;
+    float4 u_f1;
+    float4 u_planeS;
+    float4 u_planeT;
+    float4 u_color;
+    float4 hMap;
+    float3 eye;
+    float3 zenC;
+    float3 moonD;
+    float2 scr;
+    float time;
+    float planeY;
+    float rain;
+};
+
+struct main0_out
+{
+    float4 gfx_FragColor [[color(0)]];
+};
+
+struct main0_in
+{
+    float3 vP [[user(locn0)]];
+    float3 vW [[user(locn1)]];
+    float2 vF [[user(locn2)]];
+};
+
+static inline __attribute__((always_inline))
+float h2(thread const float2& p)
+{
+    return fract(sin(dot(p, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875);
+}
+
+static inline __attribute__((always_inline))
+float n2(thread const float2& p)
+{
+    float2 i = floor(p);
+    float2 f = fract(p);
+    f = (f * f) * (float2(3.0) - (f * 2.0));
+    float2 param = i;
+    float2 param_1 = i + float2(1.0, 0.0);
+    float2 param_2 = i + float2(0.0, 1.0);
+    float2 param_3 = i + float2(1.0);
+    return mix(mix(h2(param), h2(param_1), f.x), mix(h2(param_2), h2(param_3), f.x), f.y);
+}
+
+static inline __attribute__((always_inline))
+float rip(thread const float2& p, constant FU& _102)
+{
+    float2 param = (p * 1.7000000476837158203125) + (float2(0.2199999988079071044921875, 0.12999999523162841796875) * _102.time);
+    float2 param_1 = (p * 4.30000019073486328125) - (float2(0.310000002384185791015625, -0.23999999463558197021484375) * _102.time);
+    float2 param_2 = (p * 9.0) + (float2(-0.5, 0.4000000059604644775390625) * _102.time);
+    return ((n2(param) * 0.60000002384185791015625) + (n2(param_1) * 0.300000011920928955078125)) + (n2(param_2) * 0.119999997317790985107421875);
+}
+
+static inline __attribute__((always_inline))
+float drop(thread const float2& p, constant FU& _102)
+{
+    float2 i = floor(p);
+    float2 f = fract(p) - float2(0.5);
+    float2 param = i;
+    float h = h2(param);
+    float t = fract((_102.time * 0.89999997615814208984375) + (h * 5.0));
+    float r = length(f - ((float2(h, fract(h * 37.0)) - float2(0.5)) * 0.5)) - (t * 0.449999988079071044921875);
+    return (exp(((-r) * r) * 300.0) * (1.0 - t)) * 0.5;
+}
+
+static inline __attribute__((always_inline))
+float wav(thread const float2& p, constant FU& _102, thread float2& vF)
+{
+    float a = fract(_102.time * 0.5);
+    float b = fract((_102.time * 0.5) + 0.5);
+    float2 param = p - ((vF * a) * 2.400000095367431640625);
+    float2 param_1 = (p - ((vF * b) * 2.400000095367431640625)) + float2(5.30000019073486328125);
+    float w = mix(rip(param, _102), rip(param_1, _102), abs((a * 2.0) - 1.0));
+    if (_102.rain > 0.00999999977648258209228515625)
+    {
+        float2 param_2 = p * 1.60000002384185791015625;
+        float2 param_3 = (p * 2.2000000476837158203125) + float2(4.099999904632568359375);
+        w += (_102.rain * (drop(param_2, _102) + drop(param_3, _102)));
+    }
+    return w;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], constant FU& _102 [[buffer(0)]], texture2d<float> hTex [[texture(0)]], texture2d<float> rTex [[texture(1)]], texture2d<float> bTex [[texture(2)]], sampler hTexSmplr [[sampler(0)]], sampler rTexSmplr [[sampler(1)]], sampler bTexSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float dist = length(in.vP);
+    float sp = length(in.vF);
+    float dep = in.vW.y - ((hTex.sample(hTexSmplr, ((in.vW.xz + float2(_102.hMap.x)) * _102.hMap.y)).x * _102.hMap.z) + _102.hMap.w);
+    float2 param = in.vW.xz;
+    float c = wav(param, _102, in.vF);
+    float e = 0.0599999986588954925537109375;
+    float2 param_1 = in.vW.xz + float2(e, 0.0);
+    float2 param_2 = in.vW.xz + float2(0.0, e);
+    float2 g = float2(wav(param_1, _102, in.vF) - c, wav(param_2, _102, in.vF) - c) / float2(e);
+    float3 N = fast::normalize(float3(((-g) * (0.070000000298023223876953125 + (0.100000001490116119384765625 * sp))) / float2(1.0 + (dist * 0.07999999821186065673828125)), 1.0).xzy);
+    float3 V = fast::normalize(_102.eye - in.vW);
+    float3 R = reflect(-V, N);
+    float3 M = fast::normalize(_102.moonD);
+    float3 mc = _102.u_ldif[0].xyz;
+    float F = 0.039999999105930328369140625 + (0.959999978542327880859375 * powr(1.0 - fast::max(dot(N, V), 0.0), 5.0));
+    float2 param_3 = float2(precise::atan2(R.x, R.z) * 9.0, 3.0);
+    float tree = 0.2199999988079071044921875 + (0.2199999988079071044921875 * n2(param_3));
+    float3 sky = mix(_102.u_fogc.xyz, _102.zenC, float3(sqrt(fast::clamp(R.y, 0.0, 1.0)))) + ((mc * powr(fast::max(dot(R, M), 0.0), 6.0)) * 0.25);
+    float3 refl = mix(_102.u_fogc.xyz * 0.449999988079071044921875, sky * 1.60000002384185791015625, float3(smoothstep(tree - 0.07999999821186065673828125, tree + 0.07999999821186065673828125, R.y)));
+    if (abs(in.vW.y - _102.planeY) < 0.00999999977648258209228515625)
+    {
+        float2 off = (_102.u_nrm * (N - float3(0.0, 1.0, 0.0))).xy;
+        refl = rTex.sample(rTexSmplr, fast::clamp((float2(gl_FragCoord.x, _102.scr.y - gl_FragCoord.y) / _102.scr) + (off * 0.2199999988079071044921875), float2(0.00200000009499490261077880859375), float2(0.99800002574920654296875))).xyz * 1.25;
+    }
+    float sd = fast::max(dot(R, M), 0.0);
+    float3 spec = mc * ((powr(sd, 350.0) * 2.2000000476837158203125) + (powr(sd, 40.0) * 0.180000007152557373046875));
+    float3 Ne = fast::normalize(_102.u_nrm * N);
+    float3 Ve = fast::normalize(-in.vP);
+    float3 glow = float3(0.0);
+    for (int i = 1; i < 5; i++)
+    {
+        float3 L = _102.u_lpos[i].xyz - in.vP;
+        float d = length(L);
+        L /= float3(d);
+        float3 lc = _102.u_ldif[i].xyz / float3((_102.u_latt[i].x + (_102.u_latt[i].y * d)) + ((_102.u_latt[i].z * d) * d));
+        spec += ((lc * powr(fast::max(dot(reflect(-L, Ne), Ve), 0.0), 90.0)) * 1.60000002384185791015625);
+        glow += (lc * fast::max(dot(Ne, L), 0.0));
+    }
+    float3 body = float3(0.0199999995529651641845703125, 0.04500000178813934326171875, 0.04500000178813934326171875) * (((_102.u_lmamb.xyz * 1.5) + (mc * 0.60000002384185791015625)) + glow);
+    float foam = ((smoothstep(0.62000000476837158203125, 0.800000011920928955078125, c + (sp * 0.100000001490116119384765625)) * sp) * 0.3499999940395355224609375) + (((1.0 - smoothstep(0.0, 0.070000000298023223876953125, dep)) * smoothstep(0.3499999940395355224609375, 0.60000002384185791015625, c)) * 0.25);
+    float3 col = (mix(body, refl, float3(fast::clamp((F * 1.5) + 0.23999999463558197021484375, 0.0, 1.0))) + spec) + ((((_102.u_lmamb.xyz + (mc * 0.5)) + glow) * foam) * 0.5);
+    float a = fast::clamp(((0.3499999940395355224609375 + (dep * 1.10000002384185791015625)) + F) + foam, 0.0, 0.939999997615814208984375) * smoothstep(0.0, 0.0500000007450580596923828125, dep);
+    float f = fast::clamp((_102.u_fog.x - dist) * _102.u_fog.y, 0.0, 1.0);
+    float2 bend = (_102.u_nrm * (N - float3(0.0, 1.0, 0.0))).xy * fast::clamp(dep * 2.0, 0.0, 1.0);
+    float3 bed = bTex.sample(bTexSmplr, fast::clamp((float2(gl_FragCoord.x, _102.scr.y - gl_FragCoord.y) / _102.scr) + (bend * 0.119999997317790985107421875), float2(0.00200000009499490261077880859375), float2(0.99800002574920654296875))).xyz;
+    out.gfx_FragColor = float4(mix(bed, mix(_102.u_fogc.xyz, col, float3(f)), float3(a)), 1.0);
+    return out;
+}
+

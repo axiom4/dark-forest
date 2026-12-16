@@ -1,0 +1,117 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct VU
+{
+    float4x4 u_mv;
+    float4x4 u_proj;
+    float4x4 u_tm;
+    float3x3 u_nrm;
+    float4 u_lpos[5];
+    float4 u_ldif[5];
+    float4 u_lamb[5];
+    float4 u_lmamb;
+    float3 u_latt[5];
+    float4 u_lon[5];
+    float4 u_mamb;
+    float4 u_mdif;
+    float4 u_mspec;
+    float4 u_memis;
+    float u_shin;
+    float4 u_fogc;
+    float4 u_fog;
+    float4 u_f0;
+    float4 u_f1;
+    float4 u_planeS;
+    float4 u_planeT;
+    float4 u_color;
+    float4x4 invV;
+    float texGen;
+    float sway;
+    float time;
+    float2 wind;
+    float4 press[24];
+};
+
+struct main0_out
+{
+    float3 vP [[user(locn0)]];
+    float3 vN [[user(locn1)]];
+    float3 vW [[user(locn2)]];
+    float3 vO [[user(locn3)]];
+    float3 vNO [[user(locn4)]];
+    float4 vC [[user(locn5)]];
+    float4 vTC [[user(locn6)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float3 a_pos [[attribute(0)]];
+    float3 a_nrm [[attribute(1)]];
+    float4 a_col [[attribute(2)]];
+    float3 a_tc [[attribute(3)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant VU& _25 [[buffer(0)]])
+{
+    main0_out out = {};
+    float4 e = _25.u_mv * float4(in.a_pos, 1.0);
+    out.vP = e.xyz;
+    out.vN = _25.u_nrm * in.a_nrm;
+    float4 _63;
+    if (in.a_col.w < 0.0)
+    {
+        _63 = _25.u_color;
+    }
+    else
+    {
+        _63 = in.a_col;
+    }
+    out.vC = _63;
+    out.vO = in.a_pos;
+    out.vNO = in.a_nrm;
+    out.vW = (_25.invV * e).xyz;
+    float flex = in.a_tc.z;
+    if ((_25.sway > 0.5) && (flex > 0.0))
+    {
+        float2 d = (_25.wind * (0.02199999988079071044921875 + (0.01400000043213367462158203125 * sin((_25.time * 2.2999999523162841796875) + dot(out.vW.xz, float2(0.89999997615814208984375, 0.699999988079071044921875)))))) + (float2(sin(((_25.time * 1.7000000476837158203125) + (out.vW.x * 1.2999999523162841796875)) + out.vW.z), cos((_25.time * 1.39999997615814208984375) + (out.vW.z * 1.10000002384185791015625))) * 0.070000000298023223876953125);
+        float crush = 0.0;
+        for (int i = 0; i < 24; i++)
+        {
+            if (_25.press[i].w <= 0.0)
+            {
+                continue;
+            }
+            float2 r = out.vW.xz - _25.press[i].xy;
+            float l = length(r);
+            float k = _25.press[i].w * fast::max(1.0 - (l / _25.press[i].z), 0.0);
+            d += (((r / float2(l + 0.0500000007450580596923828125)) * k) * 1.39999997615814208984375);
+            crush = fast::max(crush, fast::min(k * 1.7999999523162841796875, 1.0));
+        }
+        float far = length(d);
+        if (far > 1.10000002384185791015625)
+        {
+            d *= (1.10000002384185791015625 / far);
+        }
+        float3 mv = float3(d.x, -fast::min((crush * 0.800000011920928955078125) + (dot(d, d) * 0.300000011920928955078125), 0.85000002384185791015625), d.y) * flex;
+        out.vW += mv;
+        float4 _263 = e;
+        float3 _265 = _263.xyz + (transpose(float3x3(_25.invV[0].xyz, _25.invV[1].xyz, _25.invV[2].xyz)) * mv);
+        e.x = _265.x;
+        e.y = _265.y;
+        e.z = _265.z;
+        out.vP = e.xyz;
+    }
+    float4 tc = float4(in.a_tc, 1.0);
+    if (_25.texGen > 0.5)
+    {
+        tc = float4(dot(float4(in.a_pos, 1.0), _25.u_planeS), dot(float4(in.a_pos, 1.0), _25.u_planeT), 0.0, 1.0);
+    }
+    out.vTC = _25.u_tm * tc;
+    out.gl_Position = _25.u_proj * e;
+    return out;
+}
+

@@ -1,0 +1,215 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct FU
+{
+    float4x4 u_mv;
+    float4x4 u_proj;
+    float4x4 u_tm;
+    float3x3 u_nrm;
+    float4 u_lpos[5];
+    float4 u_ldif[5];
+    float4 u_lamb[5];
+    float4 u_lmamb;
+    float3 u_latt[5];
+    float4 u_lon[5];
+    float4 u_mamb;
+    float4 u_mdif;
+    float4 u_mspec;
+    float4 u_memis;
+    float u_shin;
+    float4 u_fogc;
+    float4 u_fog;
+    float4 u_f0;
+    float4 u_f1;
+    float4 u_planeS;
+    float4 u_planeT;
+    float4 u_color;
+    packed_float3 upE;
+    float unlit;
+    float time;
+    float mistK;
+    float obj;
+    float tri;
+    float wet;
+    float snow;
+    float env;
+    float2 mistOff;
+    float4 hMap;
+};
+
+struct main0_out
+{
+    float4 gfx_FragColor [[color(0)]];
+};
+
+struct main0_in
+{
+    float3 vP [[user(locn0)]];
+    float3 vN [[user(locn1)]];
+    float3 vW [[user(locn2)]];
+    float3 vO [[user(locn3)]];
+    float3 vNO [[user(locn4)]];
+    float4 vC [[user(locn5)]];
+    float4 vTC [[user(locn6)]];
+};
+
+static inline __attribute__((always_inline))
+float h2(thread const float2& p)
+{
+    return fract(sin(dot(p, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875);
+}
+
+static inline __attribute__((always_inline))
+float n2(thread const float2& p)
+{
+    float2 i = floor(p);
+    float2 f = fract(p);
+    f = (f * f) * (float2(3.0) - (f * 2.0));
+    float2 param = i;
+    float2 param_1 = i + float2(1.0, 0.0);
+    float2 param_2 = i + float2(0.0, 1.0);
+    float2 param_3 = i + float2(1.0);
+    return mix(mix(h2(param), h2(param_1), f.x), mix(h2(param_2), h2(param_3), f.x), f.y);
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], constant FU& _96 [[buffer(0)]], texture2d<float> tex [[texture(0)]], texture2d<float> hTex [[texture(1)]], sampler texSmplr [[sampler(0)]], sampler hTexSmplr [[sampler(1)]])
+{
+    main0_out out = {};
+    float dist = length(in.vP);
+    float f = fast::clamp((_96.u_fog.x - dist) * _96.u_fog.y, 0.0, 1.0);
+    if (_96.unlit > 0.5)
+    {
+        float3 _122;
+        if (_96.unlit > 1.5)
+        {
+            _122 = float3(0.0);
+        }
+        else
+        {
+            _122 = _96.u_fogc.xyz;
+        }
+        float3 fc = _122;
+        if (in.vC.w <= _96.u_f1.z)
+        {
+            discard_fragment();
+        }
+        out.gfx_FragColor = float4(mix(fc, in.vC.xyz, float3(f)), in.vC.w);
+        return out;
+    }
+    float4 base = in.vC * tex.sample(texSmplr, in.vTC.xy);
+    float gloss = 1.0;
+    if (_96.tri > 0.0)
+    {
+        float3 o = (_96.u_tm * float4(in.vO, 1.0)).xyz;
+        float3 w = powr(abs(fast::normalize(float3x3(_96.u_tm[0].xyz, _96.u_tm[1].xyz, _96.u_tm[2].xyz) * in.vNO)), float3(4.0));
+        w /= float3((w.x + w.y) + w.z);
+        float3 t = ((tex.sample(texSmplr, (o.zy * _96.tri)).xyz * w.x) + (tex.sample(texSmplr, (o.xz * _96.tri)).xyz * w.y)) + (tex.sample(texSmplr, (o.xy * _96.tri)).xyz * w.z);
+        base = float4((in.vC.xyz * t) * 2.0, in.vC.w);
+        gloss = fast::clamp(((t.z * 2.0) - 0.550000011920928955078125) * 2.0, 0.0, 1.2999999523162841796875);
+    }
+    float2 param = in.vW.xz * 0.070000000298023223876953125;
+    float2 param_1 = (in.vW.xz * 0.23000000417232513427734375) + float2(7.0);
+    float mac = (n2(param) * 0.60000002384185791015625) + (n2(param_1) * 0.4000000059604644775390625);
+    if (_96.obj < 0.5)
+    {
+        float4 _311 = base;
+        float3 _313 = _311.xyz * (0.800000011920928955078125 + (0.4000000059604644775390625 * mac));
+        base.x = _313.x;
+        base.y = _313.y;
+        base.z = _313.z;
+    }
+    float3 N = fast::normalize(in.vN);
+    float3 V = fast::normalize(-in.vP);
+    bool _331 = dot(N, V) < 0.0;
+    bool _342;
+    if (_331)
+    {
+        _342 = dot(N, float3(_96.upE)) < 0.980000019073486328125;
+    }
+    else
+    {
+        _342 = _331;
+    }
+    if (_342)
+    {
+        N = -N;
+    }
+    float3 amb = _96.u_lmamb.xyz;
+    float up = dot(N, float3(_96.upE));
+    float sn = (_96.snow * smoothstep(0.5, 0.89999997615814208984375, up)) * smoothstep(0.25, 0.75, mac + (_96.snow * 0.5));
+    float4 _374 = base;
+    float3 _381 = mix(_374.xyz, float3(0.800000011920928955078125, 0.839999973773956298828125, 0.920000016689300537109375), float3(sn));
+    base.x = _381.x;
+    base.y = _381.y;
+    base.z = _381.z;
+    float wetK = _96.wet * (1.0 - sn);
+    float4 _399 = base;
+    float3 _401 = _399.xyz * (1.0 - (0.3499999940395355224609375 * wetK));
+    base.x = _401.x;
+    base.y = _401.y;
+    base.z = _401.z;
+    float3 lit = mix(amb * float3(0.5, 0.439999997615814208984375, 0.37999999523162841796875), amb * float3(0.980000019073486328125, 1.03999996185302734375, 1.15999996662139892578125), float3(0.5 + (0.5 * up)));
+    float3 Lm = fast::normalize(_96.u_lpos[0].xyz);
+    float3 mc = _96.u_ldif[0].xyz;
+    lit += (mc * fast::max((dot(N, Lm) + 0.300000011920928955078125) / 1.2999999523162841796875, 0.0));
+    float shM = 18.0;
+    float shL = 24.0;
+    float3 kM = float3(0.100000001490116119384765625);
+    float3 kL = float3(0.300000011920928955078125);
+    if (_96.obj > 0.5)
+    {
+        float _464 = fast::max(_96.u_shin, 1.0);
+        shL = _464;
+        shM = _464;
+        kM = _96.u_mspec.xyz * 1.60000002384185791015625;
+        kL = _96.u_mspec.xyz * 1.2000000476837158203125;
+    }
+    shM = mix(shM, 70.0, wetK);
+    shL = mix(shL, 80.0, wetK);
+    kM += (float3(0.60000002384185791015625) * wetK);
+    kL += (float3(0.800000011920928955078125) * wetK);
+    float3 spec = (mc * powr(fast::max(dot(reflect(-Lm, N), V), 0.0), shM)) * kM;
+    for (int i = 1; i < 5; i++)
+    {
+        float3 L = _96.u_lpos[i].xyz - in.vP;
+        float d = length(L);
+        L /= float3(d);
+        float att = 1.0 / ((_96.u_latt[i].x + (_96.u_latt[i].y * d)) + ((_96.u_latt[i].z * d) * d));
+        float3 c = _96.u_ldif[i].xyz * att;
+        lit += (c * fast::max(dot(N, L), 0.0));
+        spec += ((c * powr(fast::max(dot(reflect(-L, N), V), 0.0), shL)) * kL);
+    }
+    if (_96.obj > 0.5)
+    {
+        lit = fast::min(lit, float3(1.14999997615814208984375));
+        spec = fast::min(spec, float3(0.60000002384185791015625)) * gloss;
+    }
+    float rim = powr(1.0 - fast::max(dot(N, V), 0.0), 3.0) * (1.0 - abs(up));
+    float3 col = (((base.xyz * lit) + (spec * (float3(0.4000000059604644775390625) + base.xyz))) + (((mc * rim) * (float3(0.1500000059604644775390625) + base.xyz)) * 0.449999988079071044921875)) + _96.u_memis.xyz;
+    if (_96.env > 0.0)
+    {
+        float3 R = reflect(-V, N);
+        float m = fast::max(dot(R, Lm), 0.0);
+        float3 sky = mix(float3(0.0350000001490116119384765625, 0.0280000008642673492431640625, 0.02199999988079071044921875), (_96.u_fogc.xyz * 1.7000000476837158203125) + (amb * 0.449999988079071044921875), float3(smoothstep(-0.3499999940395355224609375, 0.550000011920928955078125, dot(R, float3(_96.upE))))) + (mc * ((powr(m, 14.0) * 1.2999999523162841796875) + (0.300000011920928955078125 * smoothstep(0.699999988079071044921875, 0.949999988079071044921875, m))));
+        float fr = 0.300000011920928955078125 + (0.699999988079071044921875 * powr(1.0 - fast::max(dot(N, V), 0.0), 3.0));
+        col += ((sky * ((fr * _96.env) * gloss)) + ((amb * base.xyz) * 0.180000007152557373046875));
+    }
+    col = mix(_96.u_fogc.xyz, col, float3(f));
+    float gY = (hTex.sample(hTexSmplr, ((in.vW.xz + float2(_96.hMap.x)) * _96.hMap.y)).x * _96.hMap.z) + _96.hMap.w;
+    float2 param_2 = (in.vW.xz - _96.mistOff) * 0.119999997317790985107421875;
+    float wisp = 0.550000011920928955078125 + (0.449999988079071044921875 * n2(param_2));
+    float hm = ((exp((-fast::max(in.vW.y - gY, 0.0)) * 1.2000000476837158203125) * (1.0 - exp((-dist) * 0.070000000298023223876953125))) * _96.mistK) * wisp;
+    col = mix(col, (_96.u_fogc.xyz * 1.5) + float3(0.0199999995529651641845703125, 0.02999999932944774627685546875, 0.02999999932944774627685546875), float3(fast::clamp(hm, 0.0, 0.64999997615814208984375)));
+    if (base.w <= _96.u_f1.z)
+    {
+        discard_fragment();
+    }
+    out.gfx_FragColor = float4(col, base.w);
+    return out;
+}
+

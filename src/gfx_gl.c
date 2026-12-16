@@ -20,8 +20,26 @@ static SDL_Window *window;
 static GLuint vboImm, vboIdx, curProg;
 static RState applied;
 
+static void glPre(int samples) {
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);        /* core profile: what Metal-backed macOS, ANGLE and drivers all offer */
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 0);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
+}
+static void glVsync(int on) { SDL_GL_SetSwapInterval(on); }
+
 static int glInit(SDL_Window *win) {
     window = win;
+    if (!SDL_GL_CreateContext(win)) { fprintf(stderr, "gl: %s\n", SDL_GetError()); return 0; }
+    SDL_GL_SetSwapInterval(cfg.vsync);
+#ifdef _WIN32
+    if (!glWinLoad()) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenGL 3.3 driver required", NULL);
+        return 0;
+    }
+#endif
     glGenBuffers(1, &vboImm);
     glEnable(GL_PROGRAM_POINT_SIZE);
     GLuint vao;                                  /* core profile: attributes need a vertex array object */
@@ -33,7 +51,10 @@ static int glInit(SDL_Window *win) {
     return 1;
 }
 static void glFrameBegin(void) {}
-static void glPresent(void) { SDL_GL_SwapWindow(window); }
+static void glPresent(void) {
+    if (getenv("FOREST_GLERR")) for (GLenum e; (e = glGetError()) != GL_NO_ERROR;) fprintf(stderr, "GL error 0x%x\n", e);   /* debug: any API misuse shows here */
+    SDL_GL_SwapWindow(window);
+}
 
 static GLuint compile(GLenum type, const char *head, const char *src, const char *name) {
     const char *parts[2] = {head, src};
@@ -182,9 +203,11 @@ static void glTexCp(GLuint t, int xo, int yo, int x, int y, int w, int h) {
 static void glPixStore(GLenum p, int v) { glPixelStorei(p, v); }
 
 const GfxBE gfxGL = {
-    "opengl", glInit, glFrameBegin, glPresent,
-    glProgram, glUse, glULoc, glUni,
-    glStream, glMeshBuild, glMeshDraw, glMeshFree, glArrays, glElements,
-    glClr, glRead,
-    glTexNew, glActiveTex, glTexBindF, glTexImg, glTexPar, glTexMipF, glTexCp, glPixStore,
+    .name = "opengl", .windowFlags = SDL_WINDOW_OPENGL, .preWindow = glPre, .clip01 = 0, .vsync = glVsync,
+    .init = glInit, .frameBegin = glFrameBegin, .present = glPresent,
+    .program = glProgram, .use = glUse, .uloc = glULoc, .uni = glUni,
+    .stream = glStream, .meshBuild = glMeshBuild, .meshDraw = glMeshDraw, .meshFree = glMeshFree, .arrays = glArrays, .elements = glElements,
+    .clear = glClr, .readPixels = glRead,
+    .texNew = glTexNew, .activeTex = glActiveTex, .texBind = glTexBindF, .texImage = glTexImg,
+    .texParam = glTexPar, .texMip = glTexMipF, .texCopy = glTexCp, .pixelStore = glPixStore,
 };

@@ -1,0 +1,169 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct VU
+{
+    float4x4 u_mv;
+    float4x4 u_proj;
+    float4x4 u_tm;
+    float3x3 u_nrm;
+    float4 u_lpos[5];
+    float4 u_ldif[5];
+    float4 u_lamb[5];
+    float4 u_lmamb;
+    float3 u_latt[5];
+    float4 u_lon[5];
+    float4 u_mamb;
+    float4 u_mdif;
+    float4 u_mspec;
+    float4 u_memis;
+    float u_shin;
+    float4 u_fogc;
+    float4 u_fog;
+    float4 u_f0;
+    float4 u_f1;
+    float4 u_planeS;
+    float4 u_planeT;
+    float4 u_color;
+};
+
+struct main0_out
+{
+    float4 vC [[user(locn0)]];
+    float4 vCb [[user(locn1)]];
+    float3 vT [[user(locn2)]];
+    float vFz [[user(locn3)]];
+    float4 gl_Position [[position]];
+    float gl_PointSize [[point_size]];
+};
+
+struct main0_in
+{
+    float3 a_pos [[attribute(0)]];
+    float3 a_nrm [[attribute(1)]];
+    float4 a_col [[attribute(2)]];
+    float3 a_tc [[attribute(3)]];
+};
+
+static inline __attribute__((always_inline))
+void lightAt(thread const int& i, thread const float3& n, thread const float3& e, thread const float4& amb, thread const float4& dif, thread float3& acc, constant VU& _33)
+{
+    if (_33.u_lon[i].x < 0.5)
+    {
+        return;
+    }
+    float3 L = _33.u_lpos[i].xyz - (e * _33.u_lpos[i].w);
+    float d = length(L);
+    float _68;
+    if (_33.u_lpos[i].w > 0.5)
+    {
+        _68 = 1.0 / ((_33.u_latt[i].x + (_33.u_latt[i].y * d)) + ((_33.u_latt[i].z * d) * d));
+    }
+    else
+    {
+        _68 = 1.0;
+    }
+    float att = _68;
+    L = fast::normalize(L);
+    float nl = dot(n, L);
+    float3 c = (_33.u_lamb[i].xyz * amb.xyz) + ((_33.u_ldif[i].xyz * dif.xyz) * fast::max(nl, 0.0));
+    if ((nl > 0.0) && (i == 0))
+    {
+        c += (_33.u_mspec.xyz * powr(fast::max(dot(n, fast::normalize(L + float3(0.0, 0.0, 1.0))), 0.0), _33.u_shin));
+    }
+    acc += (c * att);
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], constant VU& _33 [[buffer(0)]])
+{
+    main0_out out = {};
+    float4 p = float4(in.a_pos, 1.0);
+    float4 e = _33.u_mv * p;
+    out.gl_Position = _33.u_proj * e;
+    out.gl_PointSize = _33.u_f1.w;
+    out.vFz = abs(e.z);
+    float4 _196;
+    if (in.a_col.w < 0.0)
+    {
+        _196 = _33.u_color;
+    }
+    else
+    {
+        _196 = in.a_col;
+    }
+    float4 col = _196;
+    float4 tc = float4(in.a_tc, 1.0);
+    if (_33.u_f1.x > 0.5)
+    {
+        tc = float4(dot(p, _33.u_planeS), dot(p, _33.u_planeT), 0.0, 1.0);
+    }
+    out.vT = (_33.u_tm * tc).xyz;
+    if (_33.u_f0.x > 0.5)
+    {
+        float3 n = fast::normalize(_33.u_nrm * in.a_nrm);
+        float4 _255;
+        if (_33.u_f0.w > 0.5)
+        {
+            _255 = col;
+        }
+        else
+        {
+            _255 = _33.u_mamb;
+        }
+        float4 amb = _255;
+        float4 _268;
+        if (_33.u_f0.w > 0.5)
+        {
+            _268 = col;
+        }
+        else
+        {
+            _268 = _33.u_mdif;
+        }
+        float4 dif = _268;
+        float3 f = _33.u_memis.xyz + (_33.u_lmamb.xyz * amb.xyz);
+        float3 b = f;
+        for (int i = 0; i < 5; i++)
+        {
+            int param = i;
+            float3 param_1 = n;
+            float3 param_2 = e.xyz;
+            float4 param_3 = amb;
+            float4 param_4 = dif;
+            float3 param_5 = f;
+            lightAt(param, param_1, param_2, param_3, param_4, param_5, _33);
+            f = param_5;
+            int param_6 = i;
+            float3 param_7 = -n;
+            float3 param_8 = e.xyz;
+            float4 param_9 = amb;
+            float4 param_10 = dif;
+            float3 param_11 = b;
+            lightAt(param_6, param_7, param_8, param_9, param_10, param_11, _33);
+            b = param_11;
+        }
+        out.vC = float4(fast::clamp(f, float3(0.0), float3(1.0)), fast::clamp(dif.w, 0.0, 1.0));
+        float4 _349;
+        if (_33.u_f1.y > 0.5)
+        {
+            _349 = float4(fast::clamp(b, float3(0.0), float3(1.0)), out.vC.w);
+        }
+        else
+        {
+            _349 = out.vC;
+        }
+        out.vCb = _349;
+    }
+    else
+    {
+        float4 _369 = fast::clamp(col, float4(0.0), float4(1.0));
+        out.vCb = _369;
+        out.vC = _369;
+    }
+    return out;
+}
+

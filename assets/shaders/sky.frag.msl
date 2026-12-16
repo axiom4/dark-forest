@@ -1,0 +1,133 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct FU
+{
+    float4x4 u_mv;
+    float4x4 u_proj;
+    float4x4 u_tm;
+    float3x3 u_nrm;
+    float4 u_lpos[5];
+    float4 u_ldif[5];
+    float4 u_lamb[5];
+    float4 u_lmamb;
+    float3 u_latt[5];
+    float4 u_lon[5];
+    float4 u_mamb;
+    float4 u_mdif;
+    float4 u_mspec;
+    float4 u_memis;
+    float u_shin;
+    float4 u_fogc;
+    float4 u_fog;
+    float4 u_f0;
+    float4 u_f1;
+    float4 u_planeS;
+    float4 u_planeT;
+    float4 u_color;
+    float3 fogC;
+    float3 zenC;
+    float3 moonD;
+    packed_float3 moonC;
+    float time;
+    float flash;
+    float cloudOnly;
+    float cover;
+    float2 cloudOff;
+};
+
+struct main0_out
+{
+    float4 gfx_FragColor [[color(0)]];
+};
+
+struct main0_in
+{
+    float3 vD [[user(locn0)]];
+};
+
+static inline __attribute__((always_inline))
+float h2(thread const float2& p)
+{
+    return fract(sin(dot(p, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875);
+}
+
+static inline __attribute__((always_inline))
+float n2(thread const float2& p)
+{
+    float2 i = floor(p);
+    float2 f = fract(p);
+    f = (f * f) * (float2(3.0) - (f * 2.0));
+    float2 param = i;
+    float2 param_1 = i + float2(1.0, 0.0);
+    float2 param_2 = i + float2(0.0, 1.0);
+    float2 param_3 = i + float2(1.0);
+    return mix(mix(h2(param), h2(param_1), f.x), mix(h2(param_2), h2(param_3), f.x), f.y);
+}
+
+static inline __attribute__((always_inline))
+float fbm(thread float2& p)
+{
+    float s = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++)
+    {
+        float2 param = p;
+        s += (a * n2(param));
+        p = (p * 2.0299999713897705078125) + float2(17.0);
+        a *= 0.5;
+    }
+    return s;
+}
+
+static inline __attribute__((always_inline))
+float h3(thread const float3& p)
+{
+    return fract(sin(dot(p, float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], constant FU& _151 [[buffer(0)]])
+{
+    main0_out out = {};
+    float3 d = fast::normalize(in.vD);
+    float md = fast::max(dot(d, _151.moonD), 0.0);
+    float dens = 0.0;
+    float3 cc = float3(0.0);
+    if (d.y > 0.0)
+    {
+        float2 uv = ((d.xz / float2(d.y + 0.1500000059604644775390625)) * 1.2000000476837158203125) + _151.cloudOff;
+        float2 param = uv;
+        float _185 = fbm(param);
+        float2 param_1 = (uv * 3.099999904632568359375) - float2(_151.time * 0.00999999977648258209228515625);
+        float _200 = fbm(param_1);
+        float c = (_185 * 0.75) + (_200 * 0.25);
+        dens = smoothstep(0.4199999868869781494140625 - (0.300000011920928955078125 * _151.cover), 0.7799999713897705078125 - (0.300000011920928955078125 * _151.cover), c);
+        dens = mix(dens, 1.0, (_151.cover * _151.cover) * 0.60000002384185791015625) * smoothstep(0.0, 0.25, d.y);
+        float edge = smoothstep(0.7799999713897705078125, 0.4199999868869781494140625, c);
+        cc = ((_151.fogC * 0.550000011920928955078125) + (float3(_151.moonC) * (0.0500000007450580596923828125 + ((powr(md, 4.0) * 0.550000011920928955078125) * (0.5 + edge))))) + float3(_151.flash * 0.89999997615814208984375);
+    }
+    if (_151.cloudOnly > 0.5)
+    {
+        out.gfx_FragColor = float4(cc, dens * (0.75 + (0.20000000298023223876953125 * _151.cover)));
+        return out;
+    }
+    float3 sky = mix(_151.fogC, _151.zenC, float3(sqrt(fast::clamp(d.y, 0.0, 1.0)))) + float3(_151.flash * 0.3499999940395355224609375);
+    sky += (float3(_151.moonC) * ((powr(md, 5.0) * 0.0900000035762786865234375) + (powr(md, 60.0) * 0.300000011920928955078125)));
+    float3 q = d * 160.0;
+    float3 cell = floor(q);
+    float3 param_2 = cell;
+    float hs = h3(param_2);
+    if (hs > 0.97500002384185791015625)
+    {
+        float s = 1.0 - smoothstep(0.0500000007450580596923828125, 0.319999992847442626953125, length(fract(q) - float3(0.5)));
+        float tw = 0.550000011920928955078125 + (0.449999988079071044921875 * sin((_151.time * (1.0 + (hs * 4.0))) + (hs * 90.0)));
+        sky += ((((((float3(0.800000011920928955078125, 0.85000002384185791015625, 1.0) * s) * tw) * (hs - 0.97500002384185791015625)) * 40.0) * smoothstep(0.02999999932944774627685546875, 0.300000011920928955078125, d.y)) * (1.0 - _151.cover));
+    }
+    out.gfx_FragColor = float4(mix(sky, cc, float3(dens * 0.85000002384185791015625)), 1.0);
+    return out;
+}
+

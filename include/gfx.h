@@ -116,6 +116,10 @@
 #endif
 
 void gfxInit(void);
+void gfxVsync(int on);
+int gfxSelect(const char *name);                   /* "opengl" or "gpu", before the window exists */
+SDL_WindowFlags gfxWindowFlags(void);
+void gfxPreWindow(int samples);
 void gfxPresent(void);                             /* end of frame */
 void gfxFrameBegin(void);
 void gfxEnable(GLenum cap);                        /* lighting, fog, tex2d, alpha test, light N, texgen: shim state; the rest: GL */

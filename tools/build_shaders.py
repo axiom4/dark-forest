@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Build the shaders for the GPU backends (Metal, Vulkan) from the GLSL embedded in the sources.
+
+The game keeps one GLSL source per program (the OpenGL one, in src/gfx.c and src/world.c). This script
+rewrites it as Vulkan GLSL (uniform blocks, explicit locations), compiles it to SPIR-V with glslang and
+translates that to Metal with spirv-cross. For each program it writes into assets/shaders/:
+  NAME.vert.spv NAME.frag.spv NAME.vert.msl NAME.frag.msl NAME.json (where each uniform lives)
+Usage: tools/build_shaders.py            (needs glslang and spirv-cross)
+"""
+import json, os, re, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "assets", "shaders")
+
+def c_strings(text, name):
+    """the concatenated string literals of `static const char *NAME = "..." "...";`"""
+    m = re.search(r'(?:static const char \*|#define )%s\b\s*=?(.*?)(?:;\n|\n\n)' % name, text, re.S)
+    if not m:
+        sys.exit("shader source %s not found" % name)
+    lit = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
+    return "".join(l.encode().decode("unicode_escape") for l in lit)
+
+def common():
+    t = open(os.path.join(ROOT, "src/gfx_gl.c")).read()
+    m = re.search(r'#define GLSL_COMMON(.*?)\n#define VS_HEAD', t, re.S)
+    return "".join(l.encode().decode("unicode_escape") for l in re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1)))
+
+PROGRAMS = {
+    "uber": ("src/gfx.c", "UBER_VS", "UBER_FS"),
+    "world": ("src/world.c", "WORLD_VS", "WORLD_FS"),
+    "water": ("src/world.c", "WATER_VS", "WATER_FS"),
+    "sky": ("src/world.c", "SKY_VS", "SKY_FS"),
+}
+ATTRS = "layout(location=0) in vec3 a_pos;\nlayout(location=1) in vec3 a_nrm;\nlayout(location=2) in vec4 a_col;\nlayout(location=3) in vec3 a_tc;\n"
+
+def convert(body, stage, locs):
+    src = common() + body
+    uniforms, samplers, varyings = [], [], []
+    def grab_uniform(m):
+        typ = m.group(1)
+        for d in m.group(2).split(","):
+            d = d.strip()
+            (samplers if typ.startswith("sampler") else uniforms).append((typ, d))
+        return ""
+    src = src.replace('gl_FragCoord.xy / scr', 'vec2(gl_FragCoord.x, scr.y - gl_FragCoord.y) / scr')   # Vulkan/Metal window origin is top-left
+    src = re.sub(r'uniform\s+(\w+)\s+([^;]+);', grab_uniform, src)
+    def grab_varying(m):
+        typ = m.group(1)
+        for d in m.group(2).split(","):
+            varyings.append((typ, d.strip()))
+        return ""
+    src = re.sub(r'varying\s+(\w+)\s+([^;]+);', grab_varying, src)
+    seen, uu = set(), []
+    for t, d in uniforms:
+        if d not in seen: seen.add(d); uu.append((t, d))
+    vs = stage == "vert"
+    out = "#version 450\n#define tex2D texture\n"
+    if uu:
+        out += "layout(std140, set=%d, binding=0) uniform %s {\n" % (1 if vs else 3, "VU" if vs else "FU")
+        out += "".join("  %s %s;\n" % (t, d) for t, d in uu) + "};\n"
+    for i, (t, d) in enumerate(samplers):
+        out += "layout(set=%d, binding=%d) uniform %s %s;\n" % (0 if vs else 2, i, t, d)
+    if vs:
+        out += ATTRS
+        for t, d in varyings:
+            locs.setdefault(d, len(locs))
+            out += "layout(location=%d) out %s %s;\n" % (locs[d], t, d)
+    else:
+        for t, d in varyings:
+            out += "layout(location=%d) in %s %s;\n" % (locs[d], t, d)
+        out += "layout(location=0) out vec4 gfx_FragColor;\n"
+    return out + src, [d for t, d in samplers]
+
+def run(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode:
+        sys.exit("%s\n%s%s" % (" ".join(cmd), r.stdout, r.stderr))
+    return r.stdout
+
+def reflect(spv):
+    d = json.loads(run(["spirv-cross", spv, "--reflect"]))
+    members = {}
+    for ubo in d.get("ubos", []):
+        for m in d["types"][ubo["type"]]["members"]:
+            members[m["name"]] = {"off": m["offset"], "type": m["type"], "stride": m.get("array_stride", m.get("matrix_stride", 0)),
+                                  "n": (m.get("array") or [1])[0]}
+    size = d["ubos"][0]["block_size"] if d.get("ubos") else 0
+    return {"size": size, "members": members}
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    tmp = tempfile.mkdtemp()
+    for name, (path, vsn, fsn) in PROGRAMS.items():
+        text = open(os.path.join(ROOT, path)).read()
+        info, locs = {}, {}
+        for stage, sym in (("vert", vsn), ("frag", fsn)):
+            glsl, samplers = convert(c_strings(text, sym), stage, locs)
+            f = os.path.join(tmp, "%s.%s" % (name, stage))
+            open(f, "w").write(glsl)
+            spv = os.path.join(OUT, "%s.%s.spv" % (name, stage))
+            run(["glslang", "-V", f, "-o", spv])
+            open(os.path.join(OUT, "%s.%s.msl" % (name, stage)), "w").write(run(["spirv-cross", spv, "--msl", "--msl-version", "20000"]))
+            info[stage] = reflect(spv)
+            info[stage]["samplers"] = samplers
+        json.dump(info, open(os.path.join(OUT, name + ".json"), "w"), indent=1)
+        print("shader", name, "ok")
+
+main()
