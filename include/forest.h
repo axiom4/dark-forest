@@ -327,6 +327,7 @@ void textGhost(float xc, float y, int s, const char *str);        /* centered, w
 void textC(float xc, float y, int s, const char *str);
 
 /* audio.c — synthesized sound effects */
+void audioLoad(void);              /* loads assets/audio, before the device is opened */
 void audioCB(void *u, Uint8 *stream, int len);
 extern SDL_AudioDeviceID audioDev;
 void sfxShot(void);

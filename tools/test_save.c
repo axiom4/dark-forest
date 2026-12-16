@@ -35,8 +35,9 @@ int main(void) {
 
     /* cut short, then nonsense: refused, the game stays as it is */
     static const char *const BAD[] = {"darkforest-save 1\nlevel 0\nhealth 50\n", "hello\n",
-        "darkforest-save 1\nlevel 99\nhealth 50\ntime 0 0\nplayer 8 8 0 0\nammo 1 1 1 1\nweapon 1 0\nhorde 0\nend\n"};
-    for (int k = 0; k < 3; k++) {
+        "darkforest-save 1\nlevel 99\nhealth 50\ntime 0 0\nplayer 8 8 0 0\nammo 1 1 1 1\nweapon 1 0\nhorde 0\nend\n",
+        "darkforest-save 1\nlevel 0\nhealth 50\ntime 0 0\nplayer 8 8 0 0\nammo inf 1 1 1\nweapon 1 0\nhorde 0\nend\n"};   /* inf is a float too */
+    for (int k = 0; k < 4; k++) {
         FILE *f = fopen("build/test_save1.sav", "w");
         fputs(BAD[k], f);
         fclose(f);

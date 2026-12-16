@@ -8,7 +8,7 @@ legacy OpenGL. Free the souls and find the portal.
 - Ghouls, brutes, zombie dogs, wraiths, crows and vampire bats
 - Axe, pistol and double-barrel shotgun
 - Dynamic weather: fog, rain, storms and snow
-- All sound synthesized at run time, with spatial audio
+- Sounds and music are WAV files in assets/audio (made by `make audio` from the synthesizer in tools/audio_synth.c), played with spatial audio
 - Maps and monsters are plain text files you can edit
 
 ## Build

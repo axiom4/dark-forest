@@ -188,6 +188,7 @@ GLuint objList(const char *name) {
     glEndList();
     objFree(&o);
     if (ncache < 64) { snprintf(cache[ncache].name, 32, "%s", name); cache[ncache++].list = l; }
+    else fprintf(stderr, "objmesh: list cache full (64), raise it\n");
     return l;
 }
 #endif

@@ -2,8 +2,7 @@
  * SDL2 + legacy OpenGL; textures/models in assets/, synthesized audio.
  *
  * WASD = move | SHIFT = sprint | MOUSE = look | CLICK / CTRL = fire
- * SPACE = jump | R = reload (when dead: restart) | 1/2/3 or wheel = weapon
- * 1/2/3 or wheel = switch weapon | ESC = pause | R = restart
+ * SPACE = jump | R = reload (when dead: restart) | 1/2/3 or wheel = switch weapon | ESC = pause
  * F11 / ALT+ENTER = fullscreen | F10 = change resolution
  * Title and pause menus: arrows + ENTER or mouse, ESC goes back
  *
@@ -184,6 +183,12 @@ static void limitFps(void) {
 
 float viewTan = 0.7673f;                     /* tan(37.5°), see forest.h */
 
+/* retry after dying, or a new run after the end */
+static void restartRun(void) {
+    if (state == ST_WIN) { level = 0; playTime = 0; }
+    resetLevel(); state = ST_PLAY;
+}
+
 int main(int argc, char **argv) {
     srand(12345);
     /* assets and settings.cfg are relative: start from the binary's folder, from Finder too */
@@ -266,15 +271,16 @@ int main(int argc, char **argv) {
             /* format: "L<level>[,x,z,yaw]" or "x,z,yaw" */
             float ax = 0, az = 0, ay = 0;
             int lv = 0, n = sscanf(auto_, "L%d,%f,%f,%f", &lv, &ax, &az, &ay);
-            if (n >= 1) level = lv % nlevels;
+            if (n >= 1 && nlevels) level = (lv % nlevels + nlevels) % nlevels;
             resetLevel(); state = ST_PLAY;
             if (n == 4 || (n < 1 && sscanf(auto_, "%f,%f,%f", &ax, &az, &ay) == 3)) {
-                playerX = ax; playerZ = az; playerYaw = ay;
+                if (isfinite(ax) && isfinite(az) && isfinite(ay) && ax > 0 && az > 0 && ax < MAPW * T && az < MAPH * T) { playerX = ax; playerZ = az; playerYaw = ay; }
             }
         }
     }
 
     /* audio */
+    audioLoad();
     SDL_AudioSpec want, have;
     memset(&want, 0, sizeof(want));
     want.freq = 44100; want.format = AUDIO_S16SYS;
@@ -330,10 +336,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (k == SDL_SCANCODE_R && state == ST_PLAY && !paused) reloadWeapon();
-                else if (k == SDL_SCANCODE_R && (state == ST_DEAD || state == ST_WIN)) {
-                    if (state == ST_WIN) { level = 0; playTime = 0; }
-                    resetLevel(); state = ST_PLAY;
-                }
+                else if (k == SDL_SCANCODE_R && (state == ST_DEAD || state == ST_WIN)) restartRun();
                 if (k == SDL_SCANCODE_H && state == ST_PLAY) showGuide = !showGuide;
                 if (k == SDL_SCANCODE_1) requestWeapon(0);
                 if (k == SDL_SCANCODE_2) requestWeapon(1);
@@ -351,10 +354,7 @@ int main(int argc, char **argv) {
             }
             if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
                 if (state == ST_PLAY) fireWeapon();
-                else if (state == ST_DEAD || state == ST_WIN) {
-                    if (state == ST_WIN) { level = 0; playTime = 0; }
-                    resetLevel(); state = ST_PLAY;
-                }
+                else if (state == ST_DEAD || state == ST_WIN) restartRun();
             }
             if (ev.type == SDL_MOUSEWHEEL && state == ST_PLAY) {
                 int w = curWeapon;
@@ -440,7 +440,7 @@ int main(int argc, char **argv) {
         else if (state == ST_WIN) {
             char t[64];
             int m = (int)playTime / 60, s = (int)playTime % 60;   /* the whole run, deaths included */
-            sprintf(t, "TIME %d:%02d", m, s);
+            snprintf(t, sizeof(t), "TIME %d:%02d", m, s);
             drawOverlay(6, "THE FOREST IS FREE", t, "PRESS R TO RESTART");
         }
 

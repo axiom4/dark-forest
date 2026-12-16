@@ -303,7 +303,7 @@ void drawHUD(void) {
     text(24, y, 3, "HEALTH");
     float pulse = health < 35 ? 0.6f + 0.4f * sinf(levelTime * 8) : 1;
     glColor3f(0.85f * pulse, 0.10f, 0.08f);
-    sprintf(num, "%d", (int)health);
+    snprintf(num, sizeof(num), "%d", (int)health);
     text(24, y + 24, 4, num);
 
     /* current weapon + ammo */
@@ -314,11 +314,11 @@ void drawHUD(void) {
     if (curWeapon) {                                   /* magazine / reserve */
         int res = (int)(curWeapon == 1 ? bullets : shells);
         if (magAmmo[curWeapon] == 0) glColor3f(0.9f, 0.3f, 0.2f);
-        sprintf(num, "%d", magAmmo[curWeapon]);
+        snprintf(num, sizeof(num), "%d", magAmmo[curWeapon]);
         text(ax, y + 24, 4, num);
         glColor3f(0.45f, 0.6f, 0.5f);
         float rx = ax + textW(4, num) + 3;
-        sprintf(num, "/%d", res);
+        snprintf(num, sizeof(num), "/%d", res);
         text(rx, y + 30, 3, num);
         rx += textW(3, num) + 8;                        /* after the reserve, even with 3 digits */
         if (wState == WS_RELOAD) { glColor3f(0.75f, 0.72f, 0.64f); text(rx, y + 30, 2, "RELOADING"); }
@@ -340,9 +340,9 @@ void drawHUD(void) {
 
     /* souls left + level */
     glColor3f(0.70f, 0.68f, 0.60f);
-    sprintf(num, "SOULS %d", soulsLeft());
+    snprintf(num, sizeof(num), "SOULS %d", soulsLeft());
     text(330, y + 30, 3, num);
-    sprintf(num, "LEVEL %d", level + 1);
+    snprintf(num, sizeof(num), "LEVEL %d", level + 1);
     text(520, y + 30, 3, num);
 
     /* total ammo on the right */
@@ -350,8 +350,8 @@ void drawHUD(void) {
     text(screenW - 290, y, 3, "BULLETS");
     text(screenW - 290, y + 26, 3, "SHELLS");
     glColor3f(0.55f, 0.95f, 0.70f);
-    sprintf(num, "%d", (int)bullets); text(screenW - 90, y, 3, num);
-    sprintf(num, "%d", (int)shells);  text(screenW - 90, y + 26, 3, num);
+    snprintf(num, sizeof(num), "%d", (int)bullets); text(screenW - 90, y, 3, num);
+    snprintf(num, sizeof(num), "%d", (int)shells);  text(screenW - 90, y + 26, 3, num);
 
     /* crosshair */
     glColor3f(0.75f, 0.85f, 0.80f);

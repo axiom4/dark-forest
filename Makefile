@@ -76,6 +76,11 @@ test: | build
 	$(CC) $(CFLAGS) $(SAN) tools/test_save.c src/save.c src/map.c -o build/test_save -lm $(TESTLIBS)
 	./build/test_save
 
-.PHONY: models all run clean test
+# the WAV files of assets/audio/, rendered by the synthesizer of tools/audio_synth.c (the game only plays them)
+audio: | build
+	$(CC) $(CFLAGS) -Itools tools/export_audio.c -o build/export_audio -lm $(TESTLIBS)
+	./build/export_audio assets/audio
+
+.PHONY: models all run clean test audio
 
 -include $(DEP)

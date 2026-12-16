@@ -282,14 +282,19 @@ static void shell(float x, float y, float z) {             /* red cartridge, bra
     glPopMatrix();
 }
 
+/* old steel: dull reflections (grey level of the specular, shininess) */
+static void oldSteel(float k, float shin) {
+    const float sp[4] = {k, k - 0.01f, k - 0.02f, 1};
+    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
+    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shin);
+}
+
 /* single-action Colt, old and rusty. cylA = cylinder rotation
  * (degrees, 60 per shot), hamA = hammer (0 cocked, -38 down),
  * gate = loading gate 0 closed .. 1 open */
 static void pistol(float cylA, float hamA, float gate, float pull) {
     Model *m = weaponModel(1);
-    static const float sp[4] = {0.20f, 0.19f, 0.18f, 1};      /* old steel: dull reflections */
-    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
-    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 22);
+    oldSteel(0.20f, 22);
     worldShaderDetail(texGet("gun_rust"), 9);                 /* one pattern every ~11 cm */
     worldShaderEnv(0.55f);
     modelPart(m, "frame");
@@ -317,15 +322,10 @@ static void woodAlongZ(int on) {
     glMatrixMode(GL_MODELVIEW);
 }
 
-static void oldSteel(void) {                                     /* old steel: dull reflections */
-    static const float sp[4] = {0.22f, 0.21f, 0.20f, 1};
-    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
-    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 26);
-}
 
 static void shotgun(float open, int shellsIn) {
     Model *m = weaponModel(2);
-    oldSteel();
+    oldSteel(0.22f, 26);
     worldShaderDetail(texGet("gun_rust"), 8);
     worldShaderEnv(0.55f);
     modelPart(m, "receiver");
@@ -352,7 +352,7 @@ static void shotgun(float open, int shellsIn) {
 
 static void axe(void) {
     Model *m = weaponModel(0);
-    oldSteel();
+    oldSteel(0.22f, 26);
     worldShaderDetail(texGet("gun_rust"), 7);
     worldShaderEnv(0.45f);
     modelPart(m, "head");

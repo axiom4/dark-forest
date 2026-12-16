@@ -24,7 +24,7 @@ static int readVec(const char *s, float *v, int n, float lo, float hi) {
     char *e;
     for (int k = 0; k < n; k++) {
         v[k] = strtof(s, &e);
-        if (e == s || v[k] < lo || v[k] > hi) return 0;
+        if (e == s || !(v[k] >= lo && v[k] <= hi)) return 0;         /* the negation also stops nan */
         s = e;
     }
     return 1;

@@ -47,6 +47,7 @@ static double side(float sec) {                 /* energy of L-R */
 static void quiet(void) { double a, b; for (int k = 0; k < NVOICE; k++) voices[k].active = 0; render(0.3f, &a, &b); }
 
 int main(void) {
+    audioLoad();
     noteT = choirT = critterT = 1e9f;          /* no music box, choir or random calls */
     windVol = 0; wx.snowCover = 1;              /* no wind or crickets */
     double l, r, l0, r0, l1, r1;

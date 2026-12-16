@@ -82,7 +82,7 @@ static int readSnap(int slot, Snap *s) {
         else if (sscanf(line, "weapon %d %d", &s->weapon, &s->shotgun) == 2) got |= 32;
         else if (sscanf(line, "horde %d", &s->horde) == 1) got |= 64;
         else if (sscanf(line, "mon %c %f %f %f %f %f", &c, &a, &b, &hp, &rise, &seen) == 6) {
-            ok = s->nmon < MAXMON && c && strchr("EKDSRV", c) && inMap(a, b) && hp > 0 && rise >= 0 && rise <= 1;
+            ok = s->nmon < MAXMON && c && strchr("EKDSRV", c) && inMap(a, b) && hp > 0 && rise >= 0 && rise <= 1 && isfinite(seen);
             if (ok) {
                 s->mon[s->nmon].c = c; s->mon[s->nmon].x = a; s->mon[s->nmon].z = b;
                 s->mon[s->nmon].hp = hp; s->mon[s->nmon].rise = rise; s->mon[s->nmon].seen = seen;
@@ -90,15 +90,15 @@ static int readSnap(int slot, Snap *s) {
             }
         }
         else if (sscanf(line, "pick %d %d %f", &i, &taken, &a) == 3) {
-            if (i >= 0 && i < MAXPICK) { s->pick[i].set = 1; s->pick[i].taken = taken != 0; s->pick[i].respawn = a; }
+            if (i >= 0 && i < MAXPICK && isfinite(a)) { s->pick[i].set = 1; s->pick[i].taken = taken != 0; s->pick[i].respawn = a; }
         }
         else if (sscanf(line, "door %d %f", &i, &a) == 2) { if (i >= 0 && i < MAXDOOR && a >= 0 && a <= 1) s->door[i] = a; }
         else if (!strncmp(line, "end", 3)) end = 1;
     }
     fclose(f);
     return ok && end && got == 127 && s->level >= 0 && s->level < nlevels && s->health > 0 && s->health <= 100 &&
-           inMap(s->x, s->z) && isfinite(s->yaw) && fabsf(s->pitch) <= 1.6f && s->playTime >= 0 && s->levelTime >= 0 &&
-           s->bullets >= 0 && s->shells >= 0 && s->mag1 >= 0 && s->mag1 <= MAG_PISTOL && s->mag2 >= 0 && s->mag2 <= MAG_SHOTGUN &&
+           inMap(s->x, s->z) && isfinite(s->yaw) && fabsf(s->pitch) <= 1.6f && s->playTime >= 0 && s->playTime < 1e9 && s->levelTime >= 0 && s->levelTime < 1e9 &&
+           s->bullets >= 0 && s->bullets <= 1e6 && s->shells >= 0 && s->shells <= 1e6 && s->mag1 >= 0 && s->mag1 <= MAG_PISTOL && s->mag2 >= 0 && s->mag2 <= MAG_SHOTGUN &&
            s->weapon >= 0 && s->weapon <= 2 && (s->weapon < 2 || s->shotgun) && s->horde >= 0 && s->horde <= MAXWAVES;
 }
 

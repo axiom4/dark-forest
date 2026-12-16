@@ -5,7 +5,7 @@
 #include <dirent.h>
 #include <strings.h>
 
-#define MAXTEX 32
+#define MAXTEX 64          /* 25 textures today; a full cache would reload (and leak) at every call */
 
 typedef struct {
     char name[32];
@@ -52,6 +52,6 @@ GLuint texGet(const char *name) {
     if (ncache < MAXTEX) {
         snprintf(cache[ncache].name, 32, "%s", name);
         cache[ncache++].tex = t;
-    }
+    } else fprintf(stderr, "tex: cache full (%d), raise MAXTEX\n", MAXTEX);
     return t;
 }

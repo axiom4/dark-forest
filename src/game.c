@@ -84,7 +84,7 @@ int loadMonStats(void) {
                 if (!strcmp(v, "ranged")) S->ranged = 1;
                 else if (!strcmp(v, "melee")) S->ranged = 0;
                 else { fprintf(stderr, "%s:%d: attack is either ranged or melee\n", path, ln); ok = 0; }
-            } else if (!num || x < 0 || x > 1000) {
+            } else if (!num || !(x >= 0 && x <= 1000)) {         /* the negation also stops nan */
                 fprintf(stderr, "%s:%d: invalid value for '%s'\n", path, ln, k); ok = 0;
             } else if (i == 9) S->stagger = x != 0;
             else if (i == 11) S->ghost = x != 0;
@@ -186,25 +186,24 @@ void damageMon(Mon *m, int dmg) {
  * rayHX/rayHY/rayHZ. */
 #define AIM_PAD 0.15f                                   /* vertical tolerance on the body (m) */
 Mon *rayHit(float ox, float oz, float dx, float dz, float slope, float range, int *wall) {
-    Mon *best = 0; float bt = range;
+    Mon *best = 0; float bt = range, te = range;     /* te: where the ray enters the body of the nearest one */
     static float spLo[MAXMON], spHi[MAXMON];          /* vertical extent in the current pose */
     for (int i = 0; i < nmon; i++) if (solid(&mons[i])) monSpan(&mons[i], &spLo[i], &spHi[i]);
     *wall = 0;
     rayHX = ox + dx * range; rayHZ = oz + dz * range;
     rayHY = camY - range * slope;
-    for (float s = 0.3f; s <= range; s += 0.25f) {
+    for (int i = 0; i < nmon; i++) {                  /* the nearest monster on the line (once, not at every step) */
+        Mon *m = &mons[i];
+        if (!solid(m)) continue;
+        float ex = m->x - ox, ez = m->z - oz;
+        float t = ex * dx + ez * dz;
+        if (t < 0 || t > bt) continue;
+        float cx = ox + dx * t - m->x, cz = oz + dz * t - m->z, yt = camY - t * slope;
+        if (cx * cx + cz * cz < 0.65f && yt > m->y + spLo[i] - AIM_PAD && yt < m->y + spHi[i] + AIM_PAD) { bt = t; best = m; te = fmaxf(0, t - sqrtf(0.65f - (cx * cx + cz * cz))); }
+    }
+    for (float s = 0.3f; s < te || (!best && s <= range); s += 0.25f) {   /* walls before the body (or in range) take the shot */       /* a wall before it takes the shot */
         float x = ox + dx * s, z = oz + dz * s, y = camY - s * slope, g = groundH(x, z);
-        if (s > bt) break;
-        if (y < g || !cellFreeH(x, z, y - g)) { *wall = 1; rayHX = x; rayHZ = z; rayHY = fmaxf(y, g + 0.05f); break; }
-        for (int i = 0; i < nmon; i++) {
-            Mon *m = &mons[i];
-            if (!solid(m)) continue;
-            float ex = m->x - ox, ez = m->z - oz;
-            float t = ex * dx + ez * dz;
-            if (t < 0 || t > bt) continue;
-            float cx = ox + dx * t - m->x, cz = oz + dz * t - m->z, yt = camY - t * slope;
-            if (cx * cx + cz * cz < 0.65f && yt > m->y + spLo[i] - AIM_PAD && yt < m->y + spHi[i] + AIM_PAD) { bt = t; best = m; }
-        }
+        if (y < g || !cellFreeH(x, z, y - g)) { *wall = 1; rayHX = x; rayHZ = z; rayHY = fmaxf(y, g + 0.05f); best = 0; break; }
     }
     if (best) {
         *wall = 0; rayHX = ox + dx * bt; rayHZ = oz + dz * bt;
@@ -237,11 +236,13 @@ void requestWeapon(int w) {
     setW(WS_DOWN);                                    /* cancels the reload too */
 }
 
+/* magazine size, reserve and reload time of the firearms (1 pistol, 2 shotgun) */
+static int capOf(int w) { return w == 1 ? MAG_PISTOL : MAG_SHOTGUN; }
+static float *resOf(int w) { return w == 1 ? &bullets : &shells; }
+
 void reloadWeapon(void) {
     if (wState != WS_READY || curWeapon == 0 || downT > 0) return;
-    int cap = curWeapon == 1 ? MAG_PISTOL : MAG_SHOTGUN;
-    float res = curWeapon == 1 ? bullets : shells;
-    if (magAmmo[curWeapon] >= cap || res <= 0) return;
+    if (magAmmo[curWeapon] >= capOf(curWeapon) || *resOf(curWeapon) <= 0) return;
     setW(WS_RELOAD);
     sfxReload(curWeapon);
 }
@@ -290,7 +291,7 @@ void fireWeapon(void) {
         sfxAxe();
         return;
     }
-    if (cfg.god) magAmmo[curWeapon] = curWeapon == 1 ? MAG_PISTOL : MAG_SHOTGUN;   /* never empties */
+    if (cfg.god) magAmmo[curWeapon] = capOf(curWeapon);   /* never empties */
     if (magAmmo[curWeapon] <= 0) {                   /* dry fire: click, then reload */
         sfxDryFire();
         setW(WS_FIRE);
@@ -369,9 +370,8 @@ static void updateWeapon(float dt) {
     case WS_RELOAD: {
         float dur = curWeapon == 1 ? RELOAD_PISTOL : RELOAD_SHOTGUN;
         if (weaponT >= dur) {
-            int cap = curWeapon == 1 ? MAG_PISTOL : MAG_SHOTGUN;
-            float *res = curWeapon == 1 ? &bullets : &shells;
-            int need = cap - magAmmo[curWeapon];
+            float *res = resOf(curWeapon);
+            int need = capOf(curWeapon) - magAmmo[curWeapon];
             if (need > *res) need = (int)*res;
             magAmmo[curWeapon] += need; *res -= need;
             setW(WS_READY);
