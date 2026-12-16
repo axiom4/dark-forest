@@ -28,7 +28,21 @@
     X(PFNGLUNIFORM3FPROC, dfglUniform3f) \
     X(PFNGLUNIFORM4FPROC, dfglUniform4f) \
     X(PFNGLUNIFORMMATRIX4FVPROC, dfglUniformMatrix4fv) \
-    X(PFNGLUSEPROGRAMPROC, dfglUseProgram)
+    X(PFNGLUSEPROGRAMPROC, dfglUseProgram) \
+    X(PFNGLBINDATTRIBLOCATIONPROC, dfglBindAttribLocation) \
+    X(PFNGLBINDBUFFERPROC, dfglBindBuffer) \
+    X(PFNGLBINDVERTEXARRAYPROC, dfglBindVertexArray) \
+    X(PFNGLBUFFERDATAPROC, dfglBufferData) \
+    X(PFNGLDELETEBUFFERSPROC, dfglDeleteBuffers) \
+    X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, dfglDisableVertexAttribArray) \
+    X(PFNGLENABLEVERTEXATTRIBARRAYPROC, dfglEnableVertexAttribArray) \
+    X(PFNGLGENBUFFERSPROC, dfglGenBuffers) \
+    X(PFNGLGENVERTEXARRAYSPROC, dfglGenVertexArrays) \
+    X(PFNGLUNIFORM1FVPROC, dfglUniform1fv) \
+    X(PFNGLUNIFORM3FVPROC, dfglUniform3fv) \
+    X(PFNGLUNIFORM4FVPROC, dfglUniform4fv) \
+    X(PFNGLUNIFORMMATRIX3FVPROC, dfglUniformMatrix3fv) \
+    X(PFNGLVERTEXATTRIBPOINTERPROC, dfglVertexAttribPointer)
 
 #define X(type, name) extern type name;
 GL_WIN_FUNCS(X)
@@ -56,6 +70,20 @@ GL_WIN_FUNCS(X)
 #define glUniform4f dfglUniform4f
 #define glUniformMatrix4fv dfglUniformMatrix4fv
 #define glUseProgram dfglUseProgram
+#define glBindAttribLocation dfglBindAttribLocation
+#define glBindBuffer dfglBindBuffer
+#define glBindVertexArray dfglBindVertexArray
+#define glBufferData dfglBufferData
+#define glDeleteBuffers dfglDeleteBuffers
+#define glDisableVertexAttribArray dfglDisableVertexAttribArray
+#define glEnableVertexAttribArray dfglEnableVertexAttribArray
+#define glGenBuffers dfglGenBuffers
+#define glGenVertexArrays dfglGenVertexArrays
+#define glUniform1fv dfglUniform1fv
+#define glUniform3fv dfglUniform3fv
+#define glUniform4fv dfglUniform4fv
+#define glUniformMatrix3fv dfglUniformMatrix3fv
+#define glVertexAttribPointer dfglVertexAttribPointer
 
 int glWinLoad(void);    /* after creating the context; 0 = a function is missing */
 

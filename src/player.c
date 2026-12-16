@@ -18,7 +18,7 @@
 #define DEG 57.29578f
 
 /* colors */
-static void col(float r, float g, float b) { glColor3f(r, g, b); }
+static void col(float r, float g, float b) { gfxColor3f(r, g, b); }
 #define METAL  col(0.30f, 0.31f, 0.34f)
 #define DARKM  col(0.14f, 0.14f, 0.16f)
 #define WOOD   col(0.38f, 0.24f, 0.13f)
@@ -32,8 +32,8 @@ static void skinCol(void) { col(0.40f, 0.31f, 0.26f); }
 
 static void skinOn(void) {                     /* skin: slightly glossy, pores and dirt from the texture */
     static const float sp[4] = {0.09f, 0.08f, 0.07f, 1};
-    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
-    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 12);
+    gfxMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
+    gfxMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 12);
     worldShaderDetail(texGet("skin"), 16);
     skinCol();
 }
@@ -47,10 +47,10 @@ static void handAt(int id, P3 w, P3 a, P3 d, int left) {
     d = nrm3(sub3(d, mul3(a, dot3(d, a))));
     P3 f = left ? crs3(a, d) : crs3(d, a);
     float m[16] = {a.x, a.y, a.z, 0, f.x, f.y, f.z, 0, d.x, d.y, d.z, 0, w.x, w.y, w.z, 1};
-    glPushMatrix();
-    glMultMatrixf(m);
+    gfxPushMatrix();
+    gfxMultMatrixf(m);
     handMesh(id);
-    glPopMatrix();
+    gfxPopMatrix();
 }
 
 /* wrist of a hand closed on a handle through c (radius rh, axis a).
@@ -97,25 +97,25 @@ static void handMesh(int id) {
         if (handThread) {
             if (!SDL_AtomicGet(&handReady[id])) return;          /* still computing: no hand for a few frames, no stall */
         } else if (!handTri[id]) handCompute(id);                /* thread never started */
-        handList[id] = glGenLists(1);
-        glNewList(handList[id], GL_COMPILE);
-        glBegin(GL_TRIANGLES);
+        handList[id] = gfxMeshNew();
+        gfxMeshBegin(handList[id]);
+        gfxBegin(GL_TRIANGLES);
         for (int v = 0; v < handNV[id]; v++) {
             const float *o = handTri[id] + 9 * v;
-            glColor3fv(o + 6); glNormal3fv(o + 3); glVertex3fv(o);
+            gfxColor3fv(o + 6); gfxNormal3fv(o + 3); gfxVertex3fv(o);
         }
-        glEnd();
-        glEndList();
+        gfxEnd();
+        gfxMeshEnd();
         free(handTri[id]);
         handTri[id] = NULL;
     }
     if (handSteel(id)) {
         static const float sp[4] = {0.55f, 0.55f, 0.58f, 1};
-        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
-        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 38);
+        gfxMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
+        gfxMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 38);
         worldShaderDetail(texGet("steel"), 6);
     } else skinOn();
-    glCallList(handList[id]);
+    gfxMeshDraw(handList[id]);
     worldShaderDetail(0, 0);
 }
 
@@ -123,13 +123,13 @@ static void handMesh(int id) {
  * because their diffuse color is dark) */
 static void metalSpec(void) {
     static const float sp[4] = {0.38f, 0.38f, 0.40f, 1};
-    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
-    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 42);
+    gfxMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
+    gfxMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 42);
 }
 
 static void gloveOff(void) {
     static const float z[4] = {0, 0, 0, 1};
-    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, z);
+    gfxMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, z);
 }
 
 /* hero's arm or forearm (hero.obj): in the file it goes straight down
@@ -137,11 +137,11 @@ static void gloveOff(void) {
 static void limb(const char *part, P3 a, P3 b, P3 x, P3 top) {
     P3 Y = nrm3(sub3(a, b)), X = nrm3(sub3(x, mul3(Y, dot3(x, Y)))), Z = crs3(X, Y);
     GLfloat m[16] = {X.x, X.y, X.z, 0, Y.x, Y.y, Y.z, 0, Z.x, Z.y, Z.z, 0, a.x, a.y, a.z, 1};
-    glPushMatrix();
-    glMultMatrixf(m);
-    glTranslatef(-top.x, -top.y, -top.z);
+    gfxPushMatrix();
+    gfxMultMatrixf(m);
+    gfxTranslatef(-top.x, -top.y, -top.z);
     modelPart(weaponModel(3), part);
-    glPopMatrix();
+    gfxPopMatrix();
 }
 
 /* arm bones as in tools/gen_hero_model.py (UPARM, FOREARM) */
@@ -165,7 +165,7 @@ static void armAt(P3 w, P3 x, P3 d, int id, int left) {
     P3 f = left ? crs3(x, d) : crs3(d, x);
     P3 pole = add3(add3(mul3(x, l.x), mul3(f, l.y)), mul3(d, l.z));
     GLfloat m[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, m);                         /* rotations and mirror only: the inverse is the transpose */
+    gfxGetFloatv(GL_MODELVIEW_MATRIX, m);                         /* rotations and mirror only: the inverse is the transpose */
     P3 q = sub3(shoulderE[left], v3(m[12], m[13], m[14]));
     P3 s = v3(m[0] * q.x + m[1] * q.y + m[2] * q.z, m[4] * q.x + m[5] * q.y + m[6] * q.z, m[8] * q.x + m[9] * q.y + m[10] * q.z);
     P3 ws = sub3(s, w), u = nrm3(ws);
@@ -233,28 +233,28 @@ static void handLoad(void) {
     armAt(add3(add3(mul3(x, 0.026f), mul3(f, -0.104f)), mul3(d, 0.080f)), x, d, H_LOAD, 1);
 }
 
-static void gripFrame(void) { glTranslatef(0, 0.02f, 0); glRotatef(-12, 1, 0, 0); }
+static void gripFrame(void) { gfxTranslatef(0, 0.02f, 0); gfxRotatef(-12, 1, 0, 0); }
 
 static void flash(float x, float y, float z, float s) {
     if (flashT <= 0) return;
-    glDisable(GL_LIGHTING);
+    gfxDisable(GL_LIGHTING);
     worldShaderUnlit(2);
-    glEnable(GL_BLEND);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glDepthMask(GL_FALSE);
     float a = flashT / 0.08f, r = s * (0.8f + rndf() * 0.5f);
-    glBegin(GL_TRIANGLE_FAN);
-    glColor4f(1, 0.95f, 0.7f, a);
-    glVertex3f(x, y, z);
+    gfxBegin(GL_TRIANGLE_FAN);
+    gfxColor4f(1, 0.95f, 0.7f, a);
+    gfxVertex3f(x, y, z);
     for (int k = 0; k <= 10; k++) {
         float an = k * 0.6283f + rndf() * 0.3f, rr = (k & 1) ? r : r * 0.4f;
-        glColor4f(1, 0.6f, 0.2f, 0);
-        glVertex3f(x + cosf(an) * rr, y + sinf(an) * rr, z - rndf() * s);
+        gfxColor4f(1, 0.6f, 0.2f, 0);
+        gfxVertex3f(x + cosf(an) * rr, y + sinf(an) * rr, z - rndf() * s);
     }
-    glEnd();
+    gfxEnd();
     glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glEnable(GL_LIGHTING);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_LIGHTING);
     worldShaderUnlit(0);
 }
 
@@ -271,22 +271,22 @@ static float ss(float a, float b, float t) {
 
 /* Colt cartridge (also in hand during reload): x,y,z = center */
 static void pistolRound(float x, float y, float z) {
-    glPushMatrix(); glTranslatef(x, y, z);
+    gfxPushMatrix(); gfxTranslatef(x, y, z);
     modelPart(weaponModel(1), "round");
-    glPopMatrix();
+    gfxPopMatrix();
 }
 
 static void shell(float x, float y, float z) {             /* red cartridge, brass base */
-    glPushMatrix(); glTranslatef(x, y, z);
+    gfxPushMatrix(); gfxTranslatef(x, y, z);
     modelPart(weaponModel(2), "shell");
-    glPopMatrix();
+    gfxPopMatrix();
 }
 
 /* old steel: dull reflections (grey level of the specular, shininess) */
 static void oldSteel(float k, float shin) {
     const float sp[4] = {k, k - 0.01f, k - 0.02f, 1};
-    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
-    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shin);
+    gfxMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
+    gfxMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shin);
 }
 
 /* single-action Colt, old and rusty. cylA = cylinder rotation
@@ -298,14 +298,14 @@ static void pistol(float cylA, float hamA, float gate, float pull) {
     worldShaderDetail(texGet("gun_rust"), 9);                 /* one pattern every ~11 cm */
     worldShaderEnv(0.55f);
     modelPart(m, "frame");
-    glPushMatrix(); glTranslatef(0, 0.0315f, -0.0225f); glRotatef(-35 * pull, 1, 0, 0);
-    modelPart(m, "trigger"); glPopMatrix();
-    glPushMatrix(); glTranslatef(0, 0.064f, -0.0335f); glRotatef(cylA, 0, 0, 1);
-    modelPart(m, "cylinder"); glPopMatrix();
-    glPushMatrix(); glTranslatef(0, 0.056f, 0.004f); glRotatef(hamA, 1, 0, 0);
-    modelPart(m, "hammer"); glPopMatrix();
-    glPushMatrix(); glTranslatef(0.0165f, 0.055f, -0.006f); glRotatef(-75 * gate, 0, 0, 1);
-    modelPart(m, "gate"); glPopMatrix();
+    gfxPushMatrix(); gfxTranslatef(0, 0.0315f, -0.0225f); gfxRotatef(-35 * pull, 1, 0, 0);
+    modelPart(m, "trigger"); gfxPopMatrix();
+    gfxPushMatrix(); gfxTranslatef(0, 0.064f, -0.0335f); gfxRotatef(cylA, 0, 0, 1);
+    modelPart(m, "cylinder"); gfxPopMatrix();
+    gfxPushMatrix(); gfxTranslatef(0, 0.056f, 0.004f); gfxRotatef(hamA, 1, 0, 0);
+    modelPart(m, "hammer"); gfxPopMatrix();
+    gfxPushMatrix(); gfxTranslatef(0.0165f, 0.055f, -0.006f); gfxRotatef(-75 * gate, 0, 0, 1);
+    modelPart(m, "gate"); gfxPopMatrix();
     worldShaderDetail(texGet("old_wood"), 12);
     worldShaderEnv(0.22f);                                    /* oiled walnut */
     modelPart(m, "grip");
@@ -316,10 +316,10 @@ static void pistol(float cylA, float hamA, float gate, float pull) {
 /* break-action double barrel. open 0..1, shellsIn = visible cartridges */
 /* wood with grain along Z (stock, forend) instead of along Y */
 static void woodAlongZ(int on) {
-    glMatrixMode(GL_TEXTURE);
-    glLoadIdentity();
-    if (on) glRotatef(90, 1, 0, 0);
-    glMatrixMode(GL_MODELVIEW);
+    gfxMatrixMode(GL_TEXTURE);
+    gfxLoadIdentity();
+    if (on) gfxRotatef(90, 1, 0, 0);
+    gfxMatrixMode(GL_MODELVIEW);
 }
 
 
@@ -333,10 +333,10 @@ static void shotgun(float open, int shellsIn) {
     worldShaderEnv(0.22f);
     woodAlongZ(1);
     modelPart(m, "stock");
-    glPushMatrix();                                              /* barrels + forend on the hinge */
-    glTranslatef(0, 0.05f, -0.075f);
-    glRotatef(-38 * open, 1, 0, 0);
-    glTranslatef(0, -0.05f, 0.075f);
+    gfxPushMatrix();                                              /* barrels + forend on the hinge */
+    gfxTranslatef(0, 0.05f, -0.075f);
+    gfxRotatef(-38 * open, 1, 0, 0);
+    gfxTranslatef(0, -0.05f, 0.075f);
     modelPart(m, "forend");
     woodAlongZ(0);
     worldShaderDetail(texGet("gun_rust"), 6);
@@ -347,7 +347,7 @@ static void shotgun(float open, int shellsIn) {
     if (open > 0.3f && shellsIn >= 1) modelPart(m, "rimL");
     if (open > 0.3f && shellsIn >= 2) modelPart(m, "rimR");
     worldShaderEnv(0);
-    glPopMatrix();
+    gfxPopMatrix();
 }
 
 static void axe(void) {
@@ -368,41 +368,40 @@ static void axe(void) {
 /* collectible weapon in the forest: floating, spinning, spectral halo on the ground */
 void drawWeaponPickup(int w, float x, float y, float z, float t) {
     float g = groundH(x, z);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glDepthMask(GL_FALSE);
-    glShadeModel(GL_SMOOTH);
+    gfxShadeModel(GL_SMOOTH);
     float pu = 0.5f + 0.2f * sinf(t * 3);
-    glBegin(GL_TRIANGLE_FAN);                                    /* halo */
-    glColor4f(0.3f, 1.0f, 0.6f, 0.35f * pu);
-    glVertex3f(x, g + 0.04f, z);
-    glColor4f(0.3f, 1.0f, 0.6f, 0);
-    for (int k = 0; k <= 16; k++) glVertex3f(x + cosf(k * 0.3927f) * 0.9f, g + 0.04f, z + sinf(k * 0.3927f) * 0.9f);
-    glEnd();
+    gfxBegin(GL_TRIANGLE_FAN);                                    /* halo */
+    gfxColor4f(0.3f, 1.0f, 0.6f, 0.35f * pu);
+    gfxVertex3f(x, g + 0.04f, z);
+    gfxColor4f(0.3f, 1.0f, 0.6f, 0);
+    for (int k = 0; k <= 16; k++) gfxVertex3f(x + cosf(k * 0.3927f) * 0.9f, g + 0.04f, z + sinf(k * 0.3927f) * 0.9f);
+    gfxEnd();
     glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    gfxDisable(GL_BLEND);
 
-    glEnable(GL_LIGHTING);
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
-    glEnable(GL_NORMALIZE);
+    gfxEnable(GL_LIGHTING);
+    gfxEnable(GL_COLOR_MATERIAL);
+    gfxEnable(GL_NORMALIZE);
     worldShaderBegin(2);
-    glPushMatrix();
-    glTranslatef(x, y + 0.25f, z);
-    glRotatef(t * 60, 0, 1, 0);
-    glRotatef(10 * sinf(t * 1.7f), 0, 0, 1);
-    glScalef(1.5f, 1.5f, 1.5f);
-    if (w == 1) { glTranslatef(0, 0, 0.09f); pistol(0, 0, 0, 0); }
-    else if (w == 2) { glTranslatef(0, -0.05f, 0.3f); shotgun(0, 0); }
-    else { glTranslatef(0, -0.2f, 0.1f); axe(); }
-    glPopMatrix();
+    gfxPushMatrix();
+    gfxTranslatef(x, y + 0.25f, z);
+    gfxRotatef(t * 60, 0, 1, 0);
+    gfxRotatef(10 * sinf(t * 1.7f), 0, 0, 1);
+    gfxScalef(1.5f, 1.5f, 1.5f);
+    if (w == 1) { gfxTranslatef(0, 0, 0.09f); pistol(0, 0, 0, 0); }
+    else if (w == 2) { gfxTranslatef(0, -0.05f, 0.3f); shotgun(0, 0); }
+    else { gfxTranslatef(0, -0.2f, 0.1f); axe(); }
+    gfxPopMatrix();
     worldShaderEnd();
     gloveOff();                                                  /* no reflections on the rest of the world */
-    glDisable(GL_COLOR_MATERIAL);
-    glDisable(GL_LIGHTING);
-    glShadeModel(GL_FLAT);
-    glEnable(GL_TEXTURE_2D);
+    gfxDisable(GL_COLOR_MATERIAL);
+    gfxDisable(GL_LIGHTING);
+    gfxShadeModel(GL_FLAT);
+    gfxEnable(GL_TEXTURE_2D);
 }
 
 /* axis of the axe handle (like handle_z in tools/gen_weapons_blend.py) */
@@ -426,14 +425,14 @@ static void weaponAnim(void) {
             rA = 20 * ss(0, 0.13f, t) - 35 * ss(0.13f, 0.22f, t) + 15 * ss(0.3f, 0.55f, t);
             sx = -0.12f * (ss(0.13f, 0.22f, t) - ss(0.3f, 0.55f, t));
         }
-        glTranslatef(0.06f + sx, -0.10f - sx * 0.6f, 0.0f);
-        glRotatef(-28, 1, 0, 0);
-        glRotatef(10, 0, 0, 1);
+        gfxTranslatef(0.06f + sx, -0.10f - sx * 0.6f, 0.0f);
+        gfxRotatef(-28, 1, 0, 0);
+        gfxRotatef(10, 0, 0, 1);
         /* the swing rotates forearm + axe around the elbow, not the camera */
-        glTranslatef(0.16f, -0.36f, 0.20f);
-        glRotatef(wA, 1, 0, 0);
-        glRotatef(rA, 0, 0, 1);
-        glTranslatef(-0.16f, 0.36f, -0.20f);
+        gfxTranslatef(0.16f, -0.36f, 0.20f);
+        gfxRotatef(wA, 1, 0, 0);
+        gfxRotatef(rA, 0, 0, 1);
+        gfxTranslatef(-0.16f, 0.36f, -0.20f);
         axe();
         arm(v3(0, 0.02f, axeZ(0.02f)), v3(0, -1, 0.14f), v3(1, 0, 0.35f), H_AXE, 0);   /* on the handle wrap */
     } else if (curWeapon == 1) {
@@ -466,26 +465,26 @@ static void weaponAnim(void) {
                                : 0.016f * (1 - ss(0.8f, 1, ph));            /* the next one comes out of the palm */
             }
         }
-        glTranslatef(-0.03f, 0.02f + tilt * 0.03f, -0.01f);           /* grip visible above the HUD */
-        glRotatef(kp * 6, 1, 0, 0);
-        glRotatef(32, 0, 1, 0);                                       /* shows the left side: trigger and index */
-        glRotatef(tilt * 42, 0, 1, 0);                                /* when reloading shows the gate, on the right */
-        glRotatef(tilt * 28, 0, 0, 1);                                /* turns the pistol */
+        gfxTranslatef(-0.03f, 0.02f + tilt * 0.03f, -0.01f);           /* grip visible above the HUD */
+        gfxRotatef(kp * 6, 1, 0, 0);
+        gfxRotatef(32, 0, 1, 0);                                       /* shows the left side: trigger and index */
+        gfxRotatef(tilt * 42, 0, 1, 0);                                /* when reloading shows the gate, on the right */
+        gfxRotatef(tilt * 28, 0, 0, 1);                                /* turns the pistol */
         pistol(cylA, hamA, gate, pull);
         flash(0, 0.078f, -0.262f, 0.09f);
-        glPushMatrix(); gripFrame(); handR(pull > 0.5f ? H_PISF : H_PISR); glPopMatrix();
+        gfxPushMatrix(); gripFrame(); handR(pull > 0.5f ? H_PISF : H_PISR); gfxPopMatrix();
         leftFree = fminf(1, fmaxf(sup * 4, weaponDown() * 4));
-        glPushMatrix();
+        gfxPushMatrix();
         if (ld > 0) {
-            glTranslatef(0.0125f - 0.06f * (1 - ld), 0.0576f - 0.24f * (1 - ld), 0.045f * (1 - ins) + 0.05f * (1 - ld));
+            gfxTranslatef(0.0125f - 0.06f * (1 - ld), 0.0576f - 0.24f * (1 - ld), 0.045f * (1 - ins) + 0.05f * (1 - ld));
             if (roundIn) pistolRound(0, 0, rz);
             handLoad();
         } else if (!armFP) {                                        /* first person: one-handed, the left shows only to reload */
-            glTranslatef(-0.05f * sup, -0.22f * sup, 0.04f * sup);
+            gfxTranslatef(-0.05f * sup, -0.22f * sup, 0.04f * sup);
             gripFrame();
             handL();
         }
-        glPopMatrix();
+        gfxPopMatrix();
     } else {
         /* shotgun */
         float open = 0, away = 0;
@@ -496,20 +495,20 @@ static void weaponAnim(void) {
             shellsIn = t < 0.35f ? 2 : t < 0.9f ? magAmmo[2] : t < 1.15f ? magAmmo[2] + 1 : 2;
             if (shellsIn > 2) shellsIn = 2;
         }
-        glTranslatef(-0.06f, -0.055f + open * 0.04f, 0.0f);
-        glRotatef(kp * 8 + open * 14, 1, 0, 0);
-        glRotatef(4 - open * 8, 0, 1, 0);
-        glRotatef(open * 12, 0, 0, 1);
+        gfxTranslatef(-0.06f, -0.055f + open * 0.04f, 0.0f);
+        gfxRotatef(kp * 8 + open * 14, 1, 0, 0);
+        gfxRotatef(4 - open * 8, 0, 1, 0);
+        gfxRotatef(open * 12, 0, 0, 1);
         shotgun(open, shellsIn);
         flash(0, 0.07f, -0.76f, 0.14f);
         if (wState == WS_RELOAD && t > 0.35f && t < 0.95f) {          /* spent shells ejected */
             float e = t - 0.35f;
             for (int s = -1; s <= 1; s += 2) {
-                glPushMatrix();
-                glTranslatef(s * 0.02f + s * e * 0.05f, 0.08f + 0.9f * e - 4.9f * e * e, -0.06f + 0.5f * e);
-                glRotatef(e * 900, 1, 0, 0);
+                gfxPushMatrix();
+                gfxTranslatef(s * 0.02f + s * e * 0.05f, 0.08f + 0.9f * e - 4.9f * e * e, -0.06f + 0.5f * e);
+                gfxRotatef(e * 900, 1, 0, 0);
                 shell(0, 0, 0.03f);
-                glPopMatrix();
+                gfxPopMatrix();
             }
         }
         arm(v3(0, 0.049f, 0.11f), v3(0, -0.15f, 1), v3(0.82f, -0.57f, 0), H_STOCK, 0);   /* neck of the stock, index inside the trigger guard */
@@ -521,12 +520,12 @@ static void weaponAnim(void) {
             hx = -0.08f * away; hy = -0.25f * away * (1 - ins) + ins * 0.08f;
             hz = -0.27f + away * 0.2f + ins * 0.1f;
         }
-        glPushMatrix();
-        glTranslatef(hx, hy, hz);
+        gfxPushMatrix();
+        gfxTranslatef(hx, hy, hz);
         if (ins > 0.3f) shell(0.02f, 0.03f, 0.02f);
         leftFree = fminf(1, fmaxf(away * 2, weaponDown() * 4));
         arm(v3(0, 0.044f, 0), v3(0, 0, 1), v3(-0.4f, -1, 0), H_FORE, 1);   /* forend */
-        glPopMatrix();
+        gfxPopMatrix();
     }
 }
 
@@ -578,8 +577,8 @@ static void gaitPose(void) {
 void headSway(void) {
     gaitPose();
     float n = gp.amp * sinf(bobT);
-    glRotatef(fmaxf(-2, fminf(2, gp.bank * DEG * 0.08f)) - 1.0f * n, 0, 0, 1);
-    glTranslatef(0.018f * n, 0, 0);
+    gfxRotatef(fmaxf(-2, fminf(2, gp.bank * DEG * 0.08f)) - 1.0f * n, 0, 0, 1);
+    gfxTranslatef(0.018f * n, 0, 0);
 }
 
 /* weapon and hands follow the gait: sideways with the weight, back and forth with the
@@ -590,11 +589,11 @@ static void armSway(void) {
     static Uint32 last;
     Uint32 now = SDL_GetTicks();
     if (now != last) { lift += (fmaxf(-5, fminf(5, playerBody.ground ? 0 : playerBody.vy)) - lift) * fminf(1, (now - last) / 1000.0f * 10); last = now; }
-    glTranslatef(-0.042f * a * n + gp.side * -0.002f, -0.026f * a * (1 - n * n) - 0.006f * lift, 0.030f * a * one * c + gp.push * 0.003f);
-    glTranslatef(0.04f * limpDip, -0.08f * limpDip, 0);     /* limp: the hands drop with you */
-    glRotatef(2.2f * a * one * cosf(2 * bobT) - lift, 1, 0, 0);
-    glRotatef(3.0f * a * one * c, 0, 1, 0);
-    glRotatef(4.0f * a * n - gp.side * 0.5f, 0, 0, 1);
+    gfxTranslatef(-0.042f * a * n + gp.side * -0.002f, -0.026f * a * (1 - n * n) - 0.006f * lift, 0.030f * a * one * c + gp.push * 0.003f);
+    gfxTranslatef(0.04f * limpDip, -0.08f * limpDip, 0);     /* limp: the hands drop with you */
+    gfxRotatef(2.2f * a * one * cosf(2 * bobT) - lift, 1, 0, 0);
+    gfxRotatef(3.0f * a * one * c, 0, 1, 0);
+    gfxRotatef(4.0f * a * n - gp.side * 0.5f, 0, 0, 1);
 }
 
 /* world point → hand space (identity = camera). The screen is the
@@ -772,7 +771,7 @@ void fendTrack(void) {
  * the bend stays in view even when the dog moves */
 static P3 elbowOnScreen(P3 s, P3 w, float tx, float ty) {
     GLfloat pr[16];
-    glGetFloatv(GL_PROJECTION_MATRIX, pr);                       /* the arms on the ground are drawn with identity modelview */
+    gfxGetFloatv(GL_PROJECTION_MATRIX, pr);                       /* the arms on the ground are drawn with identity modelview */
     P3 u = nrm3(sub3(w, s)), a = nrm3(sub3(v3(-1, 0, 0), mul3(u, -u.x))), b = crs3(u, a), best = a;   /* around the elbow opened to the left */
     float bd = 1e9f;
     for (int i = 0; i <= 28; i++) {                              /* ±70°: never to the other side, the forearm does not flip */
@@ -821,25 +820,24 @@ void drawViewModel(void) {
     float dt = lastTick ? fminf(0.05f, (now - lastTick) / 1000.0f) : 0.016f;
     lastTick = now;
 
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
+    gfxMatrixMode(GL_PROJECTION);
+    gfxLoadIdentity();
     /* on the ground the hands use the world's framing and depth: the teeth
      * cover the forearm, the palm rests on the fur */
     float vs = ss(0, 0.6f, fendK), t32 = tanf(32.0f / DEG), tv = t32 + (viewTan - t32) * vs;
     double a = (double)screenW / screenH, n = 0.02 + 0.08 * vs, t_ = n * tv;
-    glFrustum(-t_ * a, t_ * a, -t_, t_, n, 10 + 90 * vs);
+    gfxFrustum(-t_ * a, t_ * a, -t_, t_, n, 10 + 90 * vs);
     vmScale = tv / viewTan;
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
+    gfxMatrixMode(GL_MODELVIEW);
+    gfxLoadIdentity();
     if (vs < 0.5f) glClear(GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glDisable(GL_FOG);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_LIGHTING);
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
-    glEnable(GL_NORMALIZE);
-    glShadeModel(GL_SMOOTH);
+    gfxEnable(GL_DEPTH_TEST);
+    gfxDisable(GL_FOG);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_LIGHTING);
+    gfxEnable(GL_COLOR_MATERIAL);
+    gfxEnable(GL_NORMALIZE);
+    gfxShadeModel(GL_SMOOTH);
     worldShaderBegin(2);
 
     /* spring recoil: kicks back, bounces, settles */
@@ -866,11 +864,11 @@ void drawViewModel(void) {
     /* lower / draw the weapon; on the ground the weapon drops down out of view */
     float down = fmaxf(weaponDown(), fminf(1, fendK * 1.6f));
 
-    glTranslatef(0.16f + swayX + sprintB * 0.04f,
+    gfxTranslatef(0.16f + swayX + sprintB * 0.04f,
                  -0.115f + breathe + swayY + flinch - down * 0.3f - sprintB * 0.05f,
                  -0.40f + kp * 0.04f);
-    glRotatef(-down * 40 - sprintB * 12 + kp * 10, 1, 0, 0);
-    glRotatef(sprintB * 28, 0, 1, 0);
+    gfxRotatef(-down * 40 - sprintB * 12 + kp * 10, 1, 0, 0);
+    gfxRotatef(sprintB * 28, 0, 1, 0);
     armSway();
 
     memcpy(shoulderE, SHOULDER, sizeof(shoulderE));
@@ -878,24 +876,24 @@ void drawViewModel(void) {
     armFP = 1;
     if (fendK < 0.6f) weaponAnim();
     if (fendK > 0.02f) {
-        glLoadIdentity();
+        gfxLoadIdentity();
         fendArms();
     }
     armFP = 0;
 
     worldShaderEnd();
     gloveOff();
-    glDisable(GL_COLOR_MATERIAL);
-    glDisable(GL_LIGHTING);
-    glShadeModel(GL_FLAT);
-    glEnable(GL_FOG);
+    gfxDisable(GL_COLOR_MATERIAL);
+    gfxDisable(GL_LIGHTING);
+    gfxShadeModel(GL_FLAT);
+    gfxEnable(GL_FOG);
 }
 
 /* what is not seen in first person: head, shoulders, arms and
  * weapon. Frame:
  * feet at the origin, eyes at y 1.8, forward = -Z */
 static void rotXAt(float y, float z, float deg) {
-    glTranslatef(0, y, z); glRotatef(deg, 1, 0, 0); glTranslatef(0, -y, -z);
+    gfxTranslatef(0, y, z); gfxRotatef(deg, 1, 0, 0); gfxTranslatef(0, -y, -z);
 }
 
 /* looking down you lean forward: without it, the belly would always cover
@@ -912,11 +910,11 @@ static float mirrorTwist(void) { return curWeapon == 2 ? 45 * (1 - weaponDown())
 
 /* torso bent at the waist as gaitPose says; z = body axis in the current frame */
 static void torsoPose(float z) {
-    glTranslatef(0, WAIST, z);
-    glRotatef(-gp.roll, 0, 0, 1);
-    glRotatef(-gp.lean, 1, 0, 0);
-    glRotatef(gp.twist, 0, 1, 0);
-    glTranslatef(0, -WAIST, -z);
+    gfxTranslatef(0, WAIST, z);
+    gfxRotatef(-gp.roll, 0, 0, 1);
+    gfxRotatef(-gp.lean, 1, 0, 0);
+    gfxRotatef(gp.twist, 0, 1, 0);
+    gfxTranslatef(0, -WAIST, -z);
 }
 
 /* ---- the skin ----------------------------------------------------------- */
@@ -1000,7 +998,7 @@ static void heroPose(float *pose, float moving, int mirror) {
 /* the current GL matrix as a skin matrix: the gait functions are written for GL */
 static void glMat(IqmMat m) {
     GLfloat g[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, g);
+    gfxGetFloatv(GL_MODELVIEW_MATRIX, g);
     for (int r = 0; r < 3; r++)
         for (int c = 0; c < 4; c++) m[r * 4 + c] = g[c * 4 + r];
 }
@@ -1021,40 +1019,40 @@ static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float mov
     IqmMat skin[IQM_MAXJOINTS], m, t;
     heroPose(pose, moving, mirror);
     iqmSkin(q, pose, skin);
-    glPushMatrix();
-    glLoadIdentity(); glMat(m);
+    gfxPushMatrix();
+    gfxLoadIdentity(); glMat(m);
     heroPut(skin, hero.hips, m);                                /* the clips' pelvis stays: the game's one rules */
     torsoPose(0.04f);
     if (mirror) rotXAt(WAIST, 0.04f, -mirrorLean());
     glMat(m); iqmMul(t, m, skin[hero.spine]);
     heroPut(skin, hero.spine, t);
     if (mirror) {                                               /* the neck compensates the torso: the gaze stays still */
-        glLoadIdentity();
-        glTranslatef(0, 1.62f, 0.02f);
-        glRotatef(-gp.twist, 0, 1, 0);
-        glRotatef(gp.lean - 0.9f * (pitch * DEG - mirrorLean()), 1, 0, 0);
-        glRotatef(gp.roll, 0, 0, 1);
-        glTranslatef(0, -1.62f, -0.02f);
+        gfxLoadIdentity();
+        gfxTranslatef(0, 1.62f, 0.02f);
+        gfxRotatef(-gp.twist, 0, 1, 0);
+        gfxRotatef(gp.lean - 0.9f * (pitch * DEG - mirrorLean()), 1, 0, 0);
+        gfxRotatef(gp.roll, 0, 0, 1);
+        gfxTranslatef(0, -1.62f, -0.02f);
         glMat(m); iqmMul(t, skin[hero.neck], m);
         heroPut(skin, hero.neck, t);
     }
     for (int s = 0; s < 2; s++) {                               /* the model's front is -Z: left is at x < 0 */
-        glLoadIdentity();
+        gfxLoadIdentity();
         legHip(&lg[s], &leg[s], -1);   glMat(skin[hero.thigh[s]]);
         legKnee(&lg[s], &leg[s], -1);  glMat(skin[hero.shin[s]]);
         legAnkle(&lg[s], &leg[s], -1); glMat(skin[hero.foot[s]]);
     }
-    glLoadIdentity();
-    glTranslatef(0, WAIST, 0);
-    glRotatef(gp.hipTwist, 0, 1, 0);
-    glRotatef(gp.hipRoll, 0, 0, 1);
-    glTranslatef(0, -WAIST, 0);
+    gfxLoadIdentity();
+    gfxTranslatef(0, WAIST, 0);
+    gfxRotatef(gp.hipTwist, 0, 1, 0);
+    gfxRotatef(gp.hipRoll, 0, 0, 1);
+    gfxTranslatef(0, -WAIST, 0);
     glMat(skin[hero.hips]);
-    glPopMatrix();
+    gfxPopMatrix();
 
     if (mirror) {                                               /* the weapon arms start from these shoulders */
         GLfloat mv[16];
-        glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+        gfxGetFloatv(GL_MODELVIEW_MATRIX, mv);
         for (int l = 0; l < 2; l++) {
             float p[3];
             iqmPoint(skin[hero.upper[l]], q->joint[hero.upper[l]].head, p);
@@ -1063,30 +1061,32 @@ static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float mov
         }
     }
 
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glEnableClientState(GL_NORMAL_ARRAY);
-    glVertexPointer(3, GL_FLOAT, 0, hero.pos);
-    glNormalPointer(GL_FLOAT, 0, hero.nrm);
-    for (int i = 0; i < q->nmesh; i++) {
+    for (int i = 0; i < q->nmesh; i++) {                        /* skin the visible meshes, then upload once */
         const IqmMesh *me = &q->mesh[i];
         int f = hero.flags[i];
         if ((f & HM_HIDE) || ((f & HM_HEAD) && !mirror) || ((f & HM_LEFT) && curWeapon != 0) ||
             ((f & HM_BLOOD) && health >= 70 && hurtT <= 0) || ((f & HM_DRIP) && health >= 40)) continue;
         for (int v = me->first_vert; v < me->first_vert + me->nvert; v++)
             iqmVertex(q, (const IqmMat *)skin, v, hero.pos + v * 3, hero.nrm + v * 3);
+    }
+    gfxArrays(hero.pos, hero.nrm, NULL, q->nvert);
+    for (int i = 0; i < q->nmesh; i++) {
+        const IqmMesh *me = &q->mesh[i];
+        int f = hero.flags[i];
+        if ((f & HM_HIDE) || ((f & HM_HEAD) && !mirror) || ((f & HM_LEFT) && curWeapon != 0) ||
+            ((f & HM_BLOOD) && health >= 70 && hurtT <= 0) || ((f & HM_DRIP) && health >= 40)) continue;
         if (f & HM_SKIN) skinOn();
         else {
             worldShaderDetail(0, 0);
             if (f & HM_BLOOD) metalSpec(); else gloveOff();     /* wet */
         }
-        glColor3fv(hero.rgb[i]);
-        glPushMatrix();
-        if (f & HM_DRIP) glTranslatef(0, -0.45f * fmodf(levelTime / 0.75f, 1), 0);
-        glDrawElements(GL_TRIANGLES, me->ntri * 3, GL_UNSIGNED_INT, q->tri + me->first_tri * 3);
-        glPopMatrix();
+        gfxColor3fv(hero.rgb[i]);
+        gfxPushMatrix();
+        if (f & HM_DRIP) gfxTranslatef(0, -0.45f * fmodf(levelTime / 0.75f, 1), 0);
+        gfxDrawElements((const unsigned *)(q->tri + me->first_tri * 3), me->ntri * 3);
+        gfxPopMatrix();
     }
-    glDisableClientState(GL_VERTEX_ARRAY);
-    glDisableClientState(GL_NORMAL_ARRAY);
+    gfxArraysEnd();
     worldShaderDetail(0, 0);
     gloveOff();
 }
@@ -1094,21 +1094,21 @@ static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float mov
 /* the weapon and its arms in the reflection */
 static void mirrorWeapon(void) {
     float bend = pitch * DEG - mirrorLean();                    /* the neck does the rest of the look */
-    glPushMatrix();
-    glTranslatef(0, 0, BODYZ); glRotatef(-gp.twist, 0, 1, 0); glTranslatef(0, 0, -BODYZ);      /* the weapon stays pointed forward */
+    gfxPushMatrix();
+    gfxTranslatef(0, 0, BODYZ); gfxRotatef(-gp.twist, 0, 1, 0); gfxTranslatef(0, 0, -BODYZ);      /* the weapon stays pointed forward */
     rotXAt(1.50f, 0.14f, gp.lean - bend);                       /* around the shoulders: the weapon stays within reach wherever you look */
-    glTranslatef(0, 1.8f, 0);
+    gfxTranslatef(0, 1.8f, 0);
     float down = weaponDown();
     /* as in drawViewModel, but lower (from outside it would cover the face), within
      * arm's reach and where the wrists stay almost straight: axe, Colt
      * in front of the chest, shotgun at the shoulder */
     static const P3 HOLD[3] = {{0.16f, -0.36f, -0.36f}, {0.04f, -0.44f, -0.34f}, {0.18f, -0.40f, -0.25f}};
     P3 o = HOLD[curWeapon];
-    glTranslatef(o.x, o.y - down * 0.3f, o.z + kp * 0.04f);
-    glRotatef(-down * 40 + kp * 10, 1, 0, 0);
+    gfxTranslatef(o.x, o.y - down * 0.3f, o.z + kp * 0.04f);
+    gfxRotatef(-down * 40 + kp * 10, 1, 0, 0);
     armSway();
     weaponAnim();
-    glPopMatrix();
+    gfxPopMatrix();
     gloveOff();
 }
 
@@ -1117,34 +1117,33 @@ void drawPlayerBody(int mirror) {
     float g = groundH(playerX, playerZ);
     if (!mirror) {
     /* soft shadow: shrinks while you jump */
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-    glShadeModel(GL_SMOOTH);
+    gfxShadeModel(GL_SMOOTH);
     float sr = 0.45f - jumpY * 0.15f;
-    glBegin(GL_TRIANGLE_FAN);
-    glColor4f(0, 0, 0, 0.45f - jumpY * 0.2f);
-    glVertex3f(playerX, g + 0.03f, playerZ);
-    glColor4f(0, 0, 0, 0);
+    gfxBegin(GL_TRIANGLE_FAN);
+    gfxColor4f(0, 0, 0, 0.45f - jumpY * 0.2f);
+    gfxVertex3f(playerX, g + 0.03f, playerZ);
+    gfxColor4f(0, 0, 0, 0);
     for (int k = 0; k <= 16; k++)
-        glVertex3f(playerX + cosf(k * 0.3927f) * sr, groundH(playerX + cosf(k * 0.3927f) * sr,
+        gfxVertex3f(playerX + cosf(k * 0.3927f) * sr, groundH(playerX + cosf(k * 0.3927f) * sr,
                    playerZ + sinf(k * 0.3927f) * sr) + 0.03f, playerZ + sinf(k * 0.3927f) * sr);
-    glEnd();
+    gfxEnd();
     glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    gfxDisable(GL_BLEND);
     }
 
-    glEnable(GL_LIGHTING);
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
-    glDisable(GL_TEXTURE_2D);
-    glShadeModel(GL_SMOOTH);
+    gfxEnable(GL_LIGHTING);
+    gfxEnable(GL_COLOR_MATERIAL);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxShadeModel(GL_SMOOTH);
     worldShaderBegin(2);
-    glPushMatrix();
-    glTranslatef(playerX, camY - 1.8f, playerZ);                 /* feet: follows jump and terrain */
-    glRotatef(playerYaw * DEG, 0, 1, 0);                     /* local -Z = forward */
+    gfxPushMatrix();
+    gfxTranslatef(playerX, camY - 1.8f, playerZ);                 /* feet: follows jump and terrain */
+    gfxRotatef(playerYaw * DEG, 0, 1, 0);                     /* local -Z = forward */
     /* legs: gait and footing on the terrain (legs.c); tucked when airborne */
     static const LegGeo lg[2] = {{0.105f, 0.92f, 0, 0.44f, 0, 0.09f, 0.01f, 1}, {-0.105f, 0.92f, 0, 0.44f, 0, 0.09f, 0.01f, 1}};
     static LegGait gait = {0.46f, 6.2831853f / 1.55f, 0.24f, {1, 1}, {0, 0.5f}};   /* cycle = two bobT steps */
@@ -1154,30 +1153,30 @@ void drawPlayerBody(int mirror) {
     /* the torso bends and the hips move back: the head stays close to the eye */
     float ox = gp.hipX - HIPBACK * sinf(gp.roll / DEG), oz = HIPBACK * sinf(gp.lean / DEG);
     if (!mirror) oz += 0.17f * ss(0.6f, 1.3f, pitch);  /* looking at your feet you stick your head out: the neck stays behind the eyes */
-    glTranslatef(ox, 0, oz);
+    gfxTranslatef(ox, 0, oz);
     float face = playerYaw + 3.14159265f - (mirror ? mirrorTwist() / DEG : 0);
     LegFrame fr = {playerX + cosf(playerYaw) * ox + sinf(playerYaw) * (BODYZ + oz), camY - 1.8f, playerZ - sinf(playerYaw) * ox + cosf(playerYaw) * (BODYZ + oz), playerBody.y, face, 0, 0};
     LegPose leg[2], tuck[2];
     float drop = legsWalk(&fr, lg, &gait, 2, bobT, playerBody.vx, playerBody.vz, moving, leg) * (1 - air);
     legsLoose(lg, 2, 0.26f, -0.18f, tuck);
     legsBlend(leg, tuck, 2, air);
-    glTranslatef(0, -drop, 0);                         /* the pelvis drops, and the whole body with it */
-    glPushMatrix();
-    glTranslatef(0, 0, BODYZ);
-    if (mirror) glRotatef(-mirrorTwist(), 0, 1, 0);
+    gfxTranslatef(0, -drop, 0);                         /* the pelvis drops, and the whole body with it */
+    gfxPushMatrix();
+    gfxTranslatef(0, 0, BODYZ);
+    if (mirror) gfxRotatef(-mirrorTwist(), 0, 1, 0);
     heroDraw(mirror, lg, leg, moving);
-    glPopMatrix();
+    gfxPopMatrix();
     if (mirror) {
-        glPushMatrix();
+        gfxPushMatrix();
         torsoPose(0.14f);
         rotXAt(WAIST, 0.14f, -mirrorLean());
         mirrorWeapon();
-        glPopMatrix();
+        gfxPopMatrix();
     }
-    glPopMatrix();
+    gfxPopMatrix();
     worldShaderEnd();
-    glDisable(GL_COLOR_MATERIAL);
-    glDisable(GL_LIGHTING);
-    glShadeModel(GL_FLAT);
-    glEnable(GL_TEXTURE_2D);
+    gfxDisable(GL_COLOR_MATERIAL);
+    gfxDisable(GL_LIGHTING);
+    gfxShadeModel(GL_FLAT);
+    gfxEnable(GL_TEXTURE_2D);
 }

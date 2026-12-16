@@ -1,7 +1,7 @@
 # Dark Forest
 
 A first-person horror shooter in a haunted forest, written in C with SDL2 and
-legacy OpenGL. Free the souls and find the portal.
+OpenGL 3.3 core (all graphics calls go through src/gfx.c). Free the souls and find the portal.
 
 - Seven levels, from the Path of Crows to the Heart of the Forest
 - Monster hordes in every level

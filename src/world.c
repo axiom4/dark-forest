@@ -301,24 +301,24 @@ static void ruinFace(int i, int j, int dir) {
     static const float nx[4] = {0, 1, 0, -1}, nz[4] = {-1, 0, 1, 0};
     int gx0 = i * 4 + sx[dir], gz0 = j * 4 + sz[dir];
     int dx = (ex[dir] - sx[dir]) / 4, dz = (ez[dir] - sz[dir]) / 4;
-    glBegin(GL_QUAD_STRIP);
-    glNormal3f(nx[dir], 0.1f, nz[dir]);
+    gfxBegin(GL_QUAD_STRIP);
+    gfxNormal3f(nx[dir], 0.1f, nz[dir]);
     for (int k = 0; k <= 4; k++) {
         int gx = gx0 + dx * k, gz = gz0 + dz * k;
         float ox, oz, h;
         hv(gx, gz, &ox, &oz, &h);
         float x = gx + ox, z = gz + oz, g = groundH((float)gx, (float)gz);
         float u = (float)(gx + gz) * 0.5f;
-        glTexCoord2f(u, 0);              glVertex3f(x, g - 0.8f, z);
-        glTexCoord2f(u, (h + 0.8f) * 0.5f); glVertex3f(x, g + h, z);
+        gfxTexCoord2f(u, 0);              gfxVertex3f(x, g - 0.8f, z);
+        gfxTexCoord2f(u, (h + 0.8f) * 0.5f); gfxVertex3f(x, g + h, z);
     }
-    glEnd();
+    gfxEnd();
 }
 
 static void ruinTop(int i, int j) {
-    glNormal3f(0, 1, 0);
+    gfxNormal3f(0, 1, 0);
     for (int a = 0; a < 4; a++) {
-        glBegin(GL_QUAD_STRIP);
+        gfxBegin(GL_QUAD_STRIP);
         for (int b = 0; b <= 4; b++)
             for (int s = 0; s < 2; s++) {
                 int gx = i * 4 + b, gz = j * 4 + a + s;
@@ -327,21 +327,21 @@ static void ruinTop(int i, int j) {
                 /* cell interior: average height so there are no spikes */
                 int inner = (b > 0 && b < 4 && a + s > 0 && a + s < 4);
                 float hh = inner ? 1.3f + hash2(i, j, 80) * 2.0f : h;
-                glTexCoord2f(gx * 0.5f, gz * 0.5f);
-                glVertex3f(gx + (inner ? 0 : ox), groundH((float)gx, (float)gz) + hh, gz + (inner ? 0 : oz));
+                gfxTexCoord2f(gx * 0.5f, gz * 0.5f);
+                gfxVertex3f(gx + (inner ? 0 : ox), groundH((float)gx, (float)gz) + hh, gz + (inner ? 0 : oz));
             }
-        glEnd();
+        gfxEnd();
     }
 }
 
 static void buildTerrain(void) {
-    if (terrList) glDeleteLists(terrList, 1);
-    terrList = glGenLists(1);
+    if (terrList) gfxMeshFree(terrList);
+    terrList = gfxMeshNew();
     const LvP *P = lp();
-    glNewList(terrList, GL_COMPILE);
-    glBindTexture(GL_TEXTURE_2D, texGet("ground"));
+    gfxMeshBegin(terrList);
+    gfxBindTexture(GL_TEXTURE_2D, texGet("ground"));
     for (int j = 0; j < HN - 1; j++) {
-        glBegin(GL_TRIANGLE_STRIP);
+        gfxBegin(GL_TRIANGLE_STRIP);
         for (int i = 0; i < HN; i++)
             for (int s = 0; s < 2; s++) {
                 int jj = j + s;
@@ -354,26 +354,26 @@ static void buildTerrain(void) {
                 float ao = aoF[jj][i];
                 if (hgt[jj][i] < watL[jj][i] + 0.12f)               /* wet bank and bed: darker */
                     ao *= fmaxf(0.45f, 0.6f + 2.5f * (hgt[jj][i] - watL[jj][i]));
-                glColor3f(P->tint[0] * v * ao * (1 - 0.3f * hill),
+                gfxColor3f(P->tint[0] * v * ao * (1 - 0.3f * hill),
                           P->tint[1] * v * ao,
                           P->tint[2] * v * ao * (1 - 0.15f * hill));
-                glNormal3f(n.x, n.y, n.z);
-                glTexCoord2f(x / 3.0f, z / 3.0f);
-                glVertex3f(x, hgt[jj][i], z);
+                gfxNormal3f(n.x, n.y, n.z);
+                gfxTexCoord2f(x / 3.0f, z / 3.0f);
+                gfxVertex3f(x, hgt[jj][i], z);
             }
-        glEnd();
+        gfxEnd();
     }
-    glEndList();
+    gfxMeshEnd();
 }
 
 static GLuint waterList;
 static void buildWater(void) {
-    if (waterList) { glDeleteLists(waterList, 1); waterList = 0; }
+    if (waterList) { gfxMeshFree(waterList); waterList = 0; }
     if (!hasWater) return;
-    waterList = glGenLists(1);
-    glNewList(waterList, GL_COMPILE);
-    glNormal3f(0, 1, 0);
-    glBegin(GL_QUADS);
+    waterList = gfxMeshNew();
+    gfxMeshBegin(waterList);
+    gfxNormal3f(0, 1, 0);
+    gfxBegin(GL_QUADS);
     for (int j = 0; j < HN - 1; j++)
         for (int i = 0; i < HN - 1; i++) {
             float L = -1e9f; int under = 0;
@@ -394,18 +394,18 @@ static void buildWater(void) {
                     float ww = ((q & 1) ? u - ci : 1 - u + ci) * ((q >> 1) ? v - cj : 1 - v + cj);
                     fx += watF[jj][ii][0] * ww; fz += watF[jj][ii][1] * ww;
                 }
-                glTexCoord2f(fx, fz);
-                glVertex3f((float)(a - HM), L, (float)(b - HM));
+                gfxTexCoord2f(fx, fz);
+                gfxVertex3f((float)(a - HM), L, (float)(b - HM));
             }
         }
-    glEnd();
-    glEndList();
+    gfxEnd();
+    gfxMeshEnd();
 }
 
 static void place(float x, float z, float rot, float s) {
-    glTranslatef(x, groundH(x, z), z);
-    glRotatef(rot, 0, 1, 0);
-    glScalef(s, s, s);
+    gfxTranslatef(x, groundH(x, z), z);
+    gfxRotatef(rot, 0, 1, 0);
+    gfxScalef(s, s, s);
 }
 
 static int nearWater(int i, int j) {
@@ -420,10 +420,10 @@ static void emitPlant(const ObjMesh *o, float x, float z, float rot, float s, fl
     for (int v = 0; v < o->ntri * 3; v++) {
         const float *d = o->v + v * 11;               /* position, normal, uv, colour */
         float y = d[1] * s, h = fmaxf(y, 0);
-        glColor3f(d[8] * col[0], d[9] * col[1], d[10] * col[2]);
-        glNormal3f(c * d[3] + sn * d[5], d[4], c * d[5] - sn * d[3]);
-        glTexCoord3f(d[6], d[7], stiff * h * h / (h + 0.25f));
-        glVertex3f(x + s * (c * d[0] + sn * d[2]), g + y, z + s * (c * d[2] - sn * d[0]));
+        gfxColor3f(d[8] * col[0], d[9] * col[1], d[10] * col[2]);
+        gfxNormal3f(c * d[3] + sn * d[5], d[4], c * d[5] - sn * d[3]);
+        gfxTexCoord3f(d[6], d[7], stiff * h * h / (h + 0.25f));
+        gfxVertex3f(x + s * (c * d[0] + sn * d[2]), g + y, z + s * (c * d[2] - sn * d[0]));
     }
 }
 
@@ -441,10 +441,10 @@ static void buildPlants(void) {
     for (int cy = 0; cy < NCHUNK; cy++)
         for (int cx = 0; cx < NCHUNK; cx++)
             for (int shore = 0; shore < 2; shore++) {
-                if (!plantList[cy][cx][shore]) plantList[cy][cx][shore] = glGenLists(1);
-                glNewList(plantList[cy][cx][shore], GL_COMPILE);
-                glBindTexture(GL_TEXTURE_2D, leafT);
-                glBegin(GL_TRIANGLES);
+                if (!plantList[cy][cx][shore]) plantList[cy][cx][shore] = gfxMeshNew();
+                gfxMeshBegin(plantList[cy][cx][shore]);
+                gfxBindTexture(GL_TEXTURE_2D, leafT);
+                gfxBegin(GL_TRIANGLES);
                 for (int j = cy * CHUNK - 1; j < (cy + 1) * CHUNK - 1 && j <= MAPH; j++)
                     for (int i = cx * CHUNK - 1; i < (cx + 1) * CHUNK - 1 && i <= MAPW; i++) {
                         int c = cellChar(i, j);
@@ -462,18 +462,18 @@ static void buildPlants(void) {
                             if (waterDepth(x, z) <= 0) emitPlant(&mesh[m], x, z, rot, s, stiff[m], col);
                         }
                     }
-                glEnd();
-                glEndList();
+                gfxEnd();
+                gfxMeshEnd();
             }
 }
 
 static void buildDecor(void) {
-    if (decorList) { glDeleteLists(decorList, 1); glDeleteLists(grassList, 1); glDeleteLists(shoreList, 1); }
-    decorList = glGenLists(1);
-    grassList = glGenLists(1);
-    shoreList = glGenLists(1);
+    if (decorList) { gfxMeshFree(decorList); gfxMeshFree(grassList); gfxMeshFree(shoreList); }
+    decorList = gfxMeshNew();
+    grassList = gfxMeshNew();
+    shoreList = gfxMeshNew();
     GLuint ruinT = texGet("ruin");
-    glNewList(decorList, GL_COMPILE);
+    gfxMeshBegin(decorList);
 
     /* fixed objects */
     for (int k = 0; k < nprop; k++) {
@@ -488,19 +488,19 @@ static void buildDecor(void) {
         default: break;
         }
         if (!l) continue;
-        glPushMatrix();
+        gfxPushMatrix();
         place(p->x, p->z, p->rot, p->s);
         if (p->type == PR_GRAVE) {                       /* crooked tombstones */
-            glRotatef((hash2(k, 1, 5) - 0.5f) * 22, 1, 0, 0);
-            glRotatef((hash2(k, 2, 5) - 0.5f) * 14, 0, 0, 1);
+            gfxRotatef((hash2(k, 1, 5) - 0.5f) * 22, 1, 0, 0);
+            gfxRotatef((hash2(k, 2, 5) - 0.5f) * 14, 0, 0, 1);
         }
-        glCallList(l);
-        glPopMatrix();
+        gfxMeshDraw(l);
+        gfxPopMatrix();
     }
 
     /* stone ruins */
-    glBindTexture(GL_TEXTURE_2D, ruinT);
-    glColor3f(0.70f, 0.70f, 0.68f);
+    gfxBindTexture(GL_TEXTURE_2D, ruinT);
+    gfxColor3f(0.70f, 0.70f, 0.68f);
     for (int j = 0; j < MAPH; j++)
         for (int i = 0; i < MAPW; i++) {
             if (levelMap[j][i] != 'C') continue;
@@ -514,20 +514,20 @@ static void buildDecor(void) {
     /* menhirs around the portal */
     for (int k = 0; k < 6; k++) {
         float a = k * 1.0472f, x = portalX + cosf(a) * 3.2f, z = portalZ + sinf(a) * 3.2f;
-        glPushMatrix();
+        gfxPushMatrix();
         place(x, z, a * 57.3f, 1.0f);
-        glTranslatef(0, -0.4f, 0);                       /* props/menhir.obj is 2.4 m tall: it is stretched from the base */
-        glScalef(1, (2.8f + hash2(k, 3, 3)) / 2.8f, 1);
-        glTranslatef(0, 0.4f, 0);
-        glCallList(L_menhir);
-        glPopMatrix();
+        gfxTranslatef(0, -0.4f, 0);                       /* props/menhir.obj is 2.4 m tall: it is stretched from the base */
+        gfxScalef(1, (2.8f + hash2(k, 3, 3)) / 2.8f, 1);
+        gfxTranslatef(0, 0.4f, 0);
+        gfxMeshDraw(L_menhir);
+        gfxPopMatrix();
     }
 
-    glEndList();
+    gfxMeshEnd();
 
     /* mushrooms, bones, pebbles on free cells */
     for (int shore = 0; shore < 2; shore++) {
-    glNewList(shore ? shoreList : grassList, GL_COMPILE);
+    gfxMeshBegin(shore ? shoreList : grassList);
     for (int j = -1; j <= MAPH; j++)
         for (int i = -1; i <= MAPW; i++) {
             int c = cellChar(i, j);
@@ -538,15 +538,15 @@ static void buildDecor(void) {
             float r = rndf();
             if (r < 0.15f && waterDepth(x, z) > 0) continue;      /* mushrooms and bones only on dry ground */
             if (r < 0.10f) {
-                glPushMatrix(); place(x, z, rndf() * 360, 1.0f); glCallList(L_mush); glPopMatrix();
+                gfxPushMatrix(); place(x, z, rndf() * 360, 1.0f); gfxMeshDraw(L_mush); gfxPopMatrix();
             } else if (r < 0.15f) {
-                glPushMatrix(); place(x, z, rndf() * 360, 1.0f); glCallList(L_bones); glPopMatrix();
+                gfxPushMatrix(); place(x, z, rndf() * 360, 1.0f); gfxMeshDraw(L_bones); gfxPopMatrix();
             } else if (r < 0.35f) {
-                glPushMatrix(); place(x, z, rndf() * 360, 0.15f + rndf() * 0.2f);
-                glCallList(L_pebble); glPopMatrix();
+                gfxPushMatrix(); place(x, z, rndf() * 360, 0.15f + rndf() * 0.2f);
+                gfxMeshDraw(L_pebble); gfxPopMatrix();
             }
         }
-    glEndList();
+    gfxMeshEnd();
     }
 }
 
@@ -558,7 +558,7 @@ void worldBuild(void) {
     static const char *pre[] = {"ground", "bark", "stone", "ruin", "rock", "leaf",
                                 "mist", "clouds", "moon", "flesh", "proj_skull"};
     for (unsigned k = 0; k < sizeof(pre) / sizeof(*pre); k++) texGet(pre[k]);
-    glEnable(GL_NORMALIZE);
+    gfxEnable(GL_NORMALIZE);
     if (!modelsBuilt) buildModels();
     buildHeights();
     uploadHeights();
@@ -584,14 +584,14 @@ static void setupLights(void) {
     GLfloat pos0[4] = {MOON[0], MOON[1], MOON[2], 0};
     GLfloat dif0[4] = {P->moon[0] * 1.55f * L, P->moon[1] * 1.55f * L, P->moon[2] * 1.55f * L, 1};
     GLfloat zero[4] = {0, 0, 0, 1};
-    glLightfv(GL_LIGHT0, GL_POSITION, pos0);
-    glLightfv(GL_LIGHT0, GL_DIFFUSE, dif0);
-    glLightfv(GL_LIGHT0, GL_AMBIENT, zero);
-    glEnable(GL_LIGHT0);
+    gfxLightfv(GL_LIGHT0, GL_POSITION, pos0);
+    gfxLightfv(GL_LIGHT0, GL_DIFFUSE, dif0);
+    gfxLightfv(GL_LIGHT0, GL_AMBIENT, zero);
+    gfxEnable(GL_LIGHT0);
     GLfloat amb[4] = {0.30f + P->fog[0] + flashLv * 0.4f, 0.33f + P->fog[1] + flashLv * 0.4f,
                       0.36f + P->fog[2] + flashLv * 0.45f, 1};
-    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, amb);
-    glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_TRUE);
+    gfxLightModelfv(GL_LIGHT_MODEL_AMBIENT, amb);
+    gfxLightModelfv(GL_LIGHT_MODEL_TWO_SIDE, (const float[4]){1, 1, 1, 1});
 
     /* the 3 nearest lanterns as point lights */
     int best[3] = {-1, -1, -1}; float bd[3] = {1e9f, 1e9f, 1e9f};
@@ -606,31 +606,31 @@ static void setupLights(void) {
     }
     for (int s = 0; s < 3; s++) {
         GLenum li = GL_LIGHT1 + s;
-        if (best[s] < 0) { glLightfv(li, GL_DIFFUSE, zero); glDisable(li); continue; }
+        if (best[s] < 0) { gfxLightfv(li, GL_DIFFUSE, zero); gfxDisable(li); continue; }
         Prop *p = &props[best[s]];
         float f = lanternFlick(p) * 2.4f;
         GLfloat pos[4] = {p->x, groundH(p->x, p->z) + 2.25f, p->z, 1};
         GLfloat dif[4] = {P->lant[0] * f, P->lant[1] * f, P->lant[2] * f, 1};
-        glLightfv(li, GL_POSITION, pos);
-        glLightfv(li, GL_DIFFUSE, dif);
-        glLightfv(li, GL_AMBIENT, zero);
-        glLightf(li, GL_CONSTANT_ATTENUATION, 0.3f);
-        glLightf(li, GL_LINEAR_ATTENUATION, 0.08f);
-        glLightf(li, GL_QUADRATIC_ATTENUATION, 0.06f);
-        glEnable(li);
+        gfxLightfv(li, GL_POSITION, pos);
+        gfxLightfv(li, GL_DIFFUSE, dif);
+        gfxLightfv(li, GL_AMBIENT, zero);
+        gfxLightf(li, GL_CONSTANT_ATTENUATION, 0.3f);
+        gfxLightf(li, GL_LINEAR_ATTENUATION, 0.08f);
+        gfxLightf(li, GL_QUADRATIC_ATTENUATION, 0.06f);
+        gfxEnable(li);
     }
     /* muzzle flash */
     if (flashT > 0) {
         float f = flashT * 30.0f;
         GLfloat pos[4] = {playerX - sinf(playerYaw) * 0.8f, camY, playerZ - cosf(playerYaw) * 0.8f, 1};
         GLfloat dif[4] = {1.0f * f, 0.75f * f, 0.4f * f, 1};
-        glLightfv(GL_LIGHT4, GL_POSITION, pos);
-        glLightfv(GL_LIGHT4, GL_DIFFUSE, dif);
-        glLightfv(GL_LIGHT4, GL_AMBIENT, zero);
-        glLightf(GL_LIGHT4, GL_CONSTANT_ATTENUATION, 0.5f);
-        glLightf(GL_LIGHT4, GL_QUADRATIC_ATTENUATION, 0.08f);
-        glEnable(GL_LIGHT4);
-    } else { glLightfv(GL_LIGHT4, GL_DIFFUSE, zero); glDisable(GL_LIGHT4); }
+        gfxLightfv(GL_LIGHT4, GL_POSITION, pos);
+        gfxLightfv(GL_LIGHT4, GL_DIFFUSE, dif);
+        gfxLightfv(GL_LIGHT4, GL_AMBIENT, zero);
+        gfxLightf(GL_LIGHT4, GL_CONSTANT_ATTENUATION, 0.5f);
+        gfxLightf(GL_LIGHT4, GL_QUADRATIC_ATTENUATION, 0.08f);
+        gfxEnable(GL_LIGHT4);
+    } else { gfxLightfv(GL_LIGHT4, GL_DIFFUSE, zero); gfxDisable(GL_LIGHT4); }
 }
 
 /* ------------------------------------------------------------------ */
@@ -641,16 +641,15 @@ static void setupLights(void) {
  * Reads the fixed state (gl_LightSource, gl_Fog, emission), so the
  * fixed pipeline remains the identical fallback. */
 static const char *WORLD_VS =
-    "#version 120\n"
-    "uniform mat4 invV; uniform float texGen, sway, time;\n"
+        "uniform mat4 invV; uniform float texGen, sway, time;\n"
     "uniform vec2 wind; uniform vec4 press[24];\n"     /* plants: wind in m/s; x, z, radius, strength of who treads */
-    "varying vec3 vP, vN, vW, vO, vNO; varying vec4 vC;\n"
+    "varying vec3 vP, vN, vW, vO, vNO; varying vec4 vC, vTC;\n"
     "void main() {\n"
-    "  vec4 e = gl_ModelViewMatrix * gl_Vertex;\n"
-    "  vP = e.xyz; vN = gl_NormalMatrix * gl_Normal; vC = gl_Color;\n"
-    "  vO = gl_Vertex.xyz; vNO = gl_Normal;\n"
+    "  vec4 e = u_mv * vec4(a_pos, 1.0);\n"
+    "  vP = e.xyz; vN = u_nrm * a_nrm; vC = a_col.a < 0.0 ? u_color : a_col;\n"
+    "  vO = a_pos; vNO = a_nrm;\n"
     "  vW = (invV * e).xyz;\n"
-    "  float flex = gl_MultiTexCoord0.p;\n"
+    "  float flex = a_tc.z;\n"
     "  if (sway > 0.5 && flex > 0.0) {\n"
     "    vec2 d = wind * (0.022 + 0.014 * sin(time * 2.3 + dot(vW.xz, vec2(0.9, 0.7))))\n"    /* gusts run across the meadow */
     "           + 0.07 * vec2(sin(time * 1.7 + vW.x * 1.3 + vW.z), cos(time * 1.4 + vW.z * 1.1));\n"
@@ -664,39 +663,39 @@ static const char *WORLD_VS =
     "    vec3 mv = vec3(d.x, -min(crush * 0.8 + dot(d, d) * 0.3, 0.85), d.y) * flex;\n"
     "    vW += mv; e.xyz += transpose(mat3(invV)) * mv; vP = e.xyz;\n"   /* the view is rigid: its inverse rotation, transposed */
     "  }\n"
-    "  vec4 tc = gl_MultiTexCoord0;\n"
-    "  if (texGen > 0.5) tc = vec4(dot(gl_Vertex, gl_ObjectPlaneS[0]), dot(gl_Vertex, gl_ObjectPlaneT[0]), 0.0, 1.0);\n"
-    "  gl_TexCoord[0] = gl_TextureMatrix[0] * tc;\n"
-    "  gl_Position = gl_ProjectionMatrix * e;\n"
+    "  vec4 tc = vec4(a_tc, 1.0);\n"
+    "  if (texGen > 0.5) tc = vec4(dot(vec4(a_pos, 1.0), u_planeS), dot(vec4(a_pos, 1.0), u_planeT), 0.0, 1.0);\n"
+    "  vTC = u_tm * tc;\n"
+    "  gl_Position = u_proj * e;\n"
     "}\n";
 /* unlit: 0 lit, 1 unlit (eyes), 2 unlit additive (halos:
  * fog fades them towards black instead of towards its color) */
 static const char *WORLD_FS =
-    "#version 120\n"
-    "uniform sampler2D tex, hTex; uniform vec3 upE; uniform float unlit, time, mistK, obj, tri, wet, snow, env;\n"
+        "uniform sampler2D tex, hTex; uniform vec3 upE; uniform float unlit, time, mistK, obj, tri, wet, snow, env;\n"
     "uniform vec2 mistOff;\n"                 /* distance travelled by the haze with the wind */
     "uniform vec4 hMap;\n"                 /* height map: offset, 1/side, scale, minimum */
-    "varying vec3 vP, vN, vW, vO, vNO; varying vec4 vC;\n"
+    "varying vec3 vP, vN, vW, vO, vNO; varying vec4 vC, vTC;\n"
     "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n"
     "float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n"
     "  return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }\n"
     "void main() {\n"
     "  float dist = length(vP);\n"
-    "  float f = clamp((gl_Fog.end - dist) * gl_Fog.scale, 0.0, 1.0);\n"
+    "  float f = clamp((u_fog.x - dist) * u_fog.y, 0.0, 1.0);\n"
     "  if (unlit > 0.5) {\n"
-    "    vec3 fc = unlit > 1.5 ? vec3(0.0) : gl_Fog.color.rgb;\n"
-    "    gl_FragColor = vec4(mix(fc, vC.rgb, f), vC.a); return;\n"
+    "    vec3 fc = unlit > 1.5 ? vec3(0.0) : u_fogc.rgb;\n"
+    "    if (vC.a <= u_f1.z) discard;\n"
+    "    gfx_FragColor = vec4(mix(fc, vC.rgb, f), vC.a); return;\n"
     "  }\n"
-    "  vec4 base = vC * texture2D(tex, gl_TexCoord[0].st);\n"
+    "  vec4 base = vC * tex2D(tex, vTC.st);\n"
     /* tri > 0: detail texture projected along the three axes in object space
      * (weapons without texture coordinates); 128 = neutral */
     "  float gloss = 1.0;\n"
     "  if (tri > 0.0) {\n"
     /* the texture matrix orients the grain (stock along Z instead of Y) */
-    "    vec3 o = (gl_TextureMatrix[0] * vec4(vO, 1.0)).xyz;\n"
-    "    vec3 w = pow(abs(normalize(mat3(gl_TextureMatrix[0]) * vNO)), vec3(4.0)); w /= w.x + w.y + w.z;\n"
-    "    vec3 t = texture2D(tex, o.zy * tri).rgb * w.x + texture2D(tex, o.xz * tri).rgb * w.y\n"
-    "           + texture2D(tex, o.xy * tri).rgb * w.z;\n"
+    "    vec3 o = (u_tm * vec4(vO, 1.0)).xyz;\n"
+    "    vec3 w = pow(abs(normalize(mat3(u_tm) * vNO)), vec3(4.0)); w /= w.x + w.y + w.z;\n"
+    "    vec3 t = tex2D(tex, o.zy * tri).rgb * w.x + tex2D(tex, o.xz * tri).rgb * w.y\n"
+    "           + tex2D(tex, o.xy * tri).rgb * w.z;\n"
     "    base = vec4(vC.rgb * t * 2.0, vC.a);\n"
     "    gloss = clamp((t.b * 2.0 - 0.55) * 2.0, 0.0, 1.3);\n"      /* rust (little blue) does not reflect */
     "  }\n"
@@ -706,7 +705,7 @@ static const char *WORLD_FS =
     "  vec3 N = normalize(vN);\n"
     "  vec3 V = normalize(-vP);\n"
     "  if (dot(N, V) < 0.0 && dot(N, upE) < 0.98) N = -N;\n"   /* side facing the camera (needles); grass, standing upright, stays lit even seen from below */
-    "  vec3 amb = gl_LightModel.ambient.rgb;\n"
+    "  vec3 amb = u_lmamb.rgb;\n"
     "  float up = dot(N, upE);\n"
     /* snow on up-facing surfaces, in patches; under rain the rest darkens and glistens */
     "  float sn = snow * smoothstep(0.5, 0.9, up) * smoothstep(0.25, 0.75, mac + snow * 0.5);\n"
@@ -714,42 +713,43 @@ static const char *WORLD_FS =
     "  float wetK = wet * (1.0 - sn);\n"
     "  base.rgb *= 1.0 - 0.35 * wetK;\n"
     "  vec3 lit = mix(amb * vec3(0.50, 0.44, 0.38), amb * vec3(0.98, 1.04, 1.16), 0.5 + 0.5 * up);\n"
-    "  vec3 Lm = normalize(gl_LightSource[0].position.xyz);\n"
-    "  vec3 mc = gl_LightSource[0].diffuse.rgb;\n"
+    "  vec3 Lm = normalize(u_lpos[0].xyz);\n"
+    "  vec3 mc = u_ldif[0].rgb;\n"
     "  lit += mc * max((dot(N, Lm) + 0.3) / 1.3, 0.0);\n"
     /* objects (weapons, hands): specular from the material instead of fixed */
     "  float shM = 18.0, shL = 24.0; vec3 kM = vec3(0.10), kL = vec3(0.30);\n"
-    "  if (obj > 0.5) { shM = shL = max(gl_FrontMaterial.shininess, 1.0);\n"
-    "    kM = gl_FrontMaterial.specular.rgb * 1.6; kL = gl_FrontMaterial.specular.rgb * 1.2; }\n"
+    "  if (obj > 0.5) { shM = shL = max(u_shin, 1.0);\n"
+    "    kM = u_mspec.rgb * 1.6; kL = u_mspec.rgb * 1.2; }\n"
     "  shM = mix(shM, 70.0, wetK); shL = mix(shL, 80.0, wetK); kM += vec3(0.6) * wetK; kL += vec3(0.8) * wetK;\n"
     "  vec3 spec = mc * pow(max(dot(reflect(-Lm, N), V), 0.0), shM) * kM;\n"
     "  for (int i = 1; i < 5; i++) {\n"
-    "    vec3 L = gl_LightSource[i].position.xyz - vP; float d = length(L); L /= d;\n"
-    "    float att = 1.0 / (gl_LightSource[i].constantAttenuation + gl_LightSource[i].linearAttenuation * d\n"
-    "                     + gl_LightSource[i].quadraticAttenuation * d * d);\n"
-    "    vec3 c = gl_LightSource[i].diffuse.rgb * att;\n"
+    "    vec3 L = u_lpos[i].xyz - vP; float d = length(L); L /= d;\n"
+    "    float att = 1.0 / (u_latt[i].x + u_latt[i].y * d\n"
+    "                     + u_latt[i].z * d * d);\n"
+    "    vec3 c = u_ldif[i].rgb * att;\n"
     "    lit += c * max(dot(N, L), 0.0);\n"
     "    spec += c * pow(max(dot(reflect(-L, N), V), 0.0), shL) * kL;\n"
     "  }\n"
     "  if (obj > 0.5) { lit = min(lit, vec3(1.15)); spec = min(spec, vec3(0.6)) * gloss; }\n"  /* lantern one step away: nothing burnt out */
     "  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (1.0 - abs(up));\n"
     "  vec3 col = base.rgb * lit + spec * (0.4 + base.rgb) + rim * mc * (0.15 + base.rgb) * 0.45\n"
-    "           + gl_FrontMaterial.emission.rgb;\n"
+    "           + u_memis.rgb;\n"
     /* polished things mirror the night: dark ground, pale sky, the moon; stronger at grazing angles */
     "  if (env > 0.0) {\n"
     "    vec3 R = reflect(-V, N); float m = max(dot(R, Lm), 0.0);\n"
-    "    vec3 sky = mix(vec3(0.035, 0.028, 0.022), gl_Fog.color.rgb * 1.7 + amb * 0.45, smoothstep(-0.35, 0.55, dot(R, upE)))\n"
+    "    vec3 sky = mix(vec3(0.035, 0.028, 0.022), u_fogc.rgb * 1.7 + amb * 0.45, smoothstep(-0.35, 0.55, dot(R, upE)))\n"
     "             + mc * (pow(m, 14.0) * 1.3 + 0.3 * smoothstep(0.7, 0.95, m));\n"
     "    float fr = 0.3 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 3.0);\n"
     "    col += sky * (fr * env * gloss) + amb * base.rgb * 0.18;\n"   /* and a little fill, or they are lost in the dark */
     "  }\n"
-    "  col = mix(gl_Fog.color.rgb, col, f);\n"
+    "  col = mix(u_fogc.rgb, col, f);\n"
     /* low moving haze: dense on the ground below the point, grows with distance */
-    "  float gY = texture2D(hTex, (vW.xz + hMap.x) * hMap.y).r * hMap.z + hMap.w;\n"
+    "  float gY = tex2D(hTex, (vW.xz + hMap.x) * hMap.y).r * hMap.z + hMap.w;\n"
     "  float wisp = 0.55 + 0.45 * n2((vW.xz - mistOff) * 0.12);\n"
     "  float hm = exp(-max(vW.y - gY, 0.0) * 1.2) * (1.0 - exp(-dist * 0.07)) * mistK * wisp;\n"
-    "  col = mix(col, gl_Fog.color.rgb * 1.5 + vec3(0.02, 0.03, 0.03), clamp(hm, 0.0, 0.65));\n"
-    "  gl_FragColor = vec4(col, base.a);\n"
+    "  col = mix(col, u_fogc.rgb * 1.5 + vec3(0.02, 0.03, 0.03), clamp(hm, 0.0, 0.65));\n"
+    "  if (base.a <= u_f1.z) discard;\n"
+    "  gfx_FragColor = vec4(col, base.a);\n"
     "}\n";
 
 /* Water: ripples following the current (two offset phases, so they do not
@@ -757,13 +757,11 @@ static const char *WORLD_FS =
  * through where shallow, bent by the ripples (refraction). A mirror at another level (different planeY)
  * falls back to sky and fake trees: dark towards the horizon. */
 static const char *WATER_VS =
-    "#version 120\n"
-    "varying vec3 vP, vW; varying vec2 vF;\n"
-    "void main() { vec4 e = gl_ModelViewMatrix * gl_Vertex; vP = e.xyz; vW = gl_Vertex.xyz;\n"
-    "  vF = gl_MultiTexCoord0.xy; gl_Position = gl_ProjectionMatrix * e; }\n";
+        "varying vec3 vP, vW; varying vec2 vF;\n"
+    "void main() { vec4 e = u_mv * vec4(a_pos, 1.0); vP = e.xyz; vW = vec4(a_pos, 1.0).xyz;\n"
+    "  vF = a_tc.xy; gl_Position = u_proj * e; }\n";
 static const char *WATER_FS =
-    "#version 120\n"
-    "uniform sampler2D hTex, rTex, bTex; uniform vec4 hMap; uniform vec3 eye, zenC, moonD; uniform vec2 scr; uniform float time, planeY, rain;\n"
+        "uniform sampler2D hTex, rTex, bTex; uniform vec4 hMap; uniform vec3 eye, zenC, moonD; uniform vec2 scr; uniform float time, planeY, rain;\n"
     "varying vec3 vP, vW; varying vec2 vF;\n"
     "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n"
     "float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n"
@@ -783,50 +781,48 @@ static const char *WATER_FS =
     "  return w; }\n"
     "void main() {\n"
     "  float dist = length(vP), sp = length(vF);\n"
-    "  float dep = vW.y - (texture2D(hTex, (vW.xz + hMap.x) * hMap.y).r * hMap.z + hMap.w);\n"
+    "  float dep = vW.y - (tex2D(hTex, (vW.xz + hMap.x) * hMap.y).r * hMap.z + hMap.w);\n"
     "  float c = wav(vW.xz), e = 0.06;\n"
     "  vec2 g = vec2(wav(vW.xz + vec2(e, 0.0)) - c, wav(vW.xz + vec2(0.0, e)) - c) / e;\n"
     "  vec3 N = normalize(vec3(-g * (0.07 + 0.10 * sp) / (1.0 + dist * 0.08), 1.0).xzy);\n"
     "  vec3 V = normalize(eye - vW), R = reflect(-V, N), M = normalize(moonD);\n"
-    "  vec3 mc = gl_LightSource[0].diffuse.rgb;\n"
+    "  vec3 mc = u_ldif[0].rgb;\n"
     "  float F = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);\n"
     "  float tree = 0.22 + 0.22 * n2(vec2(atan(R.x, R.z) * 9.0, 3.0));\n"
-    "  vec3 sky = mix(gl_Fog.color.rgb, zenC, sqrt(clamp(R.y, 0.0, 1.0))) + mc * pow(max(dot(R, M), 0.0), 6.0) * 0.25;\n"
-    "  vec3 refl = mix(gl_Fog.color.rgb * 0.45, sky * 1.6, smoothstep(tree - 0.08, tree + 0.08, R.y));\n"
+    "  vec3 sky = mix(u_fogc.rgb, zenC, sqrt(clamp(R.y, 0.0, 1.0))) + mc * pow(max(dot(R, M), 0.0), 6.0) * 0.25;\n"
+    "  vec3 refl = mix(u_fogc.rgb * 0.45, sky * 1.6, smoothstep(tree - 0.08, tree + 0.08, R.y));\n"
     "  if (abs(vW.y - planeY) < 0.01) {\n"
-    "    vec2 off = (gl_NormalMatrix * (N - vec3(0.0, 1.0, 0.0))).xy;\n"
-    "    refl = texture2D(rTex, clamp(gl_FragCoord.xy / scr + off * 0.22, 0.002, 0.998)).rgb * 1.25; }\n"
+    "    vec2 off = (u_nrm * (N - vec3(0.0, 1.0, 0.0))).xy;\n"
+    "    refl = tex2D(rTex, clamp(gl_FragCoord.xy / scr + off * 0.22, 0.002, 0.998)).rgb * 1.25; }\n"
     "  float sd = max(dot(R, M), 0.0);\n"
     "  vec3 spec = mc * (pow(sd, 350.0) * 2.2 + pow(sd, 40.0) * 0.18);\n"
-    "  vec3 Ne = normalize(gl_NormalMatrix * N), Ve = normalize(-vP), glow = vec3(0.0);\n"
+    "  vec3 Ne = normalize(u_nrm * N), Ve = normalize(-vP), glow = vec3(0.0);\n"
     "  for (int i = 1; i < 5; i++) {\n"
-    "    vec3 L = gl_LightSource[i].position.xyz - vP; float d = length(L); L /= d;\n"
-    "    vec3 lc = gl_LightSource[i].diffuse.rgb / (gl_LightSource[i].constantAttenuation\n"
-    "            + gl_LightSource[i].linearAttenuation * d + gl_LightSource[i].quadraticAttenuation * d * d);\n"
+    "    vec3 L = u_lpos[i].xyz - vP; float d = length(L); L /= d;\n"
+    "    vec3 lc = u_ldif[i].rgb / (u_latt[i].x\n"
+    "            + u_latt[i].y * d + u_latt[i].z * d * d);\n"
     "    spec += lc * pow(max(dot(reflect(-L, Ne), Ve), 0.0), 90.0) * 1.6; glow += lc * max(dot(Ne, L), 0.0); }\n"
-    "  vec3 body = vec3(0.020, 0.045, 0.045) * (gl_LightModel.ambient.rgb * 1.5 + mc * 0.6 + glow);\n"
+    "  vec3 body = vec3(0.020, 0.045, 0.045) * (u_lmamb.rgb * 1.5 + mc * 0.6 + glow);\n"
     "  float foam = smoothstep(0.62, 0.80, c + sp * 0.10) * sp * 0.35\n"
     "             + (1.0 - smoothstep(0.0, 0.07, dep)) * smoothstep(0.35, 0.6, c) * 0.25;\n"
     "  vec3 col = mix(body, refl, clamp(F * 1.5 + 0.24, 0.0, 1.0)) + spec\n"
-    "           + foam * (gl_LightModel.ambient.rgb + mc * 0.5 + glow) * 0.5;\n"
+    "           + foam * (u_lmamb.rgb + mc * 0.5 + glow) * 0.5;\n"
     "  float a = clamp(0.35 + dep * 1.1 + F + foam, 0.0, 0.94) * smoothstep(0.0, 0.05, dep);\n"
-    "  float f = clamp((gl_Fog.end - dist) * gl_Fog.scale, 0.0, 1.0);\n"
+    "  float f = clamp((u_fog.x - dist) * u_fog.y, 0.0, 1.0);\n"
     /* the scene under the water, already fogged; no bend at the banks */
-    "  vec2 bend = (gl_NormalMatrix * (N - vec3(0.0, 1.0, 0.0))).xy * clamp(dep * 2.0, 0.0, 1.0);\n"
-    "  vec3 bed = texture2D(bTex, clamp(gl_FragCoord.xy / scr + bend * 0.12, 0.002, 0.998)).rgb;\n"
-    "  gl_FragColor = vec4(mix(bed, mix(gl_Fog.color.rgb, col, f), a), 1.0);\n"
+    "  vec2 bend = (u_nrm * (N - vec3(0.0, 1.0, 0.0))).xy * clamp(dep * 2.0, 0.0, 1.0);\n"
+    "  vec3 bed = tex2D(bTex, clamp(gl_FragCoord.xy / scr + bend * 0.12, 0.002, 0.998)).rgb;\n"
+    "  gfx_FragColor = vec4(mix(bed, mix(u_fogc.rgb, col, f), a), 1.0);\n"
     "}\n";
 
 /* Sky: gradient, moon glow, pulsing procedural stars,
  * drifting fbm clouds lit by the moon and lightning.
  * cloudOnly = 1: clouds only, translucent (they pass in front of the moon). */
 static const char *SKY_VS =
-    "#version 120\n"
-    "varying vec3 vD;\n"
-    "void main() { vD = gl_Vertex.xyz; gl_Position = ftransform(); }\n";
+        "varying vec3 vD;\n"
+    "void main() { vD = vec4(a_pos, 1.0).xyz; gl_Position = u_proj * u_mv * vec4(a_pos, 1.0); }\n";
 static const char *SKY_FS =
-    "#version 120\n"
-    "uniform vec3 fogC, zenC, moonD, moonC; uniform float time, flash, cloudOnly, cover; uniform vec2 cloudOff;\n"
+        "uniform vec3 fogC, zenC, moonD, moonC; uniform float time, flash, cloudOnly, cover; uniform vec2 cloudOff;\n"
     "varying vec3 vD;\n"
     "float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }\n"
     "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n"
@@ -845,7 +841,7 @@ static const char *SKY_FS =
     "    float edge = smoothstep(0.78, 0.42, c);\n"
     "    cc = fogC * 0.55 + moonC * (0.05 + pow(md, 4.0) * 0.55 * (0.5 + edge)) + vec3(flash * 0.9);\n"
     "  }\n"
-    "  if (cloudOnly > 0.5) { gl_FragColor = vec4(cc, dens * (0.75 + 0.2 * cover)); return; }\n"
+    "  if (cloudOnly > 0.5) { gfx_FragColor = vec4(cc, dens * (0.75 + 0.2 * cover)); return; }\n"
     "  vec3 sky = mix(fogC, zenC, sqrt(clamp(d.y, 0.0, 1.0))) + vec3(flash * 0.35);\n"
     "  sky += moonC * (pow(md, 5.0) * 0.09 + pow(md, 60.0) * 0.30);\n"
     "  vec3 q = d * 160.0, cell = floor(q);\n"
@@ -855,7 +851,7 @@ static const char *SKY_FS =
     "    float tw = 0.55 + 0.45 * sin(time * (1.0 + hs * 4.0) + hs * 90.0);\n"
     "    sky += vec3(0.8, 0.85, 1.0) * s * tw * (hs - 0.975) * 40.0 * smoothstep(0.03, 0.3, d.y) * (1.0 - cover);\n"
     "  }\n"
-    "  gl_FragColor = vec4(mix(sky, cc, dens * 0.85), 1.0);\n"
+    "  gfx_FragColor = vec4(mix(sky, cc, dens * 0.85), 1.0);\n"
     "}\n";
 
 static GLuint progWorld, progSky, progWater;
@@ -868,9 +864,9 @@ static GLfloat viewInv[16], viewUp[3];
 static void initShaders(void) {
     if (shadersTried) return;
     shadersTried = 1;
-    progWorld = glslProgram("world", WORLD_VS, WORLD_FS);
-    progSky = glslProgram("sky", SKY_VS, SKY_FS);
-    progWater = glslProgram("water", WATER_VS, WATER_FS);
+    progWorld = gfxProgram("world", WORLD_VS, WORLD_FS);
+    progSky = gfxProgram("sky", SKY_VS, SKY_FS);
+    progWater = gfxProgram("water", WATER_VS, WATER_FS);
     if (progWorld) {
         uWorldTex = glGetUniformLocation(progWorld, "tex");
         uWorldUp = glGetUniformLocation(progWorld, "upE");
@@ -904,7 +900,7 @@ static void initShaders(void) {
 /* save the current view (pure, no model): inverse and "up" in eye space */
 static void captureView(void) {
     GLfloat m[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, m);
+    gfxGetFloatv(GL_MODELVIEW_MATRIX, m);
     for (int k = 0; k < 16; k++) viewInv[k] = 0;
     for (int r = 0; r < 3; r++)                         /* transposed rotation */
         for (int c = 0; c < 3; c++) viewInv[c * 4 + r] = m[r * 4 + c];
@@ -925,13 +921,13 @@ static void uploadHeights(void) {
         for (int i = 0; i < HN; i++)
             buf[j * HN + i] = (unsigned short)((hgt[j][i] - hMin) / hRange * 65535.0f + 0.5f);
     if (!hTexId) glGenTextures(1, &hTexId);
-    glBindTexture(GL_TEXTURE_2D, hTexId);
+    gfxBindTexture(GL_TEXTURE_2D, hTexId);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE16, HN, HN, 0, GL_LUMINANCE, GL_UNSIGNED_SHORT, buf);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R16, HN, HN, 0, GL_RED, GL_UNSIGNED_SHORT, buf);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 }
 
@@ -942,13 +938,13 @@ static void uploadHeights(void) {
 int worldShaderBegin(int mode) {
     if (!progWorld || !cfg.shaders) return 0;
     int texGen = mode == 1;
-    glUseProgram(progWorld);
+    gfxUseProgram(progWorld);
     glUniform1i(uWorldTex, 0);
     glUniform1i(uWorldHTex, 1);
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, hTexId);
+    gfxBindTexture(GL_TEXTURE_2D, hTexId);
     glActiveTexture(GL_TEXTURE0);
-    if (mode == 2) glBindTexture(GL_TEXTURE_2D, texGet("white"));
+    if (mode == 2) gfxBindTexture(GL_TEXTURE_2D, texGet("white"));
     glUniform1f(uWorldObj, mode == 2 ? 1.0f : 0.0f);
     glUniform1f(uWorldTri, 0);
     /* texel i ↔ world i - HM, texel center at (i + 0.5) / HN */
@@ -972,12 +968,12 @@ void worldShaderUnlit(int mode) { if (progWorld) glUniform1f(uWorldUnlit, (float
 /* detail texture in object space (weapons): tex 0 = none; rep = repeats per meter */
 void worldShaderDetail(GLuint tex, float rep) {
     if (!progWorld) return;
-    glBindTexture(GL_TEXTURE_2D, tex ? tex : texGet("white"));
+    gfxBindTexture(GL_TEXTURE_2D, tex ? tex : texGet("white"));
     glUniform1f(uWorldTri, tex ? rep : 0.0f);
 }
 /* how much the object mirrors its surroundings, 0 = not at all */
 void worldShaderEnv(float k) { if (progWorld) glUniform1f(uWorldEnv, k); }
-void worldShaderEnd(void) { if (progWorld) glUseProgram(0); }
+void worldShaderEnd(void) { if (progWorld) gfxUseProgram(0); }
 
 /* additive + fog: fog would add its color → black */
 static void fogAdditive(int on) {
@@ -985,7 +981,7 @@ static void fogAdditive(int on) {
     GLfloat black[4] = {0, 0, 0, 1};
     GLfloat fc[4] = {P->fog[0] + flashLv * 0.25f, P->fog[1] + flashLv * 0.25f,
                      P->fog[2] + flashLv * 0.3f, 1};
-    glFogfv(GL_FOG_COLOR, on ? black : fc);
+    gfxFogfv(GL_FOG_COLOR, on ? black : fc);
 }
 
 /* ------------------------------------------------------------------ */
@@ -994,24 +990,24 @@ static void fogAdditive(int on) {
 void drawSky(void) {
     const LvP *P = lp();
     fogAdditive(0);
-    glFogf(GL_FOG_START, 3);
-    glFogf(GL_FOG_END, P->fogEnd + flashLv * 20);
+    gfxFogf(GL_FOG_START, 3);
+    gfxFogf(GL_FOG_END, P->fogEnd + flashLv * 20);
 
-    glPushMatrix();
-    glTranslatef(playerX, camY, playerZ);
-    glDisable(GL_FOG);
-    glDisable(GL_DEPTH_TEST);
+    gfxPushMatrix();
+    gfxTranslatef(playerX, camY, playerZ);
+    gfxDisable(GL_FOG);
+    gfxDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
-    glDisable(GL_TEXTURE_2D);
-    glDisable(GL_LIGHTING);
-    glShadeModel(GL_SMOOTH);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxDisable(GL_LIGHTING);
+    gfxShadeModel(GL_SMOOTH);
 
     /* dome: fog at the horizon → blue-black at the zenith */
     float fl = flashLv * 0.35f;
     initShaders();
     if (progSky && cfg.shaders) {
         V3 md = vnorm(v3(MOON[0], MOON[1], MOON[2]));
-        glUseProgram(progSky);
+        gfxUseProgram(progSky);
         glUniform3f(uSky[0], P->fog[0], P->fog[1], P->fog[2]);
         glUniform3f(uSky[1], P->zen[0], P->zen[1], P->zen[2]);
         glUniform3f(uSky[2], md.x, md.y, md.z);
@@ -1023,42 +1019,42 @@ void drawSky(void) {
         glUniform2f(uSky[8], wx.cloudX, wx.cloudZ);
     }
     for (int a = -2; a < 8; a++) {
-        glBegin(GL_QUAD_STRIP);
+        gfxBegin(GL_QUAD_STRIP);
         for (int b = 0; b <= 16; b++)
             for (int s = 1; s >= 0; s--) {
                 float el = (a + s) * (3.14159265f / 16), az = b * 6.2831853f / 16;
                 float t = el < 0 ? 0 : sinf(el);
                 t = sqrtf(t);
-                glColor3f(P->fog[0] + (P->zen[0] - P->fog[0]) * t + fl,
+                gfxColor3f(P->fog[0] + (P->zen[0] - P->fog[0]) * t + fl,
                           P->fog[1] + (P->zen[1] - P->fog[1]) * t + fl,
                           P->fog[2] + (P->zen[2] - P->fog[2]) * t + fl * 1.2f);
-                glVertex3f(cosf(el) * cosf(az) * 60, sinf(el) * 60, cosf(el) * sinf(az) * 60);
+                gfxVertex3f(cosf(el) * cosf(az) * 60, sinf(el) * 60, cosf(el) * sinf(az) * 60);
             }
-        glEnd();
+        gfxEnd();
     }
 
-    if (progSky) glUseProgram(0);
+    if (progSky) gfxUseProgram(0);
 
     /* stars (with the shader they are in the sky itself) */
     if (!progSky || !cfg.shaders) {
-    glPointSize(1.6f);
-    glBegin(GL_POINTS);
+    gfxPointSize(1.6f);
+    gfxBegin(GL_POINTS);
     for (int k = 0; k < 260; k++) {
         float az = hash2(k, 1, 3) * 6.2831853f, el = 0.15f + hash2(k, 2, 3) * 1.35f;
         float tw = 0.4f + 0.6f * fabsf(sinf(wt * (1 + hash2(k, 3, 3) * 3) + k));
         float b = (0.3f + 0.7f * hash2(k, 4, 3)) * tw;
-        glColor3f(b * 0.8f, b * 0.85f, b);
-        glVertex3f(cosf(el) * cosf(az) * 58, sinf(el) * 58, cosf(el) * sinf(az) * 58);
+        gfxColor3f(b * 0.8f, b * 0.85f, b);
+        gfxVertex3f(cosf(el) * cosf(az) * 58, sinf(el) * 58, cosf(el) * sinf(az) * 58);
     }
-    glEnd();
+    gfxEnd();
     }
 
     /* moon + halo; screen position for the post-processing rays */
     {
         V3 m0 = vscl(vnorm(v3(MOON[0], MOON[1], MOON[2])), 55);
         GLfloat mv[16], pr[16], e[4], c[4];
-        glGetFloatv(GL_MODELVIEW_MATRIX, mv);
-        glGetFloatv(GL_PROJECTION_MATRIX, pr);
+        gfxGetFloatv(GL_MODELVIEW_MATRIX, mv);
+        gfxGetFloatv(GL_PROJECTION_MATRIX, pr);
         for (int r = 0; r < 4; r++) e[r] = mv[r] * m0.x + mv[4 + r] * m0.y + mv[8 + r] * m0.z + mv[12 + r];
         for (int r = 0; r < 4; r++) c[r] = pr[r] * e[0] + pr[4 + r] * e[1] + pr[8 + r] * e[2] + pr[12 + r] * e[3];
         moonVis = 0;
@@ -1069,8 +1065,8 @@ void drawSky(void) {
             moonVis = fmaxf(0, 1 - (ex + ey) * 3) * (1 - 0.85f * wx.cover);   /* fades out leaving the screen or among clouds */
         }
     }
-    glEnable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     V3 md = vnorm(v3(MOON[0], MOON[1], MOON[2]));
     V3 mu = vnorm(vcross(md, v3(0, 1, 0))), mv = vcross(mu, md);
     V3 c = vscl(md, 55);
@@ -1078,78 +1074,78 @@ void drawSky(void) {
         float sz = pass ? 4.5f : 16.0f;
         if (pass == 0) {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            glBindTexture(GL_TEXTURE_2D, texGet("mist"));
-            glColor4f(P->moon[0] * 0.5f, P->moon[1] * 0.5f, P->moon[2] * 0.5f, 0.6f * (1 - 0.7f * wx.cover));
+            gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
+            gfxColor4f(P->moon[0] * 0.5f, P->moon[1] * 0.5f, P->moon[2] * 0.5f, 0.6f * (1 - 0.7f * wx.cover));
         } else {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glBindTexture(GL_TEXTURE_2D, texGet("moon"));
-            glColor4f(0.74f, 0.76f, 0.72f, 1);   /* below the glow threshold: craters readable */
+            gfxBindTexture(GL_TEXTURE_2D, texGet("moon"));
+            gfxColor4f(0.74f, 0.76f, 0.72f, 1);   /* below the glow threshold: craters readable */
         }
-        glBegin(GL_QUADS);
+        gfxBegin(GL_QUADS);
         for (int k = 0; k < 4; k++) {
             float su = (k == 1 || k == 2) ? 1 : -1, sv = (k >= 2) ? 1 : -1;
-            glTexCoord2f(su * 0.5f + 0.5f, sv * 0.5f + 0.5f);
+            gfxTexCoord2f(su * 0.5f + 0.5f, sv * 0.5f + 0.5f);
             V3 p = vadd(c, vadd(vscl(mu, su * sz), vscl(mv, sv * sz)));
-            glVertex3f(p.x, p.y, p.z);
+            gfxVertex3f(p.x, p.y, p.z);
         }
-        glEnd();
+        gfxEnd();
     }
 
     /* drifting clouds, lit by lightning */
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     if (progSky && cfg.shaders) {        /* procedural clouds in front of the moon */
-        glDisable(GL_TEXTURE_2D);
-        glUseProgram(progSky);
+        gfxDisable(GL_TEXTURE_2D);
+        gfxUseProgram(progSky);
         glUniform1f(uSky[6], 1);
         for (int a = 0; a < 6; a++) {
-            glBegin(GL_QUAD_STRIP);
+            gfxBegin(GL_QUAD_STRIP);
             for (int b = 0; b <= 16; b++)
                 for (int s = 1; s >= 0; s--) {
                     float el = (a + s) * (3.14159265f / 16), az = b * 6.2831853f / 16;
-                    glVertex3f(cosf(el) * cosf(az) * 50, sinf(el) * 50, cosf(el) * sinf(az) * 50);
+                    gfxVertex3f(cosf(el) * cosf(az) * 50, sinf(el) * 50, cosf(el) * sinf(az) * 50);
                 }
-            glEnd();
+            gfxEnd();
         }
-        glUseProgram(0);
+        gfxUseProgram(0);
     } else {
-    glBindTexture(GL_TEXTURE_2D, texGet("clouds"));
+    gfxBindTexture(GL_TEXTURE_2D, texGet("clouds"));
     float off = wt * 0.004f, cb = 0.35f + flashLv * 1.5f;
     for (int a = 0; a < 3; a++) {
-        glBegin(GL_QUAD_STRIP);
+        gfxBegin(GL_QUAD_STRIP);
         for (int b = 0; b <= 24; b++)
             for (int s = 0; s < 2; s++) {
                 float r = (a + s) * 30.0f, az = b * 6.2831853f / 24;
                 float x = cosf(az) * r, z = sinf(az) * r;
                 float al = (a + s) == 3 ? 0 : 0.85f * (1 - (a + s) / 3.0f);
-                glColor4f(cb * 0.8f, cb * 0.85f, cb, al);
-                glTexCoord2f((x + playerX) / 70.0f + off, (z + playerZ) / 70.0f + off * 0.5f);
-                glVertex3f(x, 22.0f - (a + s) * 5.0f, z);
+                gfxColor4f(cb * 0.8f, cb * 0.85f, cb, al);
+                gfxTexCoord2f((x + playerX) / 70.0f + off, (z + playerZ) / 70.0f + off * 0.5f);
+                gfxVertex3f(x, 22.0f - (a + s) * 5.0f, z);
             }
-        glEnd();
+        gfxEnd();
     }
     }
     /* bolt: broken line from the clouds to the horizon, while the flash lasts */
     if (boltT > 0) {
-        glDisable(GL_TEXTURE_2D);
+        gfxDisable(GL_TEXTURE_2D);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         for (int pass = 0; pass < 2; pass++) {
-            glLineWidth(pass ? 1.5f : 5.0f);
-            glColor4f(0.75f, 0.82f, 1.0f, (pass ? 1.0f : 0.25f) * fminf(1, boltT * 6) * (0.5f + 0.5f * flashLv));
-            glBegin(GL_LINE_STRIP);
-            for (int k = 0; k < NBOLT; k++) glVertex3f(bolt[k][0], bolt[k][1], bolt[k][2]);
-            glEnd();
+            gfxLineWidth(pass ? 1.5f : 5.0f);
+            gfxColor4f(0.75f, 0.82f, 1.0f, (pass ? 1.0f : 0.25f) * fminf(1, boltT * 6) * (0.5f + 0.5f * flashLv));
+            gfxBegin(GL_LINE_STRIP);
+            for (int k = 0; k < NBOLT; k++) gfxVertex3f(bolt[k][0], bolt[k][1], bolt[k][2]);
+            gfxEnd();
         }
-        glLineWidth(1);
-        glEnable(GL_TEXTURE_2D);
+        gfxLineWidth(1);
+        gfxEnable(GL_TEXTURE_2D);
     }
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
+    gfxDisable(GL_BLEND);
 
     glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_FOG);
-    glPopMatrix();
-    glColor4f(1, 1, 1, 1);
+    gfxEnable(GL_DEPTH_TEST);
+    gfxEnable(GL_FOG);
+    gfxPopMatrix();
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1157,10 +1153,10 @@ void drawSky(void) {
 
 static void billboardQuad(float x, float y, float z, float w, float h) {
     float rx = cosf(playerYaw), rz = -sinf(playerYaw);
-    glTexCoord2f(0, 1); glVertex3f(x - rx * w, y - h, z - rz * w);
-    glTexCoord2f(1, 1); glVertex3f(x + rx * w, y - h, z + rz * w);
-    glTexCoord2f(1, 0); glVertex3f(x + rx * w, y + h, z + rz * w);
-    glTexCoord2f(0, 0); glVertex3f(x - rx * w, y + h, z - rz * w);
+    gfxTexCoord2f(0, 1); gfxVertex3f(x - rx * w, y - h, z - rz * w);
+    gfxTexCoord2f(1, 1); gfxVertex3f(x + rx * w, y - h, z + rz * w);
+    gfxTexCoord2f(1, 0); gfxVertex3f(x + rx * w, y + h, z + rz * w);
+    gfxTexCoord2f(0, 0); gfxVertex3f(x - rx * w, y + h, z - rz * w);
 }
 
 static void drawGates(void) {
@@ -1169,99 +1165,99 @@ static void drawGates(void) {
         int i = (int)(d->x / T), j = (int)(d->z / T);
         int alongX = cellChar(i - 1, j) == 'C' || cellChar(i + 1, j) == 'C';
         float g = groundH(d->x, d->z), lift = d->open * 2.8f;
-        glPushMatrix();
-        glTranslatef(d->x, g + lift, d->z);
-        if (!alongX) glRotatef(90, 0, 1, 0);
-        glCallList(L_gate);                             /* props/gate.obj: spiked bars and crossbars */
-        glPopMatrix();
+        gfxPushMatrix();
+        gfxTranslatef(d->x, g + lift, d->z);
+        if (!alongX) gfxRotatef(90, 0, 1, 0);
+        gfxMeshDraw(L_gate);                             /* props/gate.obj: spiked bars and crossbars */
+        gfxPopMatrix();
     }
 }
 
 static void drawPortal(void) {
     float g = groundH(portalX, portalZ);
     float t = wt;
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glDepthMask(GL_FALSE);
     fogAdditive(1);
-    glShadeModel(GL_SMOOTH);
+    gfxShadeModel(GL_SMOOTH);
     float on = portalOpen ? 1.0f : 0.25f;
     float r0 = portalOpen ? 0.3f : 1.0f, g0 = portalOpen ? 1.0f : 0.25f, b0 = portalOpen ? 0.7f : 0.2f;
     /* rune circle on the ground */
-    glBegin(GL_QUAD_STRIP);
+    gfxBegin(GL_QUAD_STRIP);
     for (int k = 0; k <= 48; k++) {
         float a = k * 6.2831853f / 48;
         float al = on * (0.5f + 0.5f * sinf(a * 12 + t * 3));
-        glColor4f(r0, g0, b0, al);
-        glVertex3f(portalX + cosf(a) * 2.2f, g + 0.06f, portalZ + sinf(a) * 2.2f);
-        glColor4f(r0, g0, b0, 0);
-        glVertex3f(portalX + cosf(a) * 2.7f, g + 0.06f, portalZ + sinf(a) * 2.7f);
+        gfxColor4f(r0, g0, b0, al);
+        gfxVertex3f(portalX + cosf(a) * 2.2f, g + 0.06f, portalZ + sinf(a) * 2.2f);
+        gfxColor4f(r0, g0, b0, 0);
+        gfxVertex3f(portalX + cosf(a) * 2.7f, g + 0.06f, portalZ + sinf(a) * 2.7f);
     }
-    glEnd();
+    gfxEnd();
     if (portalOpen) {
         /* vertical vortex facing the camera */
         float rx = cosf(playerYaw), rz = -sinf(playerYaw), cy = g + 1.7f;
         for (int ring = 0; ring < 6; ring++) {
             float ra = ring * 0.25f, rb = (ring + 1) * 0.25f;
-            glBegin(GL_QUAD_STRIP);
+            gfxBegin(GL_QUAD_STRIP);
             for (int k = 0; k <= 48; k++) {
                 float a = k * 6.2831853f / 48;
                 for (int s = 0; s < 2; s++) {
                     float r = s ? rb : ra;
                     float sp = 0.5f + 0.5f * sinf(a * 5 - t * 4 + r * 9);
                     float al = (1 - r / 1.5f) * (0.25f + 0.75f * sp);
-                    glColor4f(0.3f + sp * 0.4f, 1.0f, 0.75f, al * 0.8f);
-                    glVertex3f(portalX + rx * cosf(a) * r, cy + sinf(a) * r * 1.3f,
+                    gfxColor4f(0.3f + sp * 0.4f, 1.0f, 0.75f, al * 0.8f);
+                    gfxVertex3f(portalX + rx * cosf(a) * r, cy + sinf(a) * r * 1.3f,
                                portalZ + rz * cosf(a) * r);
                 }
             }
-            glEnd();
+            gfxEnd();
         }
         /* column of light */
-        glBegin(GL_QUADS);
-        glColor4f(0.3f, 1.0f, 0.7f, 0.25f);
-        glVertex3f(portalX - rx * 0.8f, g, portalZ - rz * 0.8f);
-        glVertex3f(portalX + rx * 0.8f, g, portalZ + rz * 0.8f);
-        glColor4f(0.3f, 1.0f, 0.7f, 0);
-        glVertex3f(portalX + rx * 0.3f, g + 14, portalZ + rz * 0.3f);
-        glVertex3f(portalX - rx * 0.3f, g + 14, portalZ - rz * 0.3f);
-        glEnd();
+        gfxBegin(GL_QUADS);
+        gfxColor4f(0.3f, 1.0f, 0.7f, 0.25f);
+        gfxVertex3f(portalX - rx * 0.8f, g, portalZ - rz * 0.8f);
+        gfxVertex3f(portalX + rx * 0.8f, g, portalZ + rz * 0.8f);
+        gfxColor4f(0.3f, 1.0f, 0.7f, 0);
+        gfxVertex3f(portalX + rx * 0.3f, g + 14, portalZ + rz * 0.3f);
+        gfxVertex3f(portalX - rx * 0.3f, g + 14, portalZ - rz * 0.3f);
+        gfxEnd();
     }
     fogAdditive(0);
     glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glEnable(GL_TEXTURE_2D);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_TEXTURE_2D);
 }
 
 static void drawFlames(void) {
     const LvP *P = lp();
-    glDisable(GL_LIGHTING);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glDepthMask(GL_FALSE);
     fogAdditive(1);
-    glBindTexture(GL_TEXTURE_2D, texGet("mist"));
-    glBegin(GL_QUADS);
+    gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
+    gfxBegin(GL_QUADS);
     for (int k = 0; k < nprop; k++) {
         Prop *p = &props[k];
         if (p->type != PR_LANTERN) continue;
         float f = lanternFlick(p), y = groundH(p->x, p->z) + 2.22f;
-        glColor4f(P->lant[0], P->lant[1], P->lant[2], 0.30f * f);
+        gfxColor4f(P->lant[0], P->lant[1], P->lant[2], 0.30f * f);
         billboardQuad(p->x, y, p->z, 2.6f, 2.6f);              /* wide halo */
-        glColor4f(P->lant[0] * 1.2f, P->lant[1], P->lant[2] * 0.8f, 0.75f * f);
+        gfxColor4f(P->lant[0] * 1.2f, P->lant[1], P->lant[2] * 0.8f, 0.75f * f);
         billboardQuad(p->x, y, p->z, 0.7f, 0.7f);              /* lit glass */
-        glColor4f(1.0f, 0.97f, 0.85f, 1.0f);
+        gfxColor4f(1.0f, 0.97f, 0.85f, 1.0f);
         billboardQuad(p->x, y, p->z, 0.22f, 0.30f * f);        /* flame */
         billboardQuad(p->x, y, p->z, 0.12f, 0.20f * f);        /* core: saturates, drives the bloom */
     }
-    glEnd();
+    gfxEnd();
     fogAdditive(0);
     glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
+    gfxDisable(GL_BLEND);
 }
 
 static int mirrorPass;                          /* 1 while drawing the reflection in water */
@@ -1282,40 +1278,39 @@ static void drawPlants(float viewCos, float viewSin) {
         for (int k = 0; k < NPRESS; k++) glUniform4f(uWorldPress[k], press[k].x, press[k].z, press[k].r, press[k].k);
     }
     float fx = -sinf(playerYaw), fz = -cosf(playerYaw), R = CHUNK * T * 0.71f, far = lp()->fogEnd + R;
-    glEnable(GL_ALPHA_TEST);                     /* the outline of the leaves is in the texture */
-    glAlphaFunc(GL_GREATER, 0.4f);
+    gfxEnable(GL_ALPHA_TEST);                     /* the outline of the leaves is in the texture */
+    gfxAlphaGreater(0.4f);
     for (int cy = 0; cy < NCHUNK; cy++)
         for (int cx = 0; cx < NCHUNK; cx++) {
             float dx = (cx * CHUNK - 1 + CHUNK * 0.5f) * T - playerX, dz = (cy * CHUNK - 1 + CHUNK * 0.5f) * T - playerZ;
             float d2 = dx * dx + dz * dz;
             if (d2 > far * far) continue;                              /* lost in the fog */
             if (d2 > R * R && fabsf(dx * fz - dz * fx) * viewCos - (dx * fx + dz * fz) * viewSin > R) continue;
-            glCallList(plantList[cy][cx][1]);
-            if (!mirrorPass) glCallList(plantList[cy][cx][0]);       /* far from water: not reflected in it */
+            gfxMeshDraw(plantList[cy][cx][1]);
+            if (!mirrorPass) gfxMeshDraw(plantList[cy][cx][0]);       /* far from water: not reflected in it */
         }
-    glDisable(GL_ALPHA_TEST);
+    gfxDisable(GL_ALPHA_TEST);
     if (progWorld && cfg.shaders) glUniform1f(uWorldSway, 0);
 }
 
 void drawWorld(void) {
     setupLights();
-    glEnable(GL_LIGHTING);
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
-    glShadeModel(GL_SMOOTH);
-    glEnable(GL_TEXTURE_2D);
-    glColor3f(1, 1, 1);
+    gfxEnable(GL_LIGHTING);
+    gfxEnable(GL_COLOR_MATERIAL);
+    gfxShadeModel(GL_SMOOTH);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor3f(1, 1, 1);
     initShaders();
     captureView();
     worldShaderBegin(0);
 
-    glCallList(terrList);
-    glEnable(GL_ALPHA_TEST);
-    glAlphaFunc(GL_GREATER, 0.5f);
-    glCallList(decorList);
-    glCallList(shoreList);
-    if (!mirrorPass) glCallList(grassList);      /* far from water: expensive and not reflected in it */
-    glDisable(GL_ALPHA_TEST);
+    gfxMeshDraw(terrList);
+    gfxEnable(GL_ALPHA_TEST);
+    gfxAlphaGreater(0.5f);
+    gfxMeshDraw(decorList);
+    gfxMeshDraw(shoreList);
+    if (!mirrorPass) gfxMeshDraw(grassList);      /* far from water: expensive and not reflected in it */
+    gfxDisable(GL_ALPHA_TEST);
 
     /* half horizontal angle in view (the screen corners
      * widen looking up or down) */
@@ -1331,35 +1326,35 @@ void drawWorld(void) {
 
     /* trees: sway in the wind, culled if out of view or beyond the fog */
     float fx = -sinf(playerYaw), fz = -cosf(playerYaw), far2 = (lp()->fogEnd + 8) * (lp()->fogEnd + 8);
-    glEnable(GL_ALPHA_TEST);                     /* foliage is cut out; low threshold: mipmaps thin it far away */
-    glAlphaFunc(GL_GREATER, 0.3f);
+    gfxEnable(GL_ALPHA_TEST);                     /* foliage is cut out; low threshold: mipmaps thin it far away */
+    gfxAlphaGreater(0.3f);
     for (int k = 0; k < nprop; k++) {
         Prop *p = &props[k];
         if (p->type != PR_PINE && p->type != PR_DEAD) continue;
         float dx = p->x - playerX, dz = p->z - playerZ, d2 = dx * dx + dz * dz;
         if (d2 > far2 || d2 > near2) continue;
         if (d2 > 64 && hf < 1.5f && fabsf(dx * fz - dz * fx) * ch - (dx * fx + dz * fz) * sh > 6 * p->s) continue;
-        glPushMatrix();
-        glTranslatef(p->x, footH(p->x, p->z, 0.7f * p->s), p->z);
+        gfxPushMatrix();
+        gfxTranslatef(p->x, footH(p->x, p->z, 0.7f * p->s), p->z);
         /* they bend downwind and sway more with gusts */
         float lean = wx.windS * 0.25f + sinf(wt * (0.7f + wx.windS * 0.12f) + p->x * 0.3f + p->z * 0.2f)
                                         * (0.6f + wx.windS * 0.25f);
-        glRotatef(lean, wx.windZ + 1e-4f, 0, -wx.windX);
-        glRotatef(p->rot, 0, 1, 0);
-        glScalef(p->s, p->s, p->s);
-        glCallList(p->type == PR_PINE ? L_pine[p->var] : L_dead[p->var]);
-        glPopMatrix();
+        gfxRotatef(lean, wx.windZ + 1e-4f, 0, -wx.windX);
+        gfxRotatef(p->rot, 0, 1, 0);
+        gfxScalef(p->s, p->s, p->s);
+        gfxMeshDraw(p->type == PR_PINE ? L_pine[p->var] : L_dead[p->var]);
+        gfxPopMatrix();
     }
-    glDisable(GL_ALPHA_TEST);
+    gfxDisable(GL_ALPHA_TEST);
     drawGates();
-    if (progWorld) glUseProgram(0);
+    if (progWorld) gfxUseProgram(0);
 
-    glDisable(GL_COLOR_MATERIAL);
-    glDisable(GL_LIGHTING);
+    gfxDisable(GL_COLOR_MATERIAL);
+    gfxDisable(GL_LIGHTING);
     drawFlames();
     drawPortal();
-    glShadeModel(GL_FLAT);
-    glColor4f(1, 1, 1, 1);
+    gfxShadeModel(GL_FLAT);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* ---- reflection ----
@@ -1394,23 +1389,23 @@ void drawReflection(int w, int h) {
     int rw = w / 2 > 1 ? w / 2 : 1, rh = h / 2 > 1 ? h / 2 : 1;
 
     glViewport(0, 0, rw, rh);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glTranslatef(0, 2 * y, 0);
-    glScalef(1, -1, 1);
+    gfxMatrixMode(GL_MODELVIEW);
+    gfxPushMatrix();
+    gfxTranslatef(0, 2 * y, 0);
+    gfxScalef(1, -1, 1);
     /* oblique near plane (Lengyel): cuts everything below the water */
     GLfloat m[16], p[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, m);
-    glGetFloatv(GL_PROJECTION_MATRIX, p);
+    gfxGetFloatv(GL_MODELVIEW_MATRIX, m);
+    gfxGetFloatv(GL_PROJECTION_MATRIX, p);
     float c[4] = {m[4], m[5], m[6], 0};
     c[3] = -(y - 0.02f) - (c[0] * m[12] + c[1] * m[13] + c[2] * m[14]);
     float qx = ((c[0] > 0) - (c[0] < 0) + p[8]) / p[0], qy = ((c[1] > 0) - (c[1] < 0) + p[9]) / p[5];
     float k = 2 / (c[0] * qx + c[1] * qy - c[2] + c[3] * (1 + p[10]) / p[14]);
     p[2] = c[0] * k; p[6] = c[1] * k; p[10] = c[2] * k + 1; p[14] = c[3] * k;
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadMatrixf(p);
-    glMatrixMode(GL_MODELVIEW);
+    gfxMatrixMode(GL_PROJECTION);
+    gfxPushMatrix();
+    gfxLoadMatrixf(p);
+    gfxMatrixMode(GL_MODELVIEW);
 
     float cy = camY;
     camY = 2 * y - cy;                          /* the sky is centered on the eye, mirrored here */
@@ -1428,10 +1423,10 @@ void drawReflection(int w, int h) {
     drawBits();
 
     texFit(&reflTex, &tw, &th, rw, rh);
-    glBindTexture(GL_TEXTURE_2D, reflTex);
+    gfxBindTexture(GL_TEXTURE_2D, reflTex);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, rw, rh);
-    glMatrixMode(GL_PROJECTION); glPopMatrix();
-    glMatrixMode(GL_MODELVIEW); glPopMatrix();
+    gfxMatrixMode(GL_PROJECTION); gfxPopMatrix();
+    gfxMatrixMode(GL_MODELVIEW); gfxPopMatrix();
     glViewport(0, 0, w, h);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
@@ -1439,13 +1434,13 @@ void drawReflection(int w, int h) {
 void drawWater(void) {
     if (!waterList) return;
     const LvP *P = lp();
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     if (progWater && cfg.shaders) {
-        glUseProgram(progWater);
+        gfxUseProgram(progWater);
         /* refraction: copy of what is drawn so far, sampled with an offset.
          * shortcut: whatever stands in front of the water can smear into the
          * ripples; needs a depth copy if it shows. */
@@ -1455,15 +1450,15 @@ void drawWater(void) {
         glGetIntegerv(GL_VIEWPORT, vp);
         glActiveTexture(GL_TEXTURE2);
         texFit(&bedTex, &bw, &bh, vp[2], vp[3]);
-        glBindTexture(GL_TEXTURE_2D, bedTex);
+        gfxBindTexture(GL_TEXTURE_2D, bedTex);
         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
 #define UW(n) glGetUniformLocation(progWater, n)
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, hTexId);
+        gfxBindTexture(GL_TEXTURE_2D, hTexId);
         glUniform1i(UW("hTex"), 0);
         glUniform1i(UW("rTex"), 1);
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, reflTex ? reflTex : hTexId);   /* never empty: the driver complains */
+        gfxBindTexture(GL_TEXTURE_2D, reflTex ? reflTex : hTexId);   /* never empty: the driver complains */
         glActiveTexture(GL_TEXTURE0);
         glUniform1i(UW("bTex"), 2);
         glUniform2f(UW("scr"), (float)vp[2], (float)vp[3]);
@@ -1476,13 +1471,13 @@ void drawWater(void) {
         glUniform1f(UW("rain"), wx.rain);
 #undef UW
     }
-    glColor4f(P->fog[0] * 0.6f, P->fog[1] * 0.7f, P->fog[2] * 0.8f, 0.7f);   /* without shader: dark veil */
-    glCallList(waterList);
-    if (progWater) glUseProgram(0);
+    gfxColor4f(P->fog[0] * 0.6f, P->fog[1] * 0.7f, P->fog[2] * 0.8f, 0.7f);   /* without shader: dark veil */
+    gfxMeshDraw(waterList);
+    if (progWater) gfxUseProgram(0);
     glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1551,30 +1546,30 @@ static void printQuad(float x, float z, float fx, float fz, float w, float l) {
     static const float U[4] = {-1, 1, 1, -1}, V[4] = {-1, -1, 1, 1};
     for (int c = 0; c < 4; c++) {
         float px = x + fx * l * U[c] + fz * w * V[c], pz = z + fz * l * U[c] - fx * w * V[c];
-        glTexCoord2f(U[c] * 0.5f + 0.5f, V[c] * 0.5f + 0.5f);
-        glVertex3f(px, groundH(px, pz) + 0.01f, pz);
+        gfxTexCoord2f(U[c] * 0.5f + 0.5f, V[c] * 0.5f + 0.5f);
+        gfxVertex3f(px, groundH(px, pz) + 0.01f, pz);
     }
 }
 
 /* darken the snow below (dst * (1 - alpha)): sole and heel, two soft patches */
 static void drawPrints(void) {
     if (wx.snowCover < 0.05f) return;
-    glDisable(GL_LIGHTING);
-    glDisable(GL_FOG);
-    glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, texGet("mist"));
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_FOG);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-    glEnable(GL_POLYGON_OFFSET_FILL);
+    gfxEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(-1, -2);
-    glBegin(GL_QUADS);
+    gfxBegin(GL_QUADS);
     for (int k = 0; k < NPRINT; k++) {
         float s = prints[k].s, fx = prints[k].fx, fz = prints[k].fz, x = prints[k].x, z = prints[k].z;
         float dx = x - playerX, dz = z - playerZ, d = sqrtf(dx * dx + dz * dz);
         float a = (1 - prints[k].age / 120) * wx.snowCover * fminf(1, (30 - d) / 8) * 0.8f;
         if (s <= 0 || a <= 0) continue;
-        glColor4f(1, 1, 1, a);
+        gfxColor4f(1, 1, 1, a);
         if (prints[k].paw == 2) {                  /* bird: three thin toes fanned out and one behind */
             for (int t = -1; t <= 2; t++) {
                 float an = t == 2 ? 3.14159265f : t * 0.45f, c = cosf(an), sn = sinf(an);
@@ -1594,13 +1589,13 @@ static void drawPrints(void) {
         printQuad(x + fx * 0.05f * s, z + fz * 0.05f * s, fx, fz, 0.10f * s, 0.16f * s);
         printQuad(x - fx * 0.13f * s, z - fz * 0.13f * s, fx, fz, 0.08f * s, 0.09f * s);
     }
-    glEnd();
-    glDisable(GL_POLYGON_OFFSET_FILL);
+    gfxEnd();
+    gfxDisable(GL_POLYGON_OFFSET_FILL);
     glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glEnable(GL_FOG);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_FOG);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 static int nMist(void) { return (int)(NMIST * (0.35f + 0.65f * wx.fog)); }
@@ -1798,20 +1793,20 @@ void updateFx(float dt) {
 
 /* souls and fireflies, in the reflection too */
 static void drawGlow(void) {
-    glDisable(GL_LIGHTING);
-    glEnable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
-    glBindTexture(GL_TEXTURE_2D, texGet("mist"));
+    gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
     /* souls (additive, soft) */
     fogAdditive(1);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-    glBegin(GL_QUADS);
+    gfxBegin(GL_QUADS);
     for (int k = 0; k < npart; k++) {
         Part *p = &parts[k];
         if (p->kind != FX_SOUL) continue;
         float t = p->life / p->max, s = p->size * (1.5f - t);
-        glColor4f(0.4f, 1.0f, 0.85f, t * 0.8f);
+        gfxColor4f(0.4f, 1.0f, 0.85f, t * 0.8f);
         billboardQuad(p->x, p->y, p->z, s, s);
     }
     /* fireflies / will-o'-the-wisps: hide in rain, snow and strong wind */
@@ -1819,31 +1814,31 @@ static void drawGlow(void) {
     for (int k = 0; k < NFLY * hide; k++) {
         float b = 0.5f + 0.5f * sinf(fly[k][3] * 3 + k);
         b *= b;
-        glColor4f(0.6f, 1.0f, 0.4f, b);
+        gfxColor4f(0.6f, 1.0f, 0.4f, b);
         billboardQuad(fly[k][0], fly[k][1], fly[k][2], 0.12f, 0.12f);
-        glColor4f(1.0f, 1.0f, 0.8f, b);
+        gfxColor4f(1.0f, 1.0f, 0.8f, b);
         billboardQuad(fly[k][0], fly[k][1], fly[k][2], 0.03f, 0.03f);
     }
-    glEnd();
+    gfxEnd();
     fogAdditive(0);
     glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* a soft round light facing the player: bright in the middle, gone at the rim */
 static void orb(float x, float y, float z, float rad, float r, float g, float b, float a) {
     float rx = cosf(playerYaw), rz = -sinf(playerYaw);
-    glBegin(GL_TRIANGLE_FAN);
-    glColor4f(r, g, b, a);
-    glVertex3f(x, y, z);
-    glColor4f(r, g, b, 0);
+    gfxBegin(GL_TRIANGLE_FAN);
+    gfxColor4f(r, g, b, a);
+    gfxVertex3f(x, y, z);
+    gfxColor4f(r, g, b, 0);
     for (int i = 0; i <= 16; i++) {
         float t = i * 6.2831853f / 16;
-        glVertex3f(x + rx * cosf(t) * rad, y + sinf(t) * rad, z + rz * cosf(t) * rad);
+        gfxVertex3f(x + rx * cosf(t) * rad, y + sinf(t) * rad, z + rz * cosf(t) * rad);
     }
-    glEnd();
+    gfxEnd();
 }
 
 /* H: a will-o'-the-wisp leaves from just in front of you and flies off the way to walk */
@@ -1854,12 +1849,12 @@ static void drawGuide(void) {
     const float life = 3.0f;
     if (levelTime - born >= life || levelTime < born) { born = levelTime; yaw0 = playerYaw; }
     float u = (levelTime - born) / life, turn = remainderf(playerYaw - ang - yaw0, 6.2831853f);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glDepthMask(GL_FALSE);
-    glShadeModel(GL_SMOOTH);
+    gfxShadeModel(GL_SMOOTH);
     fogAdditive(1);
     for (int k = 14; k >= 0; k--) {                  /* itself and the sparks it leaves behind */
         float v = u - k * 0.012f;
@@ -1877,20 +1872,20 @@ static void drawGuide(void) {
     fogAdditive(0);
     glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glShadeModel(GL_FLAT);
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxShadeModel(GL_FLAT);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* The soul leaves a fresh corpse as a light on a thread of smoke: it climbs, the smoke thins away, the light implodes */
 static void drawSouls(void) {
     /* seconds after death: starts to fall in on itself, is gone; it never stops climbing */
     const float LIGHT = 1.7f, GONE = 2.2f, FLASH = 0.18f;
-    glDisable(GL_LIGHTING);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
-    glShadeModel(GL_SMOOTH);
+    gfxShadeModel(GL_SMOOTH);
     for (int i = 0; i < nmon; i++) {
         const Mon *m = &mons[i];
         float age = DIE_TIME - m->die;
@@ -1903,7 +1898,7 @@ static void drawSouls(void) {
         float y = chest + (1.0f + 0.25f * m->h) * up * up * (3 - 2 * up);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);                              /* light: additive, fades with the fog */
         fogAdditive(1);
-        glDisable(GL_TEXTURE_2D);
+        gfxDisable(GL_TEXTURE_2D);
         if (age >= GONE) {
             float f = (age - GONE) / FLASH;                              /* the last wink */
             orb(x, y, z, 0.2f * big * (1 - f), 0.85f, 0.97f, 1.0f, 1 - f);
@@ -1924,10 +1919,10 @@ static void drawSouls(void) {
     }
     glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glShadeModel(GL_FLAT);
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxShadeModel(GL_FLAT);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* round drop facing the camera, soft rim, with a tail opposite to its flight */
@@ -1942,45 +1937,45 @@ static void dropShape(const Part *p, float rx, float rz, const float c[4]) {
     }
     for (int i = 0; i < 10; i++) {
         int j = (i + 1) % 10;
-        glColor4fv(c); glVertex3f(p->x, p->y, p->z);
-        glColor4f(c[0], c[1], c[2], c[3] * 0.25f);
-        glVertex3f(p->x + rx * px[i], p->y + py[i], p->z + rz * px[i]);
-        glVertex3f(p->x + rx * px[j], p->y + py[j], p->z + rz * px[j]);
+        gfxColor4fv(c); gfxVertex3f(p->x, p->y, p->z);
+        gfxColor4f(c[0], c[1], c[2], c[3] * 0.25f);
+        gfxVertex3f(p->x + rx * px[i], p->y + py[i], p->z + rz * px[i]);
+        gfxVertex3f(p->x + rx * px[j], p->y + py[j], p->z + rz * px[j]);
     }
 }
 
 /* leaves and solid particles, in the reflection too */
 static void drawBits(void) {
     float rx = cosf(playerYaw), rz = -sinf(playerYaw);
-    glDisable(GL_LIGHTING);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
-    glDisable(GL_TEXTURE_2D);
+    gfxDisable(GL_TEXTURE_2D);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     /* dry leaves: pointed outline folded on the midrib (one half lit), with a
      * stalk; they turn and tumble, showing now the face, now the edge */
     static const float EDGE[6][2] = {{-1, 0}, {-0.45f, -0.42f}, {0.15f, -0.48f}, {1, 0}, {0.15f, 0.48f}, {-0.45f, 0.42f}};
     static const float TONE[4][3] = {{0.34f, 0.21f, 0.08f}, {0.27f, 0.16f, 0.07f}, {0.40f, 0.29f, 0.09f}, {0.29f, 0.11f, 0.05f}};
-    glBegin(GL_TRIANGLES);
+    gfxBegin(GL_TRIANGLES);
     for (int k = 0; k < NLEAF; k++) {
         float *l = leaf[k], a = l[3] * 3 + k, len = 0.085f + 0.008f * (k % 5);
         float ca = cosf(a), sa = sinf(a), flat = 0.25f + 0.75f * fabsf(cosf(l[3] * 4 + k * 2));
         const float *c = TONE[k % 4];
-#define LV(u, v) glVertex3f(l[0] + rx * len * ((u) * ca - (v) * flat * sa), l[1] + len * ((u) * sa + (v) * flat * ca), \
+#define LV(u, v) gfxVertex3f(l[0] + rx * len * ((u) * ca - (v) * flat * sa), l[1] + len * ((u) * sa + (v) * flat * ca), \
                             l[2] + rz * len * ((u) * ca - (v) * flat * sa))
         for (int i = 0; i < 6; i++) {
             const float *u = EDGE[i], *w = EDGE[(i + 1) % 6];
             float lit = i < 3 ? 0.75f : 1.15f;
-            glColor4f(c[0] * lit, c[1] * lit, c[2] * lit, 0.95f);
+            gfxColor4f(c[0] * lit, c[1] * lit, c[2] * lit, 0.95f);
             LV(0, 0); LV(u[0], u[1]); LV(w[0], w[1]);
         }
-        glColor4f(c[0] * 0.6f, c[1] * 0.6f, c[2] * 0.6f, 0.95f);
+        gfxColor4f(c[0] * 0.6f, c[1] * 0.6f, c[2] * 0.6f, 0.95f);
         LV(-1, -0.07f); LV(-0.95f, 0.07f); LV(-1.5f, 0.12f);
 #undef LV
     }
-    glEnd();
-    glShadeModel(GL_SMOOTH);
-    glBegin(GL_TRIANGLES);
+    gfxEnd();
+    gfxShadeModel(GL_SMOOTH);
+    gfxBegin(GL_TRIANGLES);
     for (int k = 0; k < npart; k++) {
         Part *p = &parts[k];
         float t = p->life / p->max;
@@ -1991,29 +1986,29 @@ static void drawBits(void) {
         else if (p->kind == FX_SPLASH) { c[0] = 0.45f; c[1] = 0.55f; c[2] = 0.60f; c[3] = t * 0.6f; }
         dropShape(p, rx, rz, c);
     }
-    glEnd();
-    glShadeModel(GL_FLAT);
+    gfxEnd();
+    gfxShadeModel(GL_FLAT);
     glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* drifting low fog, in the reflection too */
 static void drawMist(void) {
     const LvP *P = lp();
-    glDisable(GL_LIGHTING);
-    glEnable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glBindTexture(GL_TEXTURE_2D, texGet("mist"));
-    glBegin(GL_QUADS);
+    gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
+    gfxBegin(GL_QUADS);
     float big = 1 + wx.fog * 0.6f;
     for (int k = 0, n = nMist(); k < n; k++) {
         float dx = mist[k][0] - playerX, dz = mist[k][2] - playerZ, d = sqrtf(dx * dx + dz * dz);
         float a = (0.13f + 0.17f * wx.fog) * fminf(1, d / 6.0f);          /* do not blind up close */
-        glColor4f(P->fog[0] * 3 + 0.25f, P->fog[1] * 3 + 0.28f, P->fog[2] * 3 + 0.3f, a);
+        gfxColor4f(P->fog[0] * 3 + 0.25f, P->fog[1] * 3 + 0.28f, P->fog[2] * 3 + 0.3f, a);
         billboardQuad(mist[k][0], mist[k][1], mist[k][2], 4.5f * big, 1.6f * big);
     }
     for (int k = 0; k < npart; k++) {                 /* breath: pale vapor fading away */
@@ -2021,13 +2016,13 @@ static void drawMist(void) {
         if (p->kind != FX_BREATH) continue;
         float t = p->life / p->max, li = 0.22f + flashLv * 0.6f;
         float a = t * fminf(1, (1 - t) * 8) * 0.38f;       /* appears at once, then fades slowly */
-        glColor4f(P->fog[0] * 2 + li, P->fog[1] * 2 + li, P->fog[2] * 2 + li + 0.03f, a);
+        gfxColor4f(P->fog[0] * 2 + li, P->fog[1] * 2 + li, P->fog[2] * 2 + li + 0.03f, a);
         billboardQuad(p->x, p->y, p->z, p->size, p->size);
     }
-    glEnd();
+    gfxEnd();
     glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 /* rain (streaks) and snow (soft flakes), only in the real view */
@@ -2036,39 +2031,39 @@ static void drawWeather(void) {
     int nr = (int)(wx.rain * NRAIN), ns = (int)(wx.snow * NSNOW);
     if (!nr && !ns) return;
     float li = 0.25f + flashLv * 0.8f;              /* the flash lights them up */
-    glDisable(GL_LIGHTING);
-    glEnable(GL_BLEND);
+    gfxDisable(GL_LIGHTING);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     if (nr) {
         float sx = wx.windX * 0.7f * 0.035f, sz = wx.windZ * 0.7f * 0.035f, sy = 11 * 0.035f;
-        glDisable(GL_TEXTURE_2D);
-        glBegin(GL_LINES);
+        gfxDisable(GL_TEXTURE_2D);
+        gfxBegin(GL_LINES);
         for (int k = 0; k < nr; k++) {
             float *d = drop[k], r = P->fog[0] * 2 + li, g = P->fog[1] * 2 + li, b = P->fog[2] * 2 + li + 0.05f;
-            glColor4f(r, g, b, 0.05f);
-            glVertex3f(d[0] - sx, d[1] + sy, d[2] - sz);
-            glColor4f(r, g, b, 0.30f);
-            glVertex3f(d[0], d[1], d[2]);
+            gfxColor4f(r, g, b, 0.05f);
+            gfxVertex3f(d[0] - sx, d[1] + sy, d[2] - sz);
+            gfxColor4f(r, g, b, 0.30f);
+            gfxVertex3f(d[0], d[1], d[2]);
         }
-        glEnd();
+        gfxEnd();
     }
     if (ns) {
         float w = 0.85f + li * 0.6f;
-        glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, texGet("mist"));
-        glColor4f(0.80f * w, 0.84f * w, 0.92f * w, 0.85f);
-        glBegin(GL_QUADS);
+        gfxEnable(GL_TEXTURE_2D);
+        gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
+        gfxColor4f(0.80f * w, 0.84f * w, 0.92f * w, 0.85f);
+        gfxBegin(GL_QUADS);
         for (int k = 0; k < ns; k++) {
             float s = 0.05f + (k % 4) * 0.012f;
             billboardQuad(flake[k][0], flake[k][1], flake[k][2], s, s);
         }
-        glEnd();
+        gfxEnd();
     }
     glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor4f(1, 1, 1, 1);
 }
 
 void drawFx(void) {
@@ -2085,15 +2080,15 @@ void drawFx(void) {
     /* flash: white-blue veil over the whole screen */
     if (flashLv > 0.05f) {
         float f = flashLv * (0.6f + 0.4f * (sinf(wt * 70) > 0));
-        glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
-        glOrtho(0, 1, 0, 1, -1, 1);
-        glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
-        glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_FOG);
-        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        glColor4f(0.7f, 0.8f, 1.0f, f * 0.28f);
-        glRectf(0, 0, 1, 1);
-        glDisable(GL_BLEND); glEnable(GL_FOG); glEnable(GL_DEPTH_TEST); glEnable(GL_TEXTURE_2D);
-        glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
-        glColor4f(1, 1, 1, 1);
+        gfxMatrixMode(GL_PROJECTION); gfxPushMatrix(); gfxLoadIdentity();
+        gfxOrtho(0, 1, 0, 1, -1, 1);
+        gfxMatrixMode(GL_MODELVIEW); gfxPushMatrix(); gfxLoadIdentity();
+        gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_TEXTURE_2D); gfxDisable(GL_FOG);
+        gfxEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        gfxColor4f(0.7f, 0.8f, 1.0f, f * 0.28f);
+        gfxRectf(0, 0, 1, 1);
+        gfxDisable(GL_BLEND); gfxEnable(GL_FOG); gfxEnable(GL_DEPTH_TEST); gfxEnable(GL_TEXTURE_2D);
+        gfxPopMatrix(); gfxMatrixMode(GL_PROJECTION); gfxPopMatrix(); gfxMatrixMode(GL_MODELVIEW);
+        gfxColor4f(1, 1, 1, 1);
     }
 }

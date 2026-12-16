@@ -65,29 +65,29 @@ static void upscale(void) {
     if (!tex || tw < winW || th < winH) {
         if (!tex) glGenTextures(1, &tex);
         tw = winW; th = winH;
-        glBindTexture(GL_TEXTURE_2D, tex);
+        gfxBindTexture(GL_TEXTURE_2D, tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, tw, th, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
     }
-    glBindTexture(GL_TEXTURE_2D, tex);
+    gfxBindTexture(GL_TEXTURE_2D, tex);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, rW, rH);
     glViewport(0, 0, winW, winH);
-    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, 1, 0, 1, -1, 1);
-    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-    glDisable(GL_DEPTH_TEST); glDisable(GL_FOG); glDisable(GL_LIGHTING); glDisable(GL_BLEND);
-    glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
+    gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity(); gfxOrtho(0, 1, 0, 1, -1, 1);
+    gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+    gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_FOG); gfxDisable(GL_LIGHTING); gfxDisable(GL_BLEND);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor4f(1, 1, 1, 1);
     float u = (float)rW / tw, v = (float)rH / th;
-    glBegin(GL_QUADS);
-    glTexCoord2f(0, 0); glVertex2f(0, 0);
-    glTexCoord2f(u, 0); glVertex2f(1, 0);
-    glTexCoord2f(u, v); glVertex2f(1, 1);
-    glTexCoord2f(0, v); glVertex2f(0, 1);
-    glEnd();
-    glEnable(GL_DEPTH_TEST);
+    gfxBegin(GL_QUADS);
+    gfxTexCoord2f(0, 0); gfxVertex2f(0, 0);
+    gfxTexCoord2f(u, 0); gfxVertex2f(1, 0);
+    gfxTexCoord2f(u, v); gfxVertex2f(1, 1);
+    gfxTexCoord2f(0, v); gfxVertex2f(0, 1);
+    gfxEnd();
+    gfxEnable(GL_DEPTH_TEST);
 }
 
 static int running = 1, paused;
@@ -229,6 +229,10 @@ int main(int argc, char **argv) {
 #endif
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER);
     inputInit();
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);        /* core profile: what Metal-backed macOS, ANGLE and drivers all offer */
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
     SDL_Window *win = NULL;
     /* antialiasing is fixed when the window is created; if the driver refuses it, go without */
     for (int samples = cfg.msaa ? 1 << cfg.msaa : 0; !win; samples = 0) {
@@ -245,7 +249,7 @@ int main(int argc, char **argv) {
     SDL_GL_SetSwapInterval(cfg.vsync);
 #ifdef _WIN32
     if (!glWinLoad()) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenGL 3.0 driver required", NULL);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenGL 3.3 driver required", NULL);
         return 1;
     }
 #endif
@@ -257,6 +261,7 @@ int main(int argc, char **argv) {
         float scale = ww > 0 ? (float)pw / ww : 1;               /* pixels per point */
         settingsScreen(dm.w, dm.h, (int)(dm.w * scale + 0.5f), (int)(dm.h * scale + 0.5f));
     }
+    gfxInit();
     startHandBuild();
     if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 
@@ -291,13 +296,11 @@ int main(int argc, char **argv) {
     audioDev = dev;
     if (dev) SDL_PauseAudioDevice(dev, 0);
 
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_TEXTURE_2D);
-    glEnable(GL_FOG);
-    glFogi(GL_FOG_MODE, GL_LINEAR);
+    gfxEnable(GL_DEPTH_TEST);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxEnable(GL_FOG);
     /* fog: color and distance per level, set by drawSky */
     glClearColor(0.05f, 0.08f, 0.10f, 1);
-    glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
 
     menuReset(PG_TITLE);
     int captured = -1;                          /* mouse captured while playing, free in the menus */
@@ -394,23 +397,23 @@ int main(int argc, char **argv) {
         /* 3D rendering */
         glViewport(0, 0, rW, rH);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
+        gfxMatrixMode(GL_PROJECTION);
+        gfxLoadIdentity();
         float fk = fendK * fendK * (3 - 2 * fendK);          /* on the ground with the dog: wider framing, the whole action is visible */
         float a = (float)screenW / screenH, n = 0.1f, f = 100, fov = (cfg.fov * 5 + 23 * fk) * 3.14159f / 180;
         viewTan = tanf(fov / 2);
         float tt = n * viewTan, rr = tt * a;
-        glFrustum(-rr, rr, -tt, tt, n, f);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
+        gfxFrustum(-rr, rr, -tt, tt, n, f);
+        gfxMatrixMode(GL_MODELVIEW);
+        gfxLoadIdentity();
         /* camera: sideways lean, shakes, recoil that raises the view */
         float sh = fminf(shake, 0.6f), tsec = SDL_GetTicks() / 1000.0f;
         if (state == ST_PLAY) headSway();
-        glTranslatef(-0.14f * limpDip, 0, 0);             /* limp: the head sways and tips over the bad leg */
-        glRotatef(viewRoll + 10 * limpDip + sh * 3 * sinf(tsec * 53), 0, 0, 1);
-        glRotatef((pitch - viewKick) * 180 / 3.14159f + sh * 4 * sinf(tsec * 47 + 1), 1, 0, 0);
-        glRotatef(-playerYaw * 180 / 3.14159f + sh * 3 * sinf(tsec * 41 + 2), 0, 1, 0);
-        glTranslatef(-playerX, -camY, -playerZ);
+        gfxTranslatef(-0.14f * limpDip, 0, 0);             /* limp: the head sways and tips over the bad leg */
+        gfxRotatef(viewRoll + 10 * limpDip + sh * 3 * sinf(tsec * 53), 0, 0, 1);
+        gfxRotatef((pitch - viewKick) * 180 / 3.14159f + sh * 4 * sinf(tsec * 47 + 1), 1, 0, 0);
+        gfxRotatef(-playerYaw * 180 / 3.14159f + sh * 3 * sinf(tsec * 41 + 2), 0, 1, 0);
+        gfxTranslatef(-playerX, -camY, -playerZ);
 
         fendTrack();                                         /* before every drawing of the dog (reflection too) */
         drawReflection(rW, rH);
@@ -467,6 +470,7 @@ int main(int argc, char **argv) {
             free(px);
             break;
         }
+        if (getenv("FOREST_GLERR")) for (GLenum e; (e = glGetError()) != GL_NO_ERROR;) fprintf(stderr, "GL error 0x%x\n", e);   /* debug: any API misuse shows here */
         SDL_GL_SwapWindow(win);
         limitFps();
     }

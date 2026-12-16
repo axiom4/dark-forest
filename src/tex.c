@@ -35,7 +35,7 @@ GLuint texGet(const char *name) {
     GLuint t = 0;
     if (img) {
         glGenTextures(1, &t);
-        glBindTexture(GL_TEXTURE_2D, t);
+        gfxBindTexture(GL_TEXTURE_2D, t);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                         GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);         /* no squares up close */

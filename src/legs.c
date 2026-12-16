@@ -123,10 +123,10 @@ void legsBlend(LegPose *a, const LegPose *b, int n, float k) {
 
 /* rotates around a joint; d = +1 model with front +Z, -1 with front -Z */
 static void joint(float x, float y, float z, float pitch, float roll, int d) {
-    glTranslatef(d * x, y, d * z);
-    glRotatef(d * roll * 57.29578f, 0, 0, 1);
-    glRotatef(d * pitch * 57.29578f, 1, 0, 0);
-    glTranslatef(-d * x, -y, -d * z);
+    gfxTranslatef(d * x, y, d * z);
+    gfxRotatef(d * roll * 57.29578f, 0, 0, 1);
+    gfxRotatef(d * pitch * 57.29578f, 1, 0, 0);
+    gfxTranslatef(-d * x, -y, -d * z);
 }
 void legHip(const LegGeo *g, const LegPose *p, int d)   { joint(g->hx, g->hy, g->hz, p->hip, p->roll, d); }
 void legKnee(const LegGeo *g, const LegPose *p, int d)  { joint(g->hx, g->ky, g->kz, p->knee, 0, d); }

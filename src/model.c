@@ -319,20 +319,20 @@ Model *modelGet(int type) {
  * call): the zombie dog has ~40k triangles and is drawn twice. */
 static void partDraw(MPart *p) {
     if (!p->list) {
-        p->list = glGenLists(1);
-        glNewList(p->list, GL_COMPILE);
-        glBegin(GL_TRIANGLES);
+        p->list = gfxMeshNew();
+        gfxMeshBegin(p->list);
+        gfxBegin(GL_TRIANGLES);
         const float *d = p->data;
         for (int t = 0; t < p->ntri; t++, d += 18) {
-            if (p->rgb && p->rgb[t * 3] >= 0) glColor3fv(p->rgb + t * 3);
-            glNormal3f(d[3], d[4], d[5]);  glVertex3f(d[0], d[1], d[2]);
-            glNormal3f(d[9], d[10], d[11]); glVertex3f(d[6], d[7], d[8]);
-            glNormal3f(d[15], d[16], d[17]); glVertex3f(d[12], d[13], d[14]);
+            if (p->rgb && p->rgb[t * 3] >= 0) gfxColor3fv(p->rgb + t * 3);
+            gfxNormal3f(d[3], d[4], d[5]);  gfxVertex3f(d[0], d[1], d[2]);
+            gfxNormal3f(d[9], d[10], d[11]); gfxVertex3f(d[6], d[7], d[8]);
+            gfxNormal3f(d[15], d[16], d[17]); gfxVertex3f(d[12], d[13], d[14]);
         }
-        glEnd();
-        glEndList();
+        gfxEnd();
+        gfxMeshEnd();
     }
-    glCallList(p->list);
+    gfxMeshDraw(p->list);
 }
 
 Model *weaponModel(int w) {
@@ -543,8 +543,8 @@ void dogMouthSide(const Mon *m, float out[3]) { dogPt(m, 0.1f, -0.13f, 0.25f, ou
 static void aim(float x, float y, float z, const float o[3], const float w[3], const float n[3]) {
     GLfloat m[16] = {w[2] * n[1] - w[1] * n[2], w[0] * n[2] - w[2] * n[0], w[1] * n[0] - w[0] * n[1], 0,
                      -w[0], -w[1], -w[2], 0, n[0], n[1], n[2], 0, o[0], o[1], o[2], 1};
-    glMultMatrixf(m);
-    glTranslatef(-x, -y, -z);
+    gfxMultMatrixf(m);
+    gfxTranslatef(-x, -y, -z);
 }
 
 /* dead: arm and forearm go where physics took elbow and hand */
@@ -560,10 +560,10 @@ static void armLimp(const Mon *m, Piece *pc, MPart *part) {
     dirLocal(&fr, w, f);
     dirLocal(&fr, m->pole[i], n);
     if (!pc->foot) {
-        glPushMatrix();
+        gfxPushMatrix();
         aim(pc->px, pc->py, pc->pz, o, u, n);
         partDraw(part);
-        glPopMatrix();
+        gfxPopMatrix();
     }
     /* the forearm front rotates with the bend, then straightens along its direction */
     float c = f[0] * u[0] + f[1] * u[1] + f[2] * u[2], s = f[0] * n[0] + f[1] * n[1] + f[2] * n[2], d = 0, t = 0;
@@ -669,11 +669,11 @@ static void animXform(int anim, Mon *m, float swing, float pose, float painP,
 
 static void applyRot(float px, float py, float pz, float ang, float roll, float ay) {
     if (ang == 0 && roll == 0 && ay == 0) return;
-    glTranslatef(px, py, pz);
-    if (ay != 0)   glRotatef(ay * 57.29578f, 0, 1, 0);
-    if (roll != 0) glRotatef(roll * 57.29578f, 0, 0, 1);
-    if (ang != 0)  glRotatef(ang * 57.29578f, 1, 0, 0);
-    glTranslatef(-px, -py, -pz);
+    gfxTranslatef(px, py, pz);
+    if (ay != 0)   gfxRotatef(ay * 57.29578f, 0, 1, 0);
+    if (roll != 0) gfxRotatef(roll * 57.29578f, 0, 0, 1);
+    if (ang != 0)  gfxRotatef(ang * 57.29578f, 1, 0, 0);
+    gfxTranslatef(-px, -py, -pz);
 }
 
 /* pose of the jointed legs, same for drawing and aiming; returns how far
@@ -708,7 +708,7 @@ static void animInputs(Mon *m, float *swing, float *pose, float *painP) {
     if (!m->alive) { *swing = 0; *painP = 0; }       /* dead: the limbs give way */
 }
 
-/* rotation of v around the unit axis (x, y, z), like glRotatef */
+/* rotation of v around the unit axis (x, y, z), like gfxRotatef */
 static void rotAxis(float v[3], float x, float y, float z, float a) {
     float c = cosf(a), s = sinf(a), d = (x * v[0] + y * v[1] + z * v[2]) * (1 - c);
     float cx = y * v[2] - z * v[1], cy = z * v[0] - x * v[2], cz = x * v[1] - y * v[0];
@@ -1293,31 +1293,26 @@ float monFold(const Mon *m) {
 static void pieceColor(const Piece *pc, float pulse, float painP, int sh) {
     float r = pc->r, g = pc->g, b = pc->b;
     if (pc->glow) { r *= pulse; g *= pulse; b *= pulse;
-                    glDisable(GL_LIGHTING); glDisable(GL_TEXTURE_2D);
+                    gfxDisable(GL_LIGHTING); gfxDisable(GL_TEXTURE_2D);
                     if (sh) worldShaderUnlit(1); }
     if (painP > 0) {                                /* white flash */
         float k = painP * 0.75f;
         r += (1 - r) * k; g += (1 - g) * k; b += (1 - b) * k;
     }
-    glColor3f(r, g, b);
+    gfxColor3f(r, g, b);
 }
 
 static void pieceEnd(const Piece *pc, int custom, int sh) {
     if (!pc->glow) return;
-    glEnable(GL_LIGHTING);
-    if (!custom) glEnable(GL_TEXTURE_2D);
+    gfxEnable(GL_LIGHTING);
+    if (!custom) gfxEnable(GL_TEXTURE_2D);
     if (sh) worldShaderUnlit(0);
 }
 
 /* the skinned vertices, mesh by mesh: colors come from the part of the same name */
 static void rigDraw(const Rig *r, int type, int pass, float pulse, float painP, int custom, int sh) {
     const Iqm *q = r->q;
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glEnableClientState(GL_NORMAL_ARRAY);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glVertexPointer(3, GL_FLOAT, 0, r->pos);
-    glNormalPointer(GL_FLOAT, 0, r->nrm);
-    glTexCoordPointer(2, GL_FLOAT, 0, r->uv);
+    gfxArrays(r->pos, r->nrm, r->uv, q->nvert);
     for (int k = 0; k < q->nmesh; k++) {
         const IqmMesh *me = &q->mesh[k];
         const Piece *pc = 0;
@@ -1325,26 +1320,24 @@ static void rigDraw(const Rig *r, int type, int pass, float pulse, float painP, 
             if (!strcmp(pieceTab[type][i].part, me->name)) { pc = &pieceTab[type][i]; break; }
         if (!pc) continue;                          /* as for the parts: not listed, not drawn */
         if (pass == 0) pieceColor(pc, pulse, painP, sh);
-        glDrawElements(GL_TRIANGLES, me->ntri * 3, GL_UNSIGNED_INT, q->tri + me->first_tri * 3);
+        gfxDrawElements((const unsigned *)(q->tri + me->first_tri * 3), me->ntri * 3);
         if (pass == 0) pieceEnd(pc, custom, sh);
     }
-    glDisableClientState(GL_VERTEX_ARRAY);
-    glDisableClientState(GL_NORMAL_ARRAY);
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    gfxArraysEnd();
 }
 
 /* a soft light of the aura, facing the camera: bright in the middle, gone at the rim.
  * right, up: the screen axes in the monster's space */
 static void mist(const float c[3], const float right[3], const float up[3], float w, float h, float a) {
-    glBegin(GL_TRIANGLE_FAN);
-    glColor4f(0.40f, 0.95f, 0.75f, a);
-    glVertex3fv(c);
-    glColor4f(0.20f, 0.70f, 0.75f, 0);
+    gfxBegin(GL_TRIANGLE_FAN);
+    gfxColor4f(0.40f, 0.95f, 0.75f, a);
+    gfxVertex3fv(c);
+    gfxColor4f(0.20f, 0.70f, 0.75f, 0);
     for (int i = 0; i <= 10; i++) {
         float t = i * 6.2831853f / 10, x = cosf(t) * w, y = sinf(t) * h;
-        glVertex3f(c[0] + right[0] * x + up[0] * y, c[1] + right[1] * x + up[1] * y, c[2] + right[2] * x + up[2] * y);
+        gfxVertex3f(c[0] + right[0] * x + up[0] * y, c[1] + right[1] * x + up[1] * y, c[2] + right[2] * x + up[2] * y);
     }
-    glEnd();
+    gfxEnd();
 }
 
 /* Whatever possesses a monster shows round it: tongues of pale vapor that leave the skin,
@@ -1352,12 +1345,12 @@ static void mist(const float c[3], const float right[3], const float up[3], floa
 static void aura(const Rig *r, const Mon *m, float k) {
     const Iqm *q = r->q;
     float mv[16], size = fminf(1.5f, 0.3f + 0.42f * m->h), mid[3] = {0, 0, 0};
-    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    gfxGetFloatv(GL_MODELVIEW_MATRIX, mv);
     float right[3] = {mv[0], mv[4], mv[8]}, up[3] = {mv[1], mv[5], mv[9]};
-    int fog = glIsEnabled(GL_FOG);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_FOG);
-    glEnable(GL_BLEND);
+    int fog = gfxIsEnabled(GL_FOG);
+    gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_FOG);
+    gfxEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glDepthMask(GL_FALSE);
     for (int i = 0; i < 80; i++) {
@@ -1372,9 +1365,9 @@ static void aura(const Rig *r, const Mon *m, float k) {
     mist(mid, right, up, size * 0.85f, size * 1.15f, 0.17f * k);
     glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glEnable(GL_LIGHTING);
-    if (fog) glEnable(GL_FOG);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_LIGHTING);
+    if (fog) gfxEnable(GL_FOG);
 }
 
 /* Draws the animated 3D monster. The modelview must already translate/rotate
@@ -1392,7 +1385,7 @@ void drawMonModel(Mon *m) {
     /* animation states: shuffling step, off balance */
     LegPose legs[4] = {{0}};
     int nl = nLegs[m->type];
-    if (nl) { float drop = monLegs(m, legs); if (drop != 0) glTranslatef(0, -drop, 0); }
+    if (nl) { float drop = monLegs(m, legs); if (drop != 0) gfxTranslatef(0, -drop, 0); }
     float swing, pose, painP;
     animInputs(m, &swing, &pose, &painP);
 
@@ -1401,7 +1394,7 @@ void drawMonModel(Mon *m) {
     float pulse = m->alive ? 0.75f + 0.25f * sinf(levelTime * 5.0f + m->x) : 0.12f;
 
     /* lunge: winds up leaning back, strikes moving forward */
-    if (m->type != 0) glTranslatef(0, 0, pose > 0 ? pose * 0.6f : pose * 0.12f);
+    if (m->type != 0) gfxTranslatef(0, 0, pose > 0 ? pose * 0.6f : pose * 0.12f);
 
     /* rotten skin: texture in object coordinates, follows the animated parts;
      * or the detail texture chosen in the .parts (crow feathers) */
@@ -1415,21 +1408,18 @@ void drawMonModel(Mon *m) {
         for (int v = 0; v < skinned->nvert; v++) iqmVertex(skinned, skin, v, r->pos + v * 3, r->nrm + v * 3);
     }
     if (!custom) {
-        glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, texGet("flesh"));
-        glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
-        glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
-        glTexGenfv(GL_S, GL_OBJECT_PLANE, planeS);
-        glTexGenfv(GL_T, GL_OBJECT_PLANE, planeT);
-        glEnable(GL_TEXTURE_GEN_S);
-        glEnable(GL_TEXTURE_GEN_T);
-    } else glDisable(GL_TEXTURE_2D);
+        gfxEnable(GL_TEXTURE_2D);
+        gfxBindTexture(GL_TEXTURE_2D, texGet("flesh"));
+        gfxTexGenPlanes(planeS, planeT);
+        gfxEnable(GL_TEXTURE_GEN_S);
+        gfxEnable(GL_TEXTURE_GEN_T);
+    } else gfxDisable(GL_TEXTURE_2D);
     GLuint ctex = custom && strcmp(texName[m->type], "none") ? texGet(texName[m->type]) : 0;
     int sh = worldShaderBegin(1);                   /* per-pixel light, if the shader is available */
     if (sh && custom) worldShaderDetail(ctex, texRep[m->type]);
     if (skinned) {                                  /* texture coordinates fixed on the skin, or it would swim */
-        glDisable(GL_TEXTURE_GEN_S);
-        glDisable(GL_TEXTURE_GEN_T);
+        gfxDisable(GL_TEXTURE_GEN_S);
+        gfxDisable(GL_TEXTURE_GEN_T);
         if (sh) worldShaderTexcoords();
     }
 
@@ -1437,19 +1427,19 @@ void drawMonModel(Mon *m) {
         if (pass == 1 && noHalo[m->type]) break;
         if (pass == 1) {
             if (sh && custom) worldShaderDetail(0, 0);
-            glDisable(GL_TEXTURE_2D);
+            gfxDisable(GL_TEXTURE_2D);
             /* halo: inflated model, additive, no depth writes */
-            glDisable(GL_LIGHTING);
-            glEnable(GL_BLEND);
+            gfxDisable(GL_LIGHTING);
+            gfxEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE);
             glDepthMask(GL_FALSE);
             /* on top of you the inflated shell would wrap the camera and veil everything */
             float a = ((0.10f + 0.06f * sinf(levelTime * 3.1f + m->z * 2)) * fade
                     + 0.25f * painP) * (m->pin > 0 || m == pullMon ? 0 : 1);
-            glColor4f(0.35f, 0.95f, 0.80f, a);
+            gfxColor4f(0.35f, 0.95f, 0.80f, a);
             if (sh) worldShaderUnlit(2);
-            glPushMatrix();
-            glScalef(1.06f, 1.03f, 1.06f);
+            gfxPushMatrix();
+            gfxScalef(1.06f, 1.03f, 1.06f);
         }
         if (skinned) rigDraw(r, m->type, pass, pulse, painP, custom, sh);
         for (int i = 0; !skinned && i < np; i++) {
@@ -1460,14 +1450,14 @@ void drawMonModel(Mon *m) {
             if (pass == 0) pieceColor(pc, pulse, painP, sh);
 
             float ang, roll, ay;
-            glPushMatrix();
+            gfxPushMatrix();
             if (pc->anim == AN_JAW) {               /* the jaw follows the head */
                 animXform(AN_HEAD, m, swing, pose, painP, &ang, &roll, &ay);
                 applyRot(hp[0], hp[1], hp[2], ang, roll, ay);
             }
             if (m->limp && m->arm > 0 && (pc->anim == AN_ARML || pc->anim == AN_ARMR)) {
                 armLimp(m, pc, part);
-                glPopMatrix();
+                gfxPopMatrix();
                 continue;
             }
             if (pc->leg >= 0) {                     /* jointed leg: thigh, shin, foot */
@@ -1483,26 +1473,26 @@ void drawMonModel(Mon *m) {
             }
             if (pc->shin.ntri && pc->leg < 0) partDraw(&pc->shin);      /* arm of a living one: extended, whole */
             partDraw(part);
-            glPopMatrix();
+            gfxPopMatrix();
             if (pass == 0) pieceEnd(pc, custom, sh);
         }
         if (pass == 1) {
-            glPopMatrix();
+            gfxPopMatrix();
             glDepthMask(GL_TRUE);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glDisable(GL_BLEND);
-            glEnable(GL_LIGHTING);
+            gfxDisable(GL_BLEND);
+            gfxEnable(GL_LIGHTING);
         }
     }
     if (sh && custom) worldShaderDetail(0, 0);
     if (sh) worldShaderEnd();
     if (skinned && !(m->pin > 0 || m == pullMon)) {         /* not on top of you: it would veil the view */
-        glDisable(GL_TEXTURE_2D);
+        gfxDisable(GL_TEXTURE_2D);
         aura(r, m, fade * (0.85f + 0.15f * sinf(levelTime * 1.6f + m->x) + 0.6f * painP));
     }
-    glDisable(GL_TEXTURE_GEN_S);
-    glDisable(GL_TEXTURE_GEN_T);
-    glDisable(GL_TEXTURE_2D);
+    gfxDisable(GL_TEXTURE_GEN_S);
+    gfxDisable(GL_TEXTURE_GEN_T);
+    gfxDisable(GL_TEXTURE_2D);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1520,21 +1510,21 @@ float wraithVis(Mon *m) {
 /* Cloak: every vertex ripples and the hem frays; opacity drops
  * towards the hem. v (0 top, 1 hem) is derived from the cone radius. */
 static void drawCloak(MPart *p, float t, float r, float g, float b, float al, float sc) {
-    glBegin(GL_TRIANGLES);
+    gfxBegin(GL_TRIANGLES);
     const float *d = p->data;
     for (int k = 0; k < p->ntri * 3; k++, d += 6) {
         float o[3], v = cloakVertex(d, t, sc, o);
-        glColor4f(r, g, b, al * (1 - v * 0.5f) * (v > 0.99f ? 0 : 1));
-        glNormal3f(d[3], d[4], d[5]);
-        glVertex3f(o[0], o[1], o[2]);
+        gfxColor4f(r, g, b, al * (1 - v * 0.5f) * (v > 0.99f ? 0 : 1));
+        gfxNormal3f(d[3], d[4], d[5]);
+        gfxVertex3f(o[0], o[1], o[2]);
     }
-    glEnd();
+    gfxEnd();
 }
 
 /* a mesh of the skinned wraith, in the color set here; hem: the cloak fades towards its rest radius 0.8 */
 static void wraithMesh(const Rig *r, const IqmMesh *me, const float c[4], float sc, int hem) {
     const Iqm *q = r->q;
-    glBegin(GL_TRIANGLES);
+    gfxBegin(GL_TRIANGLES);
     for (int k = me->first_tri * 3; k < (me->first_tri + me->ntri) * 3; k++) {
         int i = q->tri[k];
         const float *p = r->pos + i * 3, *o = q->pos + i * 3;
@@ -1544,11 +1534,11 @@ static void wraithMesh(const Rig *r, const IqmMesh *me, const float c[4], float 
             float an = atan2f(o[2], o[0]), h = (1.8f - o[1]) / 1.72f;
             s = 1 + 0.55f * sinf(9 * an + 1.3f * sinf(2 * an) + 1.5f * h) * fminf(1, fmaxf(0, h * 2));
         }
-        glColor4f(c[0] * s, c[1] * s, c[2] * s, c[3] * (1 - v * 0.5f) * (v > 0.99f ? 0 : 1));
-        glNormal3fv(r->nrm + i * 3);
-        glVertex3f(p[0] * sc, p[1], p[2] * sc);
+        gfxColor4f(c[0] * s, c[1] * s, c[2] * s, c[3] * (1 - v * 0.5f) * (v > 0.99f ? 0 : 1));
+        gfxNormal3fv(r->nrm + i * 3);
+        gfxVertex3f(p[0] * sc, p[1], p[2] * sc);
     }
-    glEnd();
+    gfxEnd();
 }
 
 void drawWraith(Mon *m) {
@@ -1561,10 +1551,10 @@ void drawWraith(Mon *m) {
     float atkP = pose > 0 ? pose / 0.6f : 0, windP = pose < 0 ? -pose : 0;
     float painP = (m->pain > 0) ? fminf(1.0f, m->pain / 0.18f) : 0;
     float e = (0.7f + 0.3f * sinf(t * 7)) * fade;
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
-    glShadeModel(GL_SMOOTH);
+    gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
+    gfxShadeModel(GL_SMOOTH);
     /* with the shader the dark parts catch moon and lanterns; without it, they stay
      * unlit and darker (the file colors are meant for lighting) */
     int sh = worldShaderBegin(2);
@@ -1607,30 +1597,30 @@ void drawWraith(Mon *m) {
                 else { worldShaderUnlit(0); drawCloak(part, t, r, g, b, 0.88f * a, 1.0f); }
                 continue;
             }
-            glPushMatrix();
+            gfxPushMatrix();
             if (pc->glow) {
                 worldShaderUnlit(2);
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-                glColor4f(pc->r, pc->g, pc->b, e);
+                gfxColor4f(pc->r, pc->g, pc->b, e);
             } else {
                 worldShaderUnlit(0);
-                glColor4f(r, g, b, (pc->anim == AN_REACH ? 0.8f : 1.0f) * a);
+                gfxColor4f(r, g, b, (pc->anim == AN_REACH ? 0.8f : 1.0f) * a);
             }
             if (pc->anim == AN_REACH) {                 /* winds up raising, then lunges */
                 float sd = pc->px > 0 ? 1.0f : -1.0f;
-                glTranslatef(0, 0.3f * windP + 0.08f * sinf(t * 1.9f + sd * 2), 0.6f * atkP - 0.3f * windP);
+                gfxTranslatef(0, 0.3f * windP + 0.08f * sinf(t * 1.9f + sd * 2), 0.6f * atkP - 0.3f * windP);
                 applyRot(pc->px, pc->py, pc->pz, -0.5f * windP + 0.06f * sinf(t * 2.5f + sd), 0, 0);
             }
             partDraw(part);
-            glPopMatrix();
+            gfxPopMatrix();
             if (pc->glow) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }
         if (pass) glDepthMask(GL_TRUE);
     }
     if (sh) worldShaderEnd();
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glEnable(GL_LIGHTING);
+    gfxDisable(GL_BLEND);
+    gfxEnable(GL_LIGHTING);
 }
 
 /* Arm sprouting from the ground: the ghoul's armL parts, flipped with the
@@ -1646,25 +1636,22 @@ void drawGraspArm(float x, float y, float z, float yaw, float lean, float out) {
         free(t);
     }
     if (len <= 0 || out <= 0) return;
-    glPushMatrix();
-    glTranslatef(x, y - len + out * 0.62f * len, z);   /* elbow underground: forearm and hand come out */
-    glRotatef(yaw * 57.29578f, 0, 1, 0);
-    glRotatef(lean * 57.29578f, 1, 0, 0);
-    glRotatef(180, 1, 0, 0);
-    glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, texGet("flesh"));
+    gfxPushMatrix();
+    gfxTranslatef(x, y - len + out * 0.62f * len, z);   /* elbow underground: forearm and hand come out */
+    gfxRotatef(yaw * 57.29578f, 0, 1, 0);
+    gfxRotatef(lean * 57.29578f, 1, 0, 0);
+    gfxRotatef(180, 1, 0, 0);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxBindTexture(GL_TEXTURE_2D, texGet("flesh"));
     static const GLfloat planeS[4] = {1.1f, 0, 0.8f, 0}, planeT[4] = {0, 1.1f, 0.5f, 0};
-    glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
-    glTexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_OBJECT_LINEAR);
-    glTexGenfv(GL_S, GL_OBJECT_PLANE, planeS);
-    glTexGenfv(GL_T, GL_OBJECT_PLANE, planeT);
-    glEnable(GL_TEXTURE_GEN_S);
-    glEnable(GL_TEXTURE_GEN_T);
+    gfxTexGenPlanes(planeS, planeT);
+    gfxEnable(GL_TEXTURE_GEN_S);
+    gfxEnable(GL_TEXTURE_GEN_T);
     int sh = worldShaderBegin(1);
-    glCallList(objList("monsters/grasp_hand"));
+    gfxMeshDraw(objList("monsters/grasp_hand"));
     if (sh) worldShaderEnd();
-    glDisable(GL_TEXTURE_GEN_S);
-    glDisable(GL_TEXTURE_GEN_T);
-    glDisable(GL_TEXTURE_2D);
-    glPopMatrix();
+    gfxDisable(GL_TEXTURE_GEN_S);
+    gfxDisable(GL_TEXTURE_GEN_T);
+    gfxDisable(GL_TEXTURE_2D);
+    gfxPopMatrix();
 }

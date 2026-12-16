@@ -1,7 +1,7 @@
 /* DARK FOREST — shared header
  * Horror FPS in a haunted forest: 4 levels, hilly terrain,
  * trees/tombstones/ruins as cover, zombies and wraiths.
- * SDL2 + legacy OpenGL.
+ * SDL2 + OpenGL 3.3 core behind src/gfx.c.
  */
 #ifndef FOREST_H
 #define FOREST_H
@@ -9,7 +9,7 @@
 #define GL_SILENCE_DEPRECATION
 #include <SDL2/SDL.h>
 #ifdef __APPLE__
-#include <OpenGL/gl.h>
+#include <OpenGL/gl3.h>             /* core profile: no fixed pipeline here, see gfx.c */
 #else
 #ifndef _WIN32
 #define GL_GLEXT_PROTOTYPES
@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gfx.h"
 
 /* W×H: virtual space for HUD and text (600 high, width follows the window
  * aspect); winW×winH: real viewport pixels. See main.c. */
@@ -430,7 +431,7 @@ void worldShaderUnlit(int mode);               /* 0 lit, 1 unlit, 2 additive */
 void worldShaderEnd(void);
 void worldShaderDetail(GLuint tex, float rep);   /* world.c: rust/grain on the weapons */
 void worldShaderEnv(float k);                     /* world.c: reflections on polished parts */
-GLuint glslProgram(const char *name, const char *vs, const char *fs);   /* shader.c: 0 if it fails */   /* post.c: glow around lights */
+   /* post.c: glow around lights */
 void drawOverlay(int s, const char *l1, const char *l2, const char *l3);
 void drawMenu(void);
 void drawBrightness(void);                       /* before the HUD: scales the scene by cfg.brightness */

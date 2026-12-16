@@ -160,32 +160,32 @@ GLuint objList(const char *name) {
     if (!objParse(path, &o)) fprintf(stderr, "objmesh: loading failed %s\n", path);
     GLuint tex[32] = {0};
     for (int k = 0; k < o.nm; k++) if (o.m[k].tex[0]) tex[k] = texGet(o.m[k].tex);   /* before glNewList: the loading does not end up in the list */
-    GLuint l = glGenLists(1);
-    glNewList(l, GL_COMPILE);
+    GLuint l = gfxMeshNew();
+    gfxMeshBegin(l);
     int cur = -2, emis = 0;
     static const GLfloat noem[4] = {0, 0, 0, 1};
-    glBegin(GL_TRIANGLES);
+    gfxBegin(GL_TRIANGLES);
     for (int t = 0; t < o.ntri; t++) {
         if (o.mat[t] != cur) {
             cur = o.mat[t];
-            glEnd();
-            if (cur >= 0 && tex[cur]) glBindTexture(GL_TEXTURE_2D, tex[cur]);
+            gfxEnd();
+            if (cur >= 0 && tex[cur]) gfxBindTexture(GL_TEXTURE_2D, tex[cur]);
             const float *ke = cur >= 0 ? o.m[cur].ke : noem;
             if (emis || ke[0] + ke[1] + ke[2] > 0) {
                 GLfloat em[4] = {ke[0], ke[1], ke[2], 1};
-                glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, em);
+                gfxMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, em);
                 emis = ke[0] + ke[1] + ke[2] > 0;
             }
-            glBegin(GL_TRIANGLES);
+            gfxBegin(GL_TRIANGLES);
         }
         const float *d = o.v + t * 33;
         for (int q = 0; q < 3; q++, d += 11) {
-            glColor3fv(d + 8); glNormal3fv(d + 3); glTexCoord2fv(d + 6); glVertex3fv(d);
+            gfxColor3fv(d + 8); gfxNormal3fv(d + 3); gfxTexCoord2fv(d + 6); gfxVertex3fv(d);
         }
     }
-    glEnd();
-    if (emis) glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noem);
-    glEndList();
+    gfxEnd();
+    if (emis) gfxMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noem);
+    gfxMeshEnd();
     objFree(&o);
     if (ncache < 64) { snprintf(cache[ncache].name, 32, "%s", name); cache[ncache++].list = l; }
     else fprintf(stderr, "objmesh: list cache full (64), raise it\n");
