@@ -69,6 +69,8 @@ test: | build
 	./build/test_weather
 	$(CC) $(CFLAGS) $(SAN) tools/test_audio.c -o build/test_audio -lm $(TESTLIBS)
 	./build/test_audio
+	$(CC) $(CFLAGS) -fsanitize=undefined tools/test_input.c -o build/test_input $(LDFLAGS) $(LIBS)
+	./build/test_input
 	$(CC) $(CFLAGS) $(SAN) tools/test_settings.c -o build/test_settings $(TESTLIBS)
 	./build/test_settings
 	$(CC) $(CFLAGS) $(SAN) tools/test_maps.c src/map.c -o build/test_maps -lm $(TESTLIBS)

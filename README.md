@@ -7,6 +7,7 @@ legacy OpenGL. Free the souls and find the portal.
 - Monster hordes in every level
 - Ghouls, brutes, zombie dogs, wraiths, crows and vampire bats
 - Axe, pistol and double-barrel shotgun
+- Keyboard and mouse, or any game controller (sticks, triggers, d-pad, rumble), hot-plugged; full screen is F11 / Alt+Enter, and Ctrl+Cmd+F on the Mac
 - Dynamic weather: fog, rain, storms and snow
 - Sounds and music are WAV files in assets/audio (made by `make audio` from the synthesizer in tools/audio_synth.c), played with spatial audio
 - Maps and monsters are plain text files you can edit

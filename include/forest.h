@@ -326,7 +326,21 @@ float textW(int s, const char *str);                              /* width in pi
 void textGhost(float xc, float y, int s, const char *str);        /* centered, with floating echoes */
 void textC(float xc, float y, int s, const char *str);
 
-/* audio.c — synthesized sound effects */
+/* input.c — keyboard, mouse and game controller behind one interface */
+enum { IA_NONE, IA_FIRE, IA_RELOAD, IA_GUIDE, IA_WEAPON0, IA_WEAPON1, IA_WEAPON2, IA_NEXT, IA_PREV, IA_PAUSE,
+       IA_CONFIRM,                                  /* A on the pad: restart when dead or at the end */
+       IA_UP, IA_DOWN, IA_LEFT, IA_RIGHT, IA_OK, IA_BACK,      /* menus */
+       IA_FULLSCREEN, IA_RESOLUTION };
+typedef struct { float fwd, strafe; int sprint, jump; } PlayerInput;   /* fwd, strafe: -1..1 (+ forward, + right) */
+void inputInit(void);
+int inputPadConnected(void);
+int inputAction(const SDL_Event *ev, int inMenu);        /* one event → one IA_ (or IA_NONE) */
+void inputMove(PlayerInput *in);                         /* held keys and sticks, once per frame */
+void inputLook(float dt, float *dyaw, float *dpitch);    /* right stick */
+void inputRumble(float strength, int ms);                /* 0..1; no pad: nothing */
+float inputStick(int axis);                              /* SDL axis → -1..1 with the dead zone */
+
+/* audio.c — sound effects, music and ambience from the files of assets/audio */
 void audioLoad(void);              /* loads assets/audio, before the device is opened */
 void audioCB(void *u, Uint8 *stream, int len);
 extern SDL_AudioDeviceID audioDev;
@@ -371,7 +385,7 @@ void updateDoors(float dt);
 void updateMons(float dt);
 void updateProjs(float dt);
 void updatePickups(float dt);
-void updatePlayer(float dt, const Uint8 *kb);
+void updatePlayer(float dt, const PlayerInput *in);
 void updateMotion(float dt);           /* after updatePlayer and updateMons: moves them */
 
 /* world.c — terrain, sky, objects, lights, particles, lightning */

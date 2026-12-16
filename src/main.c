@@ -1,7 +1,7 @@
 /* DARK FOREST — horror FPS in a haunted forest, 7 levels.
  * SDL2 + legacy OpenGL; textures/models in assets/, synthesized audio.
  *
- * WASD = move | SHIFT = sprint | MOUSE = look | CLICK / CTRL = fire
+ * WASD or left stick = move | MOUSE or right stick = look | CLICK / CTRL / RT = fire
  * SPACE = jump | R = reload (when dead: restart) | 1/2/3 or wheel = switch weapon | ESC = pause
  * F11 / ALT+ENTER = fullscreen | F10 = change resolution
  * Title and pause menus: arrows + ENTER or mouse, ESC goes back
@@ -137,20 +137,19 @@ static void menuEnter(SDL_Window *win) {
     }
 }
 
-static void menuEvent(SDL_Window *win, const SDL_Event *ev) {
-    if (ev->type == SDL_KEYDOWN) {
-        SDL_Scancode k = ev->key.keysym.scancode;
-        if (k == SDL_SCANCODE_UP || k == SDL_SCANCODE_W) { menuMove(-1); sfxClick(); }
-        else if (k == SDL_SCANCODE_DOWN || k == SDL_SCANCODE_S) { menuMove(1); sfxClick(); }
-        else if (k == SDL_SCANCODE_LEFT || k == SDL_SCANCODE_A) menuChange(win, menuItem(menuSel()), -1);
-        else if (k == SDL_SCANCODE_RIGHT || k == SDL_SCANCODE_D) menuChange(win, menuItem(menuSel()), 1);
-        else if (ev->key.repeat) return;
-        else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_SPACE) menuEnter(win);
-        else if (k == SDL_SCANCODE_ESCAPE && !menuBack()) {
-            if (paused) paused = 0;
-            else menuQuit();                    /* ESC on the title asks to quit */
-        }
+static void menuAct(SDL_Window *win, int ia) {
+    if (ia == IA_UP) { menuMove(-1); sfxClick(); }
+    else if (ia == IA_DOWN) { menuMove(1); sfxClick(); }
+    else if (ia == IA_LEFT) menuChange(win, menuItem(menuSel()), -1);
+    else if (ia == IA_RIGHT) menuChange(win, menuItem(menuSel()), 1);
+    else if (ia == IA_OK) menuEnter(win);
+    else if (ia == IA_BACK && !menuBack()) {
+        if (paused) paused = 0;
+        else menuQuit();                    /* ESC on the title asks to quit */
     }
+}
+
+static void menuEvent(SDL_Window *win, const SDL_Event *ev) {
     if (ev->type == SDL_MOUSEMOTION || (ev->type == SDL_MOUSEBUTTONDOWN && ev->button.button == SDL_BUTTON_LEFT)) {
         int w, h, motion = ev->type == SDL_MOUSEMOTION;
         SDL_GetWindowSize(win, &w, &h);
@@ -228,7 +227,8 @@ int main(int argc, char **argv) {
 #ifdef SDL_HINT_WINDOWS_DPI_AWARENESS
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");    /* real pixels, not a stretched bitmap */
 #endif
-    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER);
+    inputInit();
     SDL_Window *win = NULL;
     /* antialiasing is fixed when the window is created; if the driver refuses it, go without */
     for (int samples = cfg.msaa ? 1 << cfg.msaa : 0; !win; samples = 0) {
@@ -316,50 +316,44 @@ int main(int argc, char **argv) {
             }
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
                 syncSize(win);                       /* also when resizing with the mouse */
-            if (ev.type == SDL_KEYDOWN) {
-                SDL_Scancode k = ev.key.keysym.scancode;
-                if (ev.key.repeat) continue;         /* key held down: no rapid-fire pause/video nor autofire */
-                if (k == SDL_SCANCODE_F11 ||
-                    (k == SDL_SCANCODE_RETURN && (ev.key.keysym.mod & KMOD_ALT))) {
-                    cfg.fullscreen = !cfg.fullscreen;
-                    applyVideo(win); videoMsg();
-                    continue;                        /* ALT+ENTER must not start the game */
-                }
-                if (k == SDL_SCANCODE_F10) {         /* next resolution of the current mode */
-                    settingsChange(SET_RES, 1);
-                    applyVideo(win); videoMsg();
-                }
-                if (state == ST_TITLE || paused) { menuEvent(win, &ev); continue; }
-                if (k == SDL_SCANCODE_ESCAPE) {
-                    if (state == ST_PLAY) { paused = 1; menuReset(PG_PAUSE); }
-                    else toTitle();
-                    continue;
-                }
-                if (k == SDL_SCANCODE_R && state == ST_PLAY && !paused) reloadWeapon();
-                else if (k == SDL_SCANCODE_R && (state == ST_DEAD || state == ST_WIN)) restartRun();
-                if (k == SDL_SCANCODE_H && state == ST_PLAY) showGuide = !showGuide;
-                if (k == SDL_SCANCODE_1) requestWeapon(0);
-                if (k == SDL_SCANCODE_2) requestWeapon(1);
-                if (k == SDL_SCANCODE_3) requestWeapon(2);
-                if (k == SDL_SCANCODE_LCTRL && state == ST_PLAY)
-                    fireWeapon();
+            if (ev.type == SDL_KEYDOWN && ev.key.repeat) continue;   /* key held down: no rapid-fire pause/video nor autofire */
+            int inMenu = state == ST_TITLE || paused;
+            int ia = inputAction(&ev, inMenu);
+            if (ia == IA_FULLSCREEN) {
+                cfg.fullscreen = !cfg.fullscreen;
+                applyVideo(win); videoMsg();
+                continue;                            /* ALT+ENTER must not start the game */
             }
-            if (state == ST_TITLE || paused) { menuEvent(win, &ev); continue; }
+            if (ia == IA_RESOLUTION) {               /* next resolution of the current mode */
+                settingsChange(SET_RES, 1);
+                applyVideo(win); videoMsg();
+            }
+            if (inMenu) { menuAct(win, ia); menuEvent(win, &ev); continue; }
+            switch (ia) {
+            case IA_PAUSE:
+                if (state == ST_PLAY) { paused = 1; menuReset(PG_PAUSE); }
+                else toTitle();
+                break;
+            case IA_RELOAD: if (state == ST_PLAY) reloadWeapon(); else if (state == ST_DEAD || state == ST_WIN) restartRun(); break;
+            case IA_CONFIRM: if (state == ST_DEAD || state == ST_WIN) restartRun(); break;
+            case IA_GUIDE: if (state == ST_PLAY) showGuide = !showGuide; break;
+            case IA_WEAPON0: case IA_WEAPON1: case IA_WEAPON2: requestWeapon(ia - IA_WEAPON0); break;
+            case IA_FIRE: if (state == ST_PLAY) fireWeapon(); else if (state == ST_DEAD || state == ST_WIN) restartRun(); break;
+            case IA_NEXT: case IA_PREV:
+                if (state == ST_PLAY) {
+                    int w = curWeapon, d = ia == IA_NEXT ? 1 : 2;      /* 2 = back, round 3 */
+                    do w = (w + d) % 3; while (!owned[w]);
+                    requestWeapon(w);
+                }
+                break;
+            default: break;
+            }
             if (ev.type == SDL_MOUSEMOTION && state == ST_PLAY && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
                 float k = 0.00025f * cfg.sensitivity;
                 playerYaw -= ev.motion.xrel * k;
                 pitch += ev.motion.yrel * (cfg.invertY ? -k : k);
                 if (pitch > 1.5f) pitch = 1.5f;
                 if (pitch < -1.5f) pitch = -1.5f;
-            }
-            if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-                if (state == ST_PLAY) fireWeapon();
-                else if (state == ST_DEAD || state == ST_WIN) restartRun();
-            }
-            if (ev.type == SDL_MOUSEWHEEL && state == ST_PLAY) {
-                int w = curWeapon;
-                do w = (w + (ev.wheel.y > 0 ? 2 : 1)) % 3; while (!owned[w]);
-                requestWeapon(w);
             }
         }
 
@@ -378,10 +372,14 @@ int main(int argc, char **argv) {
         if (state == ST_PLAY && !paused) playTime += dt;     /* real time: before the limit below */
         if (dt > 0.1f) dt = 0.1f;
 
-        const Uint8 *kb = SDL_GetKeyboardState(NULL);
+        PlayerInput in;
+        inputMove(&in);
         if (state == ST_PLAY && !paused) {
+            float dyaw, dpitch;
+            inputLook(dt, &dyaw, &dpitch);                     /* right stick */
+            if (!heldDog()) { playerYaw += dyaw; pitch = fmaxf(-1.5f, fminf(1.5f, pitch + dpitch)); }
             levelTime += dt;
-            updatePlayer(dt, kb);
+            updatePlayer(dt, &in);
             updateDoors(dt);
             updateMons(dt);
             updateMotion(dt);

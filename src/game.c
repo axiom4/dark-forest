@@ -303,7 +303,7 @@ void fireWeapon(void) {
     int wall;
     float aim = pitch - viewKick;                /* where the crosshair looks now, before this shot's recoil */
     if (curWeapon == 1) {                       /* PISTOL */
-        flashT = 0.06f; sfxShot();
+        flashT = 0.06f; sfxShot(); inputRumble(0.35f, 70);
         viewKick += 0.035f; shake += 0.05f;
         float a = playerYaw + (rndf() - 0.5f) * 0.02f, e = aim + (rndf() - 0.5f) * 0.02f;
         Mon *m = rayHit(playerX, playerZ, -sinf(a), -cosf(a), tanf(e), 40, &wall);
@@ -311,7 +311,7 @@ void fireWeapon(void) {
         if (m) damageMon(m, 12);
         impact(m, wall);
     } else {                                    /* SHOTGUN: 7 pellets */
-        flashT = 0.08f; sfxShotgun();
+        flashT = 0.08f; sfxShotgun(); inputRumble(0.9f, 160);
         viewKick += 0.09f; shake += 0.22f;
         bodyPush(&playerBody, -fx * 96, -fz * 96);      /* the recoil pushes you back */
         for (int p = 0; p < 7; p++) {
@@ -403,6 +403,7 @@ void hurtPlayer(int dmg) {
     health -= dmg;
     hurtT = 0.35f;
     shake += 0.25f + dmg * 0.01f;
+    inputRumble(0.4f + dmg * 0.02f, 180);
     sfxPain();
     if (health <= 0) { health = 0; state = ST_DEAD; }
 }
@@ -806,7 +807,7 @@ static int shootGrab(float dx, float dz, float slope, float dist, int dmg) {
     return 0;
 }
 
-void updatePlayer(float dt, const Uint8 *kb) {
+void updatePlayer(float dt, const PlayerInput *in) {
     if (atkAnim > 0) atkAnim -= dt * 4;
     if (flashT > 0) flashT -= dt;
     if (hurtT > 0) hurtT -= dt;
@@ -824,21 +825,17 @@ void updatePlayer(float dt, const Uint8 *kb) {
 
     float fx = -sinf(playerYaw), fz = -cosf(playerYaw);
     float rx = cosf(playerYaw), rz = -sinf(playerYaw);
-    float ix = 0, iz = 0;
-    if (kb[SDL_SCANCODE_W] || kb[SDL_SCANCODE_UP])    { ix += fx; iz += fz; }
-    if (kb[SDL_SCANCODE_S] || kb[SDL_SCANCODE_DOWN])  { ix -= fx; iz -= fz; }
-    if (kb[SDL_SCANCODE_A] || kb[SDL_SCANCODE_LEFT])  { ix -= rx; iz -= rz; }
-    if (kb[SDL_SCANCODE_D] || kb[SDL_SCANCODE_RIGHT]) { ix += rx; iz += rz; }
+    float ix = fx * in->fwd + rx * in->strafe, iz = fz * in->fwd + rz * in->strafe;
     if (downT > 0) ix = iz = 0;                       /* on the ground you do not walk */
     float l = sqrtf(ix * ix + iz * iz);
-    if (l > 0) { ix /= l; iz /= l; }
+    if (l > 1) { ix /= l; iz /= l; }                  /* keys give 1 (or 1.4 on the diagonal), a stick anything up to 1 */
 
     /* sprint (SHIFT): forward only, uses up breath */
-    int fwd = kb[SDL_SCANCODE_W] || kb[SDL_SCANCODE_UP];
+    int fwd = in->fwd > 0.3f;
     static int winded;
     if (stamina < 0.05f) winded = 1;
     if (stamina > 0.35f) winded = 0;
-    sprinting = (kb[SDL_SCANCODE_LSHIFT] || kb[SDL_SCANCODE_RSHIFT]) && fwd && !winded && !held && downT <= 0 &&
+    sprinting = in->sprint && fwd && !winded && !held && downT <= 0 &&
                 playerBody.ground && (wState == WS_READY || wState == WS_UP || wState == WS_DOWN);
     stamina += (sprinting ? -0.2f : 0.14f) * dt;
     stamina = fminf(1, fmaxf(0, stamina));
@@ -852,7 +849,7 @@ void updatePlayer(float dt, const Uint8 *kb) {
 
     /* jump (SPACE): clears stumps, logs and low boulders, or gets you on top */
     static int spaceWas;
-    int space = kb[SDL_SCANCODE_SPACE];
+    int space = in->jump;
     if (space && !spaceWas && playerBody.ground && stamina > 0.1f && !held && downT <= 0) {
         playerBody.vy = 4.2f; playerBody.ground = 0;                        /* 0.9 m */
         stamina -= 0.08f;
