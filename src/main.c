@@ -274,7 +274,7 @@ int main(int argc, char **argv) {
         float scale = ww > 0 ? (float)pw / ww : 1;               /* pixels per point */
         settingsScreen(dm.w, dm.h, (int)(dm.w * scale + 0.5f), (int)(dm.h * scale + 0.5f));
     }
-    gfxInit();
+    gfxAttach(win);
     startHandBuild();
     if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 
@@ -480,7 +480,7 @@ int main(int argc, char **argv) {
             break;
         }
         if (getenv("FOREST_GLERR")) for (GLenum e; (e = glGetError()) != GL_NO_ERROR;) fprintf(stderr, "GL error 0x%x\n", e);   /* debug: any API misuse shows here */
-        SDL_GL_SwapWindow(win);
+        gfxPresent();
         limitFps();
     }
 

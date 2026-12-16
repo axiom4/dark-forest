@@ -6,14 +6,11 @@
  * reproduced by the "uber" program below, and the same uniforms feed the
  * game's own programs (world, water, sky). Everything that issues GL
  * draw commands is in this file. */
-#include "forest.h"
+#include "gfx_int.h"
 
-#include <stddef.h>
-#ifndef GL_PROGRAM_POINT_SIZE
-#define GL_PROGRAM_POINT_SIZE 0x8642
-#endif
 #define MAXSTK 32
-typedef struct { float p[3], n[3], c[4], t[3]; } Vtx;      /* 13 floats: attributes 0..3 */
+static const GfxBE *be;
+static RState RS;
 
 enum { G_MAT, G_LIGHT, G_MTL, G_FOG, G_FLAG, G_TGEN, NGROUP };
 enum { M_MV, M_PR, M_TM };
@@ -118,23 +115,32 @@ static int *flagOf(GLenum cap, int *grp) {
     default: return NULL;
     }
 }
+static int *rsFlag(GLenum c) {
+    switch (c) {
+    case GL_DEPTH_TEST: return &RS.depth;
+    case GL_CULL_FACE: return &RS.cull;
+    case GL_BLEND: return &RS.blend;
+    case GL_POLYGON_OFFSET_FILL: return &RS.polyOff;
+    default: return NULL;
+    }
+}
 void gfxEnable(GLenum cap) {
-    int g, *f = flagOf(cap, &g);
-    if (f) { *f = 1; G.ver[g]++; } else glEnable(cap);
+    int g, *f = flagOf(cap, &g), *r;
+    if (f) { *f = 1; G.ver[g]++; } else if ((r = rsFlag(cap))) *r = 1;
 }
 void gfxDisable(GLenum cap) {
-    int g, *f = flagOf(cap, &g);
-    if (f) { *f = 0; G.ver[g]++; } else glDisable(cap);
+    int g, *f = flagOf(cap, &g), *r;
+    if (f) { *f = 0; G.ver[g]++; } else if ((r = rsFlag(cap))) *r = 0;
 }
 int gfxIsEnabled(GLenum cap) {
-    int g, *f = flagOf(cap, &g);
-    return f ? *f : glIsEnabled(cap);
+    int g, *f = flagOf(cap, &g), *r;
+    return f ? *f : (r = rsFlag(cap)) ? *r : 0;
 }
 void gfxShadeModel(GLenum m) { G.flat = m == GL_FLAT; }
 
 /* meshes being recorded: state changes inside them are kept with the geometry */
 typedef struct { int tex; int hasEm; float em[4]; int first, count; } Seg;
-typedef struct { Vtx *v; int n, cap; Seg *seg; int ns, cs; GLuint vbo; int used, dirty; } Mesh;
+typedef struct { Vtx *v; int n, cap; Seg *seg; int ns, cs; GLuint h; int used, dirty; } Mesh;
 static Mesh *meshes;
 static int nmesh, capMesh;
 static Mesh *rec;                          /* mesh being recorded */
@@ -193,16 +199,15 @@ void gfxGetFloatv(GLenum what, float *o) {
     case GL_MODELVIEW_MATRIX: memcpy(o, G.mv[G.dmv], 64); break;
     case GL_PROJECTION_MATRIX: memcpy(o, G.pr[G.dpr], 64); break;
     case GL_FOG_COLOR: memcpy(o, G.fogc, 16); break;
-    default: glGetFloatv(what, o);
+    default: memset(o, 0, 16);
     }
 }
 
-/* what glPushAttrib/PopAttrib saved: the shim flags plus the GL switches the game toggles around its passes */
+/* what glPushAttrib/PopAttrib saved: the shim flags plus the switches the game toggles around its passes */
 typedef struct {
     int lighting, fog, tex, alphaTest, texgen, colorMat, twoSide, flat, lon[5];
     float color[4], alphaRef;
-    GLboolean depth, cull, blend, depthMask;
-    GLint bsrc, bdst, vp[4];
+    RState rs;
 } Saved;
 static Saved saved[4];
 static int nsaved;
@@ -212,10 +217,7 @@ void gfxSaveState(void) {
     s->lighting = G.lighting; s->fog = G.fog; s->tex = G.tex; s->alphaTest = G.alphaTest; s->texgen = G.texgen;
     s->colorMat = G.colorMat; s->twoSide = G.twoSide; s->flat = G.flat; memcpy(s->lon, G.lon, sizeof(G.lon));
     memcpy(s->color, G.color, 16); s->alphaRef = G.alphaRef;
-    s->depth = glIsEnabled(GL_DEPTH_TEST); s->cull = glIsEnabled(GL_CULL_FACE); s->blend = glIsEnabled(GL_BLEND);
-    glGetBooleanv(GL_DEPTH_WRITEMASK, &s->depthMask);
-    glGetIntegerv(GL_BLEND_SRC_RGB, &s->bsrc); glGetIntegerv(GL_BLEND_DST_RGB, &s->bdst);
-    glGetIntegerv(GL_VIEWPORT, s->vp);
+    s->rs = RS;
 }
 void gfxRestoreState(void) {
     if (nsaved <= 0) return;
@@ -224,28 +226,10 @@ void gfxRestoreState(void) {
     G.colorMat = s->colorMat; G.twoSide = s->twoSide; G.flat = s->flat; memcpy(G.lon, s->lon, sizeof(G.lon));
     memcpy(G.color, s->color, 16); G.alphaRef = s->alphaRef;
     for (int g = 0; g < NGROUP; g++) G.ver[g]++;
-    (s->depth ? glEnable : glDisable)(GL_DEPTH_TEST);
-    (s->cull ? glEnable : glDisable)(GL_CULL_FACE);
-    (s->blend ? glEnable : glDisable)(GL_BLEND);
-    glDepthMask(s->depthMask);
-    glBlendFunc(s->bsrc, s->bdst);
-    glViewport(s->vp[0], s->vp[1], s->vp[2], s->vp[3]);
+    RS = s->rs;
 }
 
 /* ---- shaders ---- */
-#define GLSL_VERSION "#version 330 core\n"
-#define GLSL_COMMON \
-    "uniform mat4 u_mv, u_proj, u_tm; uniform mat3 u_nrm;\n" \
-    "uniform vec4 u_lpos[5], u_ldif[5], u_lamb[5], u_lmamb;\n" \
-    "uniform vec3 u_latt[5]; uniform float u_lon[5];\n" \
-    "uniform vec4 u_mamb, u_mdif, u_mspec, u_memis; uniform float u_shin;\n" \
-    "uniform vec4 u_fogc, u_fog;\n"                  /* fog: x = end, y = 1/(end-start) */ \
-    "uniform vec4 u_f0, u_f1;\n"                     /* f0: lighting, fog, tex, colormat; f1: texgen, twoside, alpha ref, point size */ \
-    "uniform vec4 u_planeS, u_planeT, u_color;\n"
-#define GLSL_VS_HEAD GLSL_VERSION "#define attribute in\n#define varying out\n#define tex2D texture\n" GLSL_COMMON \
-    "attribute vec3 a_pos, a_nrm, a_tc; attribute vec4 a_col;\n"
-#define GLSL_FS_HEAD GLSL_VERSION "#define varying in\n#define tex2D texture\nout vec4 gfx_FragColor;\n" GLSL_COMMON
-
 static const char *UBER_VS =
     "varying vec4 vC, vCb; varying vec3 vT; varying float vFz;\n"
     "void lightAt(int i, vec3 n, vec3 e, vec4 amb, vec4 dif, inout vec3 acc) {\n"
@@ -296,49 +280,14 @@ static int nprogs;
 static Prog *uber, *active;
 static GLuint activeId;
 
-static GLuint compile(GLenum type, const char *head, const char *src, const char *name) {
-    const char *parts[2] = {head, src};
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 2, parts, NULL);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[2048];
-        glGetShaderInfoLog(s, sizeof(log), NULL, log);
-        fprintf(stderr, "shader %s (%s): %s\n", name, type == GL_VERTEX_SHADER ? "vs" : "fs", log);
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
 GLuint gfxProgram(const char *name, const char *vs, const char *fs) {
     if (nprogs >= 16) return 0;
-    GLuint v = compile(GL_VERTEX_SHADER, GLSL_VS_HEAD, vs, name), f = compile(GL_FRAGMENT_SHADER, GLSL_FS_HEAD, fs, name);
-    if (!v || !f) { if (v) glDeleteShader(v); if (f) glDeleteShader(f); return 0; }
-    GLuint p = glCreateProgram();
-    glAttachShader(p, v);
-    glAttachShader(p, f);
-    glBindAttribLocation(p, 0, "a_pos");
-    glBindAttribLocation(p, 1, "a_nrm");
-    glBindAttribLocation(p, 2, "a_col");
-    glBindAttribLocation(p, 3, "a_tc");
-    glLinkProgram(p);
-    glDeleteShader(v);
-    glDeleteShader(f);
-    GLint ok = 0;
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[2048];
-        glGetProgramInfoLog(p, sizeof(log), NULL, log);
-        fprintf(stderr, "shader %s (link): %s\n", name, log);
-        glDeleteProgram(p);
-        return 0;
-    }
+    GLuint p = be->program(name, vs, fs);
+    if (!p) return 0;
     Prog *pr = &progs[nprogs++];
     memset(pr, 0, sizeof(*pr));
     pr->id = p;
-    for (int i = 0; i < NU; i++) pr->loc[i] = glGetUniformLocation(p, UNAME[i]);
+    for (int i = 0; i < NU; i++) pr->loc[i] = be->uloc(p, UNAME[i]);
     return p;
 }
 static Prog *progOf(GLuint id) { for (int i = 0; i < nprogs; i++) if (progs[i].id == id) return &progs[i]; return NULL; }
@@ -346,92 +295,78 @@ static Prog *progOf(GLuint id) { for (int i = 0; i < nprogs; i++) if (progs[i].i
 void gfxUseProgram(GLuint p) {
     activeId = p;
     active = p ? progOf(p) : NULL;
-    glUseProgram(p);                 /* the game sets its own uniforms right after */
+    be->use(p ? p : uber->id);       /* the game sets its own uniforms right after */
 }
+GLint gfxUniformLoc(GLuint p, const char *n) { return be->uloc(p, n); }
+void gfxUniform1f(GLint l, float a) { if (l >= 0) be->uni(l, UK_F1, 1, &a); }
+void gfxUniform1i(GLint l, int a) { if (l >= 0) be->uni(l, UK_I1, 1, (const float *)&a); }
+void gfxUniform2f(GLint l, float a, float b) { float v[2] = {a, b}; if (l >= 0) be->uni(l, UK_F2, 1, v); }
+void gfxUniform3f(GLint l, float a, float b, float c) { float v[3] = {a, b, c}; if (l >= 0) be->uni(l, UK_F3, 1, v); }
+void gfxUniform4f(GLint l, float a, float b, float c, float d) { float v[4] = {a, b, c, d}; if (l >= 0) be->uni(l, UK_F4, 1, v); }
+void gfxUniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const float *m) { (void)t; if (l >= 0) be->uni(l, UK_M4, n, m); }
 
 /* send the groups of state that changed since this program last drew */
+#define U(loc, kind, n, p) do { if ((loc) >= 0) be->uni(loc, kind, n, p); } while (0)
 static void syncUniforms(Prog *pr) {
     const GLint *L = pr->loc;
     unsigned *s = pr->seen;
     if (s[G_MAT] != G.ver[G_MAT] + 1) {
         float nm[9];
         normalMatrix(G.mv[G.dmv], nm);
-        if (L[U_MV] >= 0) glUniformMatrix4fv(L[U_MV], 1, GL_FALSE, G.mv[G.dmv]);
-        if (L[U_PROJ] >= 0) glUniformMatrix4fv(L[U_PROJ], 1, GL_FALSE, G.pr[G.dpr]);
-        if (L[U_TM] >= 0) glUniformMatrix4fv(L[U_TM], 1, GL_FALSE, G.tm[G.dtm]);
-        if (L[U_NRM] >= 0) glUniformMatrix3fv(L[U_NRM], 1, GL_FALSE, nm);
+        U(L[U_MV], UK_M4, 1, G.mv[G.dmv]);
+        U(L[U_PROJ], UK_M4, 1, G.pr[G.dpr]);
+        U(L[U_TM], UK_M4, 1, G.tm[G.dtm]);
+        U(L[U_NRM], UK_M3, 1, nm);
         s[G_MAT] = G.ver[G_MAT] + 1;
     }
     if (s[G_LIGHT] != G.ver[G_LIGHT] + 1) {
         float on[5];
         for (int i = 0; i < 5; i++) on[i] = (float)G.lon[i];
-        if (L[U_LPOS] >= 0) glUniform4fv(L[U_LPOS], 5, &G.lpos[0][0]);
-        if (L[U_LDIF] >= 0) glUniform4fv(L[U_LDIF], 5, &G.ldif[0][0]);
-        if (L[U_LAMB] >= 0) glUniform4fv(L[U_LAMB], 5, &G.lamb[0][0]);
-        if (L[U_LATT] >= 0) glUniform3fv(L[U_LATT], 5, &G.latt[0][0]);
-        if (L[U_LON] >= 0) glUniform1fv(L[U_LON], 5, on);
+        U(L[U_LPOS], UK_F4, 5, &G.lpos[0][0]);
+        U(L[U_LDIF], UK_F4, 5, &G.ldif[0][0]);
+        U(L[U_LAMB], UK_F4, 5, &G.lamb[0][0]);
+        U(L[U_LATT], UK_F3, 5, &G.latt[0][0]);
+        U(L[U_LON], UK_F1, 5, on);
         s[G_LIGHT] = G.ver[G_LIGHT] + 1;
     }
     if (s[G_MTL] != G.ver[G_MTL] + 1) {
-        if (L[U_LMAMB] >= 0) glUniform4fv(L[U_LMAMB], 1, G.lmamb);
-        if (L[U_MAMB] >= 0) glUniform4fv(L[U_MAMB], 1, G.mamb);
-        if (L[U_MDIF] >= 0) glUniform4fv(L[U_MDIF], 1, G.mdif);
-        if (L[U_MSPEC] >= 0) glUniform4fv(L[U_MSPEC], 1, G.mspec);
-        if (L[U_MEMIS] >= 0) glUniform4fv(L[U_MEMIS], 1, G.memis);
-        if (L[U_SHIN] >= 0) glUniform1f(L[U_SHIN], G.shin);
+        U(L[U_LMAMB], UK_F4, 1, G.lmamb);
+        U(L[U_MAMB], UK_F4, 1, G.mamb);
+        U(L[U_MDIF], UK_F4, 1, G.mdif);
+        U(L[U_MSPEC], UK_F4, 1, G.mspec);
+        U(L[U_MEMIS], UK_F4, 1, G.memis);
+        U(L[U_SHIN], UK_F1, 1, &G.shin);
         s[G_MTL] = G.ver[G_MTL] + 1;
     }
     if (s[G_FOG] != G.ver[G_FOG] + 1) {
-        float d = G.fogEnd - G.fogStart;
-        if (L[U_FOGC] >= 0) glUniform4fv(L[U_FOGC], 1, G.fogc);
-        if (L[U_FOG] >= 0) glUniform4f(L[U_FOG], G.fogEnd, d != 0 ? 1 / d : 1, 0, 0);
+        float d = G.fogEnd - G.fogStart, f[4] = {G.fogEnd, d != 0 ? 1 / d : 1, 0, 0};
+        U(L[U_FOGC], UK_F4, 1, G.fogc);
+        U(L[U_FOG], UK_F4, 1, f);
         s[G_FOG] = G.ver[G_FOG] + 1;
     }
     if (s[G_FLAG] != G.ver[G_FLAG] + 1) {
-        if (L[U_F0] >= 0) glUniform4f(L[U_F0], (float)G.lighting, (float)G.fog, (float)G.tex, (float)G.colorMat);
-        if (L[U_F1] >= 0) glUniform4f(L[U_F1], (float)G.texgen, (float)G.twoSide, G.alphaTest ? G.alphaRef : -1.0f, G.point);
+        float f0[4] = {(float)G.lighting, (float)G.fog, (float)G.tex, (float)G.colorMat};
+        float f1[4] = {(float)G.texgen, (float)G.twoSide, G.alphaTest ? G.alphaRef : -1.0f, G.point};
+        U(L[U_F0], UK_F4, 1, f0);
+        U(L[U_F1], UK_F4, 1, f1);
         s[G_FLAG] = G.ver[G_FLAG] + 1;
     }
     if (s[G_TGEN] != G.ver[G_TGEN] + 1) {
-        if (L[U_PLANES] >= 0) glUniform4fv(L[U_PLANES], 1, G.planeS);
-        if (L[U_PLANET] >= 0) glUniform4fv(L[U_PLANET], 1, G.planeT);
+        U(L[U_PLANES], UK_F4, 1, G.planeS);
+        U(L[U_PLANET], UK_F4, 1, G.planeT);
         s[G_TGEN] = G.ver[G_TGEN] + 1;
     }
-    if (L[U_COLOR] >= 0) glUniform4fv(L[U_COLOR], 1, G.color);
-    if (L[U_TEX] >= 0 && pr == uber) glUniform1i(L[U_TEX], 0);
+    U(L[U_COLOR], UK_F4, 1, G.color);
+    if (L[U_TEX] >= 0 && pr == uber) { int zero = 0; be->uni(L[U_TEX], UK_I1, 1, (const float *)&zero); }
 }
 
-/* ---- vertex streams ---- */
-static GLuint vboImm, vboIdx;
-static int unitsOn;
-
-static void attribs(void) {                      /* the buffer bound to GL_ARRAY_BUFFER holds Vtx */
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)offsetof(Vtx, p));
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)offsetof(Vtx, n));
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)offsetof(Vtx, c));
-    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)offsetof(Vtx, t));
-}
-static void arraysOn(void)  { for (int i = 0; i < 4; i++) glEnableVertexAttribArray(i); unitsOn = 1; }
-static void arraysOff(void) { for (int i = 0; i < 4; i++) glDisableVertexAttribArray(i); unitsOn = 0; }
-
-/* bind the program that draws now and bring its uniforms up to date */
+/* select the program that draws now and bring its uniforms up to date */
 static void useProg(void) {
     Prog *pr = active ? active : uber;
-    glUseProgram(pr->id);
+    be->use(pr->id);
     syncUniforms(pr);
 }
-/* draw vertices already in the stream buffer (offsets are in vertices) */
-static void drawStream(GLuint vbo, int first, int count, GLenum mode) {
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    attribs();
-    arraysOn();
-    useProg();
-    glDrawArrays(mode, first, count);
-    arraysOff();
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    if (!active) glUseProgram(0);
-    else glUseProgram(activeId);
-}
+static void streamDraw(const Vtx *v, int n, GLenum mode) { useProg(); be->stream(v, n, mode, &RS); }
 
 /* ---- immediate geometry ---- */
 typedef struct { Vtx *v; int n, cap; } VList;
@@ -484,7 +419,7 @@ static void addTri(const Vtx *a, const Vtx *b, const Vtx *c, const Vtx *prov) {
 }
 static void addLine(const Vtx *a, const Vtx *b, float w) {          /* screen-space quad of width w pixels */
     GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    gfxGetViewport(vp);
     const float *pm = G.pr[G.dpr], *mm = G.mv[G.dmv];
     float ca[4], cb[4], e[4], pa[4] = {a->p[0], a->p[1], a->p[2], 1}, pb[4] = {b->p[0], b->p[1], b->p[2], 1};
     xform(mm, pa, e); xform(pm, e, ca);
@@ -544,13 +479,6 @@ static int assemble(int *clipSpace) {
     default: break;
     }
     return tri.n;
-}
-
-/* upload vertices to the stream buffer and draw them */
-static void streamDraw(const Vtx *v, int n, GLenum mode) {
-    glBindBuffer(GL_ARRAY_BUFFER, vboImm);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)n * sizeof(Vtx), v, GL_STREAM_DRAW);
-    drawStream(vboImm, 0, n, mode);
 }
 
 /* record triangles into a mesh, transformed by the local matrix */
@@ -617,9 +545,13 @@ void gfxRectf(float x0, float y0, float x1, float y1) {
     gfxEnd();
 }
 
+static GLuint curTex[8];
+static int activeUnit;
 void gfxBindTexture(GLenum target, GLuint t) {
+    (void)target;
     if (rec) { recTex = t; recPendTex = 1; return; }
-    glBindTexture(target, t);
+    curTex[activeUnit] = t;
+    be->texBind(t);
 }
 
 /* ---- meshes ---- */
@@ -634,7 +566,7 @@ void gfxMeshFree(GLuint id) {
     if (id == 0 || id > (GLuint)nmesh || !meshes[id - 1].used) return;
     Mesh *m = &meshes[id - 1];
     free(m->v); free(m->seg);
-    if (m->vbo) glDeleteBuffers(1, &m->vbo);
+    if (m->h) be->meshFree(m->h);
     memset(m, 0, sizeof(*m));
 }
 void gfxMeshBegin(GLuint id) {
@@ -659,10 +591,8 @@ void gfxMeshEnd(void) {
     }
     gfxPopMatrix();
     if (rec->n > 0) {
-        if (!rec->vbo) glGenBuffers(1, &rec->vbo);
-        glBindBuffer(GL_ARRAY_BUFFER, rec->vbo);
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)rec->n * sizeof(Vtx), rec->v, GL_STATIC_DRAW);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        if (rec->h) be->meshFree(rec->h);
+        rec->h = be->meshBuild(rec->v, rec->n);
     }
     rec->dirty = 0;
     rec = NULL;
@@ -683,10 +613,11 @@ void gfxMeshDraw(GLuint id) {
     if (m->n == 0 && m->ns == 0) return;
     for (int s = 0; s < m->ns; s++) {
         const Seg *sg = &m->seg[s];
-        if (sg->tex) glBindTexture(GL_TEXTURE_2D, (GLuint)sg->tex);
+        if (sg->tex) { curTex[activeUnit] = (GLuint)sg->tex; be->texBind((GLuint)sg->tex); }
         if (sg->hasEm) { memcpy(G.memis, sg->em, 16); G.ver[G_MTL]++; }
         if (sg->count == 0) continue;
-        drawStream(m->vbo, sg->first, sg->count, GL_TRIANGLES);
+        useProg();
+        be->meshDraw(m->h, sg->first, sg->count, &RS);
     }
 }
 
@@ -702,27 +633,21 @@ void gfxArrays(const float *pos, const float *nrm, const float *tc, int nv) {
         o[i].t[0] = tc ? tc[i * 2] : 0; o[i].t[1] = tc ? tc[i * 2 + 1] : 0; o[i].t[2] = 0;
     }
     arr.n = nv;
-    glBindBuffer(GL_ARRAY_BUFFER, vboImm);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)nv * sizeof(Vtx), o, GL_STREAM_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    be->arrays(o, nv);
 }
-void gfxDrawElements(const unsigned *idx, int n) {
-    if (!vboIdx) glGenBuffers(1, &vboIdx);
-    glBindBuffer(GL_ARRAY_BUFFER, vboImm);
-    attribs();
-    arraysOn();
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vboIdx);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)n * sizeof(unsigned), idx, GL_STREAM_DRAW);
-    useProg();
-    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, 0);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    arraysOff();
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glUseProgram(active ? activeId : 0);
-}
+void gfxDrawElements(const unsigned *idx, int n) { useProg(); be->elements(idx, n, &RS); }
 void gfxArraysEnd(void) { arr.n = 0; }
 
 /* ---- init ---- */
+static const GfxBE *chosen = &gfxGL;
+void gfxChoose(const GfxBE *b) { chosen = b; }
+const GfxBE *gfxBackend(void) { return chosen; }
+void gfxAttach(SDL_Window *win) {
+    be = chosen;
+    if (!be->init(win)) { fprintf(stderr, "gfx: %s backend failed\n", be->name); exit(1); }
+    SDL_GetWindowSizeInPixels(win, &RS.vp[2], &RS.vp[3]);
+    gfxInit();
+}
 void gfxInit(void) {
     memset(&G, 0, sizeof(G));
     ident(G.mv[0]); ident(G.pr[0]); ident(G.tm[0]);
@@ -742,37 +667,33 @@ void gfxInit(void) {
     G.planeS[0] = 1; G.planeT[1] = 1;
     G.point = 1; G.line = 1; G.alphaRef = 0;
     for (int g = 0; g < NGROUP; g++) G.ver[g] = 1;
-    glGenBuffers(1, &vboImm);
+    RS.depthMask = GL_TRUE; RS.bsrc = GL_ONE; RS.bdst = GL_ZERO;
     GLuint u = gfxProgram("uber", UBER_VS, UBER_FS);
     if (!u) { fprintf(stderr, "gfx: base shader failed\n"); exit(1); }
     uber = progOf(u);
-    glEnable(GL_PROGRAM_POINT_SIZE);
-    GLuint vao;                                  /* core profile: attributes need a vertex array object */
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
+    gfxUseProgram(0);
 }
 
-/* ---- thin wrappers: the OpenGL backend forwards them ---- */
-void gfxBlendFunc(GLenum s, GLenum d) { glBlendFunc(s, d); }
-void gfxDepthMask(GLboolean on) { glDepthMask(on); }
-void gfxViewport(GLint x, GLint y, GLsizei w, GLsizei h) { glViewport(x, y, w, h); }
-void gfxGetViewport(GLint *vp) { glGetIntegerv(GL_VIEWPORT, vp); }
-void gfxClear(GLbitfield m) { glClear(m); }
-void gfxClearColor(float r, float g, float b, float a) { glClearColor(r, g, b, a); }
-void gfxReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void *px) { glReadPixels(x, y, w, h, f, t, px); }
-void gfxPolygonOffset(float f, float u) { glPolygonOffset(f, u); }
-void gfxActiveTexture(GLenum u) { glActiveTexture(u); }
-void gfxGenTextures(GLsizei n, GLuint *ids) { glGenTextures(n, ids); }
-void gfxTexParameteri(GLenum t, GLenum p, GLint v) { glTexParameteri(t, p, v); }
-void gfxTexParameterf(GLenum t, GLenum p, float v) { glTexParameterf(t, p, v); }
-void gfxTexImage2D(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *px) { glTexImage2D(t, l, i, w, h, b, f, ty, px); }
-void gfxCopyTexSubImage2D(GLenum t, GLint l, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h) { glCopyTexSubImage2D(t, l, xo, yo, x, y, w, h); }
-void gfxGenerateMipmap(GLenum t) { glGenerateMipmap(t); }
-void gfxPixelStorei(GLenum p, GLint v) { glPixelStorei(p, v); }
-GLint gfxUniformLoc(GLuint p, const char *n) { return glGetUniformLocation(p, n); }
-void gfxUniform1f(GLint l, float a) { glUniform1f(l, a); }
-void gfxUniform1i(GLint l, int a) { glUniform1i(l, a); }
-void gfxUniform2f(GLint l, float a, float b) { glUniform2f(l, a, b); }
-void gfxUniform3f(GLint l, float a, float b, float c) { glUniform3f(l, a, b, c); }
-void gfxUniform4f(GLint l, float a, float b, float c, float d) { glUniform4f(l, a, b, c, d); }
-void gfxUniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const float *m) { glUniformMatrix4fv(l, n, t, m); }
+/* ---- state, textures, framebuffer ---- */
+void gfxBlendFunc(GLenum s, GLenum d) { RS.bsrc = s; RS.bdst = d; }
+void gfxDepthMask(GLboolean on) { RS.depthMask = on; }
+void gfxViewport(GLint x, GLint y, GLsizei w, GLsizei h) { RS.vp[0] = x; RS.vp[1] = y; RS.vp[2] = w; RS.vp[3] = h; }
+void gfxGetViewport(GLint *vp) { memcpy(vp, RS.vp, sizeof(RS.vp)); }
+void gfxPolygonOffset(float f, float u) { RS.polyF = f; RS.polyU = u; }
+static float clearRGBA[4];
+void gfxClearColor(float r, float g, float b, float a) { clearRGBA[0] = r; clearRGBA[1] = g; clearRGBA[2] = b; clearRGBA[3] = a; }
+void gfxClear(GLbitfield m) { be->clear(m, clearRGBA, &RS); }
+void gfxReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void *px) { (void)x; (void)y; (void)h; (void)f; (void)t; be->readPixels(w, (int)h, px); }
+void gfxActiveTexture(GLenum u) { activeUnit = (int)(u - GL_TEXTURE0) & 7; be->activeTex(activeUnit); }
+void gfxGenTextures(GLsizei n, GLuint *ids) { for (int i = 0; i < n; i++) ids[i] = be->texNew(); }
+void gfxTexParameteri(GLenum t, GLenum p, GLint v) { (void)t; be->texParam(curTex[activeUnit], p, (float)v); }
+void gfxTexParameterf(GLenum t, GLenum p, float v) { (void)t; be->texParam(curTex[activeUnit], p, v); }
+void gfxTexImage2D(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *px) {
+    (void)t; (void)b;
+    be->texImage(curTex[activeUnit], l, w, h, (GLenum)i, f, ty, px);
+}
+void gfxCopyTexSubImage2D(GLenum t, GLint l, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h) { (void)t; (void)l; be->texCopy(curTex[activeUnit], xo, yo, x, y, w, h); }
+void gfxGenerateMipmap(GLenum t) { (void)t; be->texMip(curTex[activeUnit]); }
+void gfxPixelStorei(GLenum p, GLint v) { be->pixelStore(p, v); }
+void gfxPresent(void) { be->present(); }
+void gfxFrameBegin(void) { be->frameBegin(); }

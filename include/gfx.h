@@ -115,7 +115,9 @@
 #define GL_SMOOTH 0x1D01
 #endif
 
-void gfxInit(void);                                /* after the context exists */
+void gfxInit(void);
+void gfxPresent(void);                             /* end of frame */
+void gfxFrameBegin(void);
 void gfxEnable(GLenum cap);                        /* lighting, fog, tex2d, alpha test, light N, texgen: shim state; the rest: GL */
 void gfxDisable(GLenum cap);
 int  gfxIsEnabled(GLenum cap);
@@ -198,6 +200,8 @@ void gfxTexImage2D(GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei h,
 void gfxCopyTexSubImage2D(GLenum target, GLint level, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h);   /* screen -> bound texture */
 void gfxGenerateMipmap(GLenum target);
 void gfxPixelStorei(GLenum pname, GLint v);
+
+void gfxAttach(SDL_Window *win);                   /* after the window exists */
 
 /* uniforms of the game's own programs (the program must be the one in use) */
 GLint gfxUniformLoc(GLuint prog, const char *name);
