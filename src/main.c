@@ -121,7 +121,8 @@ static void renderView(int w, int h) {
     gfxLoadIdentity();
     float n = 0.1f, f = 100;
     if (eye) {
-        viewTan = fmaxf(eye->u, -eye->d);                /* culling */
+        /* culling: the cone is viewTan high and viewTan*screenW/screenH wide, it must hold the eye's view */
+        viewTan = fmaxf(fmaxf(eye->u, -eye->d), fmaxf(-eye->l, eye->r) * screenH / screenW);
         gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, f);
     } else {
         float fk = fendK * fendK * (3 - 2 * fendK);      /* on the ground with the dog: wider framing, the whole action is visible */
