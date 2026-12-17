@@ -200,6 +200,10 @@ extern float portalX, portalZ;
 extern int portalOpen;
 extern float camY;            /* eye height (follows the ground) */
 extern float viewTan;         /* tangent of half the vertical field of view: 75° normally, wider when you struggle on the ground */
+/* stereo view (headset, or FOREST_STEREO on the desktop) */
+typedef struct { float l, r, d, u, x; } Eye;   /* frustum tangents from the view axis, lateral offset of the eye (m) */
+extern int stereo;
+extern const Eye *eye;        /* the eye being drawn, NULL on a flat screen */
 extern float jumpY;           /* height above the support, 0 = on the ground */
 
 /* weapons: state of the current action (animations in player.c) */

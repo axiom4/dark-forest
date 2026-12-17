@@ -106,6 +106,168 @@ static void upscale(void) {
 
 static int running = 1, paused;
 
+/* ---- the frame ---------------------------------------------------------- */
+int stereo;
+const Eye *eye;
+
+/* the 3D scene seen from the current eye (or the flat screen), into the w×h corner of the screen */
+static void renderView(int w, int h) {
+    gfxViewport(0, 0, w, h);
+    gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    gfxMatrixMode(GL_PROJECTION);
+    gfxLoadIdentity();
+    float n = 0.1f, f = 100;
+    if (eye) {
+        viewTan = fmaxf(eye->u, -eye->d);                /* culling */
+        gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, f);
+    } else {
+        float fk = fendK * fendK * (3 - 2 * fendK);      /* on the ground with the dog: wider framing, the whole action is visible */
+        float a = (float)screenW / screenH, fov = (cfg.fov * 5 + 23 * fk) * 3.14159f / 180;
+        viewTan = tanf(fov / 2);
+        float tt = n * viewTan, rr = tt * a;
+        gfxFrustum(-rr, rr, -tt, tt, n, f);
+    }
+    gfxMatrixMode(GL_MODELVIEW);
+    gfxLoadIdentity();
+    if (eye) {
+        /* no sway, roll, limp dip or shake: a view that moves by itself makes you sick in a headset */
+        gfxTranslatef(-eye->x, 0, 0);
+        gfxRotatef(pitch * 180 / 3.14159f, 1, 0, 0);
+        gfxRotatef(-playerYaw * 180 / 3.14159f, 0, 1, 0);
+    } else {
+        /* camera: sideways lean, shakes, recoil that raises the view */
+        float sh = fminf(shake, 0.6f), tsec = SDL_GetTicks() / 1000.0f;
+        if (state == ST_PLAY) headSway();
+        gfxTranslatef(-0.14f * limpDip, 0, 0);             /* limp: the head sways and tips over the bad leg */
+        gfxRotatef(viewRoll + 10 * limpDip + sh * 3 * sinf(tsec * 53), 0, 0, 1);
+        gfxRotatef((pitch - viewKick) * 180 / 3.14159f + sh * 4 * sinf(tsec * 47 + 1), 1, 0, 0);
+        gfxRotatef(-playerYaw * 180 / 3.14159f + sh * 3 * sinf(tsec * 41 + 2), 0, 1, 0);
+    }
+    gfxTranslatef(-playerX, -camY, -playerZ);
+
+    fendTrack();                                         /* before every drawing of the dog (reflection too) */
+    drawReflection(w, h);
+    drawSky();
+    drawWorld();
+    drawPickups();
+    drawMons();
+    drawPlayerBody(0);
+    drawWater();
+    if (cfg.blending) drawGhosts();
+    drawFx();
+
+    /* 2D */
+    if (state != ST_TITLE) drawViewModel();
+    if (cfg.bloom) postBloom(w, h, 2.0f);                /* before the HUD: text stays sharp */
+    postHurt(w, h);
+    drawBrightness();
+}
+
+/* HUD, menu and end screens, over whatever is on screen */
+static void draw2D(void) {
+    if (state != ST_TITLE) drawHUD();
+    if (state == ST_TITLE || paused)
+        drawMenu();
+    else if (state == ST_DEAD)
+        drawOverlay(7, "YOU DIED", "R OR CLICK TO RETRY", levelName(level));
+    else if (state == ST_WIN) {
+        char t[64];
+        int m = (int)playTime / 60, s = (int)playTime % 60;   /* the whole run, deaths included */
+        snprintf(t, sizeof(t), "TIME %d:%02d", m, s);
+        drawOverlay(6, "THE FOREST IS FREE", t, "PRESS R TO RESTART");
+    }
+}
+
+/* copy the w×h corner of the screen into a texture of that size */
+static void grab(GLuint *tex, int *tw, int *th, int w, int h) {
+    if (!*tex || *tw != w || *th != h) {
+        if (!*tex) gfxGenTextures(1, tex);
+        *tw = w; *th = h;
+        gfxBindTexture(GL_TEXTURE_2D, *tex);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gfxTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    }
+    gfxBindTexture(GL_TEXTURE_2D, *tex);
+    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+}
+
+static void texQuad(float x0, float y0, float x1, float y1, float z) {
+    gfxBegin(GL_QUADS);
+    gfxTexCoord2f(0, 0); gfxVertex3f(x0, y0, z);
+    gfxTexCoord2f(1, 0); gfxVertex3f(x1, y0, z);
+    gfxTexCoord2f(1, 1); gfxVertex3f(x1, y1, z);
+    gfxTexCoord2f(0, 1); gfxVertex3f(x0, y1, z);
+    gfxEnd();
+}
+
+static void flatState(void) {
+    gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_FOG); gfxDisable(GL_LIGHTING);
+    gfxDisable(GL_CULL_FACE); gfxDisable(GL_ALPHA_TEST); gfxDisable(GL_BLEND);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxColor4f(1, 1, 1, 1);
+}
+
+/* the HUD as a panel 1.5 m in front of the eye; the crosshair (center of the area above
+ * the status bar) stays on the view axis */
+static void drawPanel(GLuint tex) {
+    float z = 1.5f, side = fminf(-eye->l, eye->r) * 0.9f;              /* never wider than the narrowest half of the view */
+    float hw = z * fminf(0.45f * screenW / screenH, side), hh = hw * screenH / screenW, dy = -hh * HUDH / screenH;
+    gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity();
+    float n = 0.1f;
+    gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, 100);
+    gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+    gfxTranslatef(-eye->x, 0, 0);
+    gfxSaveState();
+    flatState();
+    gfxEnable(GL_BLEND);
+    gfxBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);        /* drawn over transparent black: already multiplied by alpha */
+    gfxBindTexture(GL_TEXTURE_2D, tex);
+    texQuad(-hw, dy - hh, hw, dy + hh, -z);
+    gfxRestoreState();
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+/* side by side on the desktop; the headset will render each eye the same way into its own image */
+static void drawStereo(void) {
+    static GLuint hudTex, eyeTex[2];
+    static int hw, hh, ew[2], eh[2];
+    int w = rW / 2, h = rH, ph = w * screenH / screenW;
+    if (ph > h) ph = h;
+
+    gfxClearColor(0, 0, 0, 0);
+    gfxViewport(0, 0, w, ph);
+    gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    draw2D();
+    grab(&hudTex, &hw, &hh, w, ph);
+    gfxClearColor(0.05f, 0.08f, 0.10f, 1);
+
+    float tv = tanf(cfg.fov * 5 * 3.14159f / 360), th = tv * w / h;
+    for (int i = 0; i < 2; i++) {
+        Eye e = {-th, th, -tv, tv, i ? 0.032f : -0.032f};
+        eye = &e;
+        renderView(w, h);
+        drawPanel(hudTex);
+        grab(&eyeTex[i], &ew[i], &eh[i], w, h);
+        eye = NULL;
+    }
+
+    gfxViewport(0, 0, winW, winH);
+    gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity(); gfxOrtho(0, 1, 0, 1, -1, 1);
+    gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+    gfxSaveState();
+    flatState();
+    for (int i = 0; i < 2; i++) {
+        gfxBindTexture(GL_TEXTURE_2D, eyeTex[i]);
+        texQuad(i * 0.5f, 0, i * 0.5f + 0.5f, 1, 0);
+    }
+    gfxRestoreState();
+}
+
+
 static void startGame(void) { level = 0; playTime = 0; resetLevel(); state = ST_PLAY; paused = 0; }
 static void toTitle(void) {
     level = 0; playTime = 0; resetLevel(); state = ST_TITLE; paused = 0;
@@ -268,6 +430,7 @@ int main(int argc, char **argv) {
     startHandBuild();
     if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 
+    stereo = getenv("FOREST_STEREO") != NULL;
     level = 0;
     resetLevel();
 
@@ -387,62 +550,19 @@ int main(int argc, char **argv) {
             updateMotion(dt);
             updateProjs(dt);
             updatePickups(dt);
+            if (stereo) viewKick = 0;      /* the view does not kick, so the aim must not either */
         } else if (state == ST_TITLE) {
             playerYaw += dt * 0.12f;      /* panoramic camera on the title */
             camY = groundH(playerX, playerZ) + 1.8f;
         }
         if (!paused) updateFx(dt);
 
-        /* 3D rendering */
         gfxViewport(0, 0, rW, rH);
         gfxFrameBegin();
-        gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        gfxMatrixMode(GL_PROJECTION);
-        gfxLoadIdentity();
-        float fk = fendK * fendK * (3 - 2 * fendK);          /* on the ground with the dog: wider framing, the whole action is visible */
-        float a = (float)screenW / screenH, n = 0.1f, f = 100, fov = (cfg.fov * 5 + 23 * fk) * 3.14159f / 180;
-        viewTan = tanf(fov / 2);
-        float tt = n * viewTan, rr = tt * a;
-        gfxFrustum(-rr, rr, -tt, tt, n, f);
-        gfxMatrixMode(GL_MODELVIEW);
-        gfxLoadIdentity();
-        /* camera: sideways lean, shakes, recoil that raises the view */
-        float sh = fminf(shake, 0.6f), tsec = SDL_GetTicks() / 1000.0f;
-        if (state == ST_PLAY) headSway();
-        gfxTranslatef(-0.14f * limpDip, 0, 0);             /* limp: the head sways and tips over the bad leg */
-        gfxRotatef(viewRoll + 10 * limpDip + sh * 3 * sinf(tsec * 53), 0, 0, 1);
-        gfxRotatef((pitch - viewKick) * 180 / 3.14159f + sh * 4 * sinf(tsec * 47 + 1), 1, 0, 0);
-        gfxRotatef(-playerYaw * 180 / 3.14159f + sh * 3 * sinf(tsec * 41 + 2), 0, 1, 0);
-        gfxTranslatef(-playerX, -camY, -playerZ);
-
-        fendTrack();                                         /* before every drawing of the dog (reflection too) */
-        drawReflection(rW, rH);
-        drawSky();
-        drawWorld();
-        drawPickups();
-        drawMons();
-        drawPlayerBody(0);
-        drawWater();
-        if (cfg.blending) drawGhosts();
-        drawFx();
-
-        /* 2D */
-        if (state != ST_TITLE) drawViewModel();
-        if (cfg.bloom) postBloom(rW, rH, 2.0f);      /* before the HUD: text stays sharp */
-        postHurt(rW, rH);
-        drawBrightness();
-        if (state != ST_TITLE) {
-            drawHUD();
-        }
-        if (state == ST_TITLE || paused)
-            drawMenu();
-        else if (state == ST_DEAD)
-            drawOverlay(7, "YOU DIED", "R OR CLICK TO RETRY", levelName(level));
-        else if (state == ST_WIN) {
-            char t[64];
-            int m = (int)playTime / 60, s = (int)playTime % 60;   /* the whole run, deaths included */
-            snprintf(t, sizeof(t), "TIME %d:%02d", m, s);
-            drawOverlay(6, "THE FOREST IS FREE", t, "PRESS R TO RESTART");
+        if (stereo) drawStereo();
+        else {
+            renderView(rW, rH);
+            draw2D();
         }
 
         /* frames counted over half a second */
@@ -452,7 +572,7 @@ int main(int argc, char **argv) {
         if (now - fpsFrom >= 500) { fps = (int)(frames * 1000u / (now - fpsFrom)); frames = 0; fpsFrom = now; }
         if (cfg.showFps) drawFps(fps);
 
-        upscale();
+        if (!stereo) upscale();
         /* test hook: FOREST_SHOT=file.ppm saves the frame after 6 s and exits */
         static float shotT;
         const char *shot = getenv("FOREST_SHOT");

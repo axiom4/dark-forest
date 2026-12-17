@@ -265,8 +265,8 @@ void drawHUD(void) {
     gfxDisable(GL_TEXTURE_2D);
     gfxDisable(GL_FOG);
 
-    /* vignette: breathing dark edges (tighter if hurt) */
-    {
+    /* vignette: breathing dark edges (tighter if hurt); not on the stereo panel, it would frame a box in mid air */
+    if (!stereo) {
         float v = 0.38f + 0.10f * sinf(levelTime * 1.2f) + (health < 35 ? 0.3f : 0);
         float b = 160, h = screenH - HUDH;
         float r = health < 35 ? 0.15f : 0;

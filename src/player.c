@@ -824,12 +824,14 @@ void drawViewModel(void) {
     gfxLoadIdentity();
     /* on the ground the hands use the world's framing and depth: the teeth
      * cover the forearm, the palm rests on the fur */
-    float vs = ss(0, 0.6f, fendK), t32 = tanf(32.0f / DEG), tv = t32 + (viewTan - t32) * vs;
+    float vs = ss(0, 0.6f, fendK), t32 = eye ? viewTan : tanf(32.0f / DEG), tv = t32 + (viewTan - t32) * vs;   /* stereo: hands at world scale */
     double a = (double)screenW / screenH, n = 0.02 + 0.08 * vs, t_ = n * tv;
-    gfxFrustum(-t_ * a, t_ * a, -t_, t_, n, 10 + 90 * vs);
+    if (eye) gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, 10 + 90 * vs);
+    else gfxFrustum(-t_ * a, t_ * a, -t_, t_, n, 10 + 90 * vs);
     vmScale = tv / viewTan;
     gfxMatrixMode(GL_MODELVIEW);
     gfxLoadIdentity();
+    if (eye) gfxTranslatef(-eye->x, 0, 0);
     if (vs < 0.5f) gfxClear(GL_DEPTH_BUFFER_BIT);
     gfxEnable(GL_DEPTH_TEST);
     gfxDisable(GL_FOG);

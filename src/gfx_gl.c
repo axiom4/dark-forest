@@ -21,6 +21,7 @@ static GLuint vboImm, vboIdx, curProg;
 static RState applied;
 
 static void glPre(int samples) {
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);                    /* the stereo HUD panel is copied from the screen with its alpha */
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);        /* core profile: what Metal-backed macOS, ANGLE and drivers all offer */
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
