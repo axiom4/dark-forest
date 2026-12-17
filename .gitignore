@@ -30,3 +30,6 @@ _codeql_detected_source_root
 .claude/settings.local.json
 .claude/settings.json.bak-*
 video.cfg
+
+# third-party sources for the Android build
+deps/
