@@ -8,7 +8,10 @@
 
 #define GL_SILENCE_DEPRECATION
 #include <SDL3/SDL.h>
-#ifdef __APPLE__
+#ifdef __ANDROID__
+#include <GLES3/gl3.h>             /* Quest: OpenGL ES 3.0 */
+#define GL_R16 0x822A              /* GL_R16_EXT: needs GL_EXT_texture_norm16, which the Quest GPU has */
+#elif defined(__APPLE__)
 #include <OpenGL/gl3.h>             /* core profile: no fixed pipeline here, see gfx.c */
 #else
 #ifndef _WIN32

@@ -10,6 +10,9 @@
  * Video and audio choices are kept in settings.cfg (launch folder).
  */
 #include "forest.h"
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>           /* the activity calls SDL_main */
+#endif
 #include <unistd.h>
 
 int screenW = 960, screenH = 600, winW = 960, winH = 600;

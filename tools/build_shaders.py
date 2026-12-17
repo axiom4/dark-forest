@@ -22,7 +22,7 @@ def c_strings(text, name):
 
 def common():
     t = open(os.path.join(ROOT, "src/gfx_gl.c")).read()
-    m = re.search(r'#define GLSL_COMMON(.*?)\n#define VS_HEAD', t, re.S)
+    m = re.search(r'#define GLSL_COMMON((?:.*\\\n)*.*)', t)    # the macro: all its continuation lines
     return "".join(l.encode().decode("unicode_escape") for l in re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1)))
 
 PROGRAMS = {
@@ -87,6 +87,20 @@ def reflect(spv):
     size = d["ubos"][0]["block_size"] if d.get("ubos") else 0
     return {"size": size, "members": members}
 
+def check_es():
+    head = "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n#define tex2D texture\n"
+    tmp = tempfile.mkdtemp()
+    for name, (path, vsn, fsn) in PROGRAMS.items():
+        text = open(os.path.join(ROOT, path)).read()
+        for stage, sym in (("vert", vsn), ("frag", fsn)):
+            vs = stage == "vert"
+            src = head + ("#define attribute in\n#define varying out\n" if vs else "#define varying in\nout vec4 gfx_FragColor;\n")
+            src += common() + ("attribute vec3 a_pos, a_nrm, a_tc; attribute vec4 a_col;\n" if vs else "") + c_strings(text, sym)
+            f = os.path.join(tmp, "%s.%s" % (name, stage))
+            open(f, "w").write(src)
+            run(["glslang", f])
+        print("es", name, "ok")
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp()
@@ -105,4 +119,4 @@ def main():
         json.dump(info, open(os.path.join(OUT, name + ".json"), "w"), indent=1)
         print("shader", name, "ok")
 
-main()
+check_es() if "--check-es" in sys.argv else main()

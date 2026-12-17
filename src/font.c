@@ -34,7 +34,9 @@ static void run(float x, float y, int s, const char *str, float sway) {
     gfxBindTexture(GL_TEXTURE_2D, t);
     if (!filtered) {                          /* the other textures are deliberately pixelated, the letters are not */
         gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+#ifdef GL_TEXTURE_LOD_BIAS      /* not in OpenGL ES */
         gfxTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -0.6f);
+#endif
         filtered = 1;
     }
     gfxEnable(GL_BLEND);

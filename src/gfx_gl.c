@@ -13,8 +13,13 @@
     "uniform vec4 u_fogc, u_fog;\n" \
     "uniform vec4 u_f0, u_f1;\n" \
     "uniform vec4 u_planeS, u_planeT, u_color;\n"
-#define VS_HEAD "#version 330 core\n#define attribute in\n#define varying out\n#define tex2D texture\n" GLSL_COMMON "attribute vec3 a_pos, a_nrm, a_tc; attribute vec4 a_col;\n"
-#define FS_HEAD "#version 330 core\n#define varying in\n#define tex2D texture\nout vec4 gfx_FragColor;\n" GLSL_COMMON
+#ifdef __ANDROID__
+#define GLSL_VERSION "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n"
+#else
+#define GLSL_VERSION "#version 330 core\n"
+#endif
+#define VS_HEAD GLSL_VERSION "#define attribute in\n#define varying out\n#define tex2D texture\n" GLSL_COMMON "attribute vec3 a_pos, a_nrm, a_tc; attribute vec4 a_col;\n"
+#define FS_HEAD GLSL_VERSION "#define varying in\n#define tex2D texture\nout vec4 gfx_FragColor;\n" GLSL_COMMON
 
 static SDL_Window *window;
 static GLuint vboImm, vboIdx, curProg;
@@ -22,10 +27,16 @@ static RState applied;
 
 static void glPre(int samples) {
     SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);                    /* the stereo HUD panel is copied from the screen with its alpha */
+#ifdef __ANDROID__
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);        /* core profile: what Metal-backed macOS, ANGLE and drivers all offer */
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#endif
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 0);
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
 }
@@ -41,7 +52,9 @@ static int glInit(SDL_Window *win) {
     }
 #endif
     glGenBuffers(1, &vboImm);
-    glEnable(GL_PROGRAM_POINT_SIZE);
+#ifndef __ANDROID__
+    glEnable(GL_PROGRAM_POINT_SIZE);             /* ES always takes gl_PointSize */
+#endif
     GLuint vao;                                  /* core profile: attributes need a vertex array object */
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
