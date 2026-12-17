@@ -33,3 +33,10 @@ video.cfg
 
 # third-party sources for the Android build
 deps/
+
+# Android build output
+android/.gradle/
+android/app/.cxx/
+android/app/build/
+android/build/
+android/local.properties

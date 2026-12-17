@@ -132,7 +132,10 @@ static void renderView(int w, int h) {
     }
     gfxMatrixMode(GL_MODELVIEW);
     gfxLoadIdentity();
-    if (eye) {
+    if (eye && eye->view) {                              /* headset: the real head pose, on a body that only turns */
+        gfxMultMatrixf(eye->view);
+        gfxRotatef(-eye->yaw * 180 / 3.14159f, 0, 1, 0);
+    } else if (eye) {
         /* no sway, roll, limp dip or shake: a view that moves by itself makes you sick in a headset */
         gfxTranslatef(-eye->x, 0, 0);
         gfxRotatef(pitch * 180 / 3.14159f, 1, 0, 0);
@@ -233,6 +236,43 @@ static void drawPanel(GLuint tex) {
     gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+#ifdef __ANDROID__
+/* one headset frame: the HUD once, then for each eye the scene, the panel and the copy to the compositor */
+static void drawHeadset(const Eye e[2]) {
+    static GLuint hudTex, eyeTex;
+    static int hw, hh, ew, eh;
+    int w, h, ok = 1;
+    xrSceneBegin(&w, &h);
+    int ph = w * screenH / screenW;
+    if (ph > h) ph = h;
+    gfxClearColor(0, 0, 0, 0);
+    gfxViewport(0, 0, w, ph);
+    gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    draw2D();
+    grab(&hudTex, &hw, &hh, w, ph);
+    gfxClearColor(0.05f, 0.08f, 0.10f, 1);
+    for (int i = 0; i < 2; i++) {
+        xrSceneBegin(&w, &h);
+        eye = &e[i];
+        renderView(w, h);
+        drawPanel(hudTex);
+        eye = NULL;
+        grab(&eyeTex, &ew, &eh, w, h);
+        if (!xrEyeBegin(i)) { ok = 0; break; }
+        gfxViewport(0, 0, w, h);
+        gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity(); gfxOrtho(0, 1, 0, 1, -1, 1);
+        gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+        gfxSaveState();
+        flatState();
+        gfxBindTexture(GL_TEXTURE_2D, eyeTex);
+        texQuad(0, 0, 1, 1, 0);
+        gfxRestoreState();
+        xrEyeEnd(i);
+    }
+    xrFrameFinish(ok);
+}
+#endif
+
 /* side by side on the desktop; the headset will render each eye the same way into its own image */
 static void drawStereo(void) {
     static GLuint hudTex, eyeTex[2];
@@ -249,7 +289,7 @@ static void drawStereo(void) {
 
     float tv = tanf(cfg.fov * 5 * 3.14159f / 360), th = tv * w / h;
     for (int i = 0; i < 2; i++) {
-        Eye e = {-th, th, -tv, tv, i ? 0.032f : -0.032f};
+        Eye e = {-th, th, -tv, tv, i ? 0.032f : -0.032f, NULL, 0};
         eye = &e;
         renderView(w, h);
         drawPanel(hudTex);
@@ -370,8 +410,12 @@ static void restartRun(void) {
 int main(int argc, char **argv) {
     srand(12345);
     /* assets and settings.cfg are relative: start from the binary's folder, from Finder too */
+#ifdef __ANDROID__
+    if (!androidAssets()) return 1;
+#else
     const char *base = SDL_GetBasePath();
     if (base && chdir(base)) perror(base);
+#endif
     settingsLoad("video.cfg");                       /* the old name: keeps the choices of those who have it */
     settingsLoad(CFG);
     int arg = 1;
@@ -404,6 +448,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
+#ifdef __ANDROID__
+    SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");       /* OpenXR events must keep flowing */
+#endif
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
     inputInit();
     const char *backend = getenv("FOREST_BACKEND");              /* opengl (default) or gpu: Metal / Vulkan through SDL GPU */
@@ -421,6 +468,12 @@ int main(int argc, char **argv) {
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     gfxAttach(win);                                                /* context or device, shaders */
     gfxVsync(cfg.vsync);
+#ifdef __ANDROID__
+    if (!xrStart()) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenXR headset not available", NULL);
+        return 1;
+    }
+#endif
     const SDL_DisplayMode *dmp = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
     if (dmp) {
         SDL_DisplayMode dm = *dmp;
@@ -433,7 +486,11 @@ int main(int argc, char **argv) {
     startHandBuild();
     if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 
+#ifdef __ANDROID__
+    stereo = 1;
+#else
     stereo = getenv("FOREST_STEREO") != NULL;
+#endif
     level = 0;
     resetLevel();
 
@@ -474,6 +531,11 @@ int main(int argc, char **argv) {
     int quitFromPlay = 0;                    /* the quit question interrupted the game, not a menu */
     while (running) {
         SDL_Event ev;
+#ifdef __ANDROID__
+        if (!xrPoll()) running = 0;
+        if (!xrRunning() && state == ST_PLAY && !paused) { paused = 1; menuReset(PG_PAUSE); }   /* headset taken off */
+        xrInput(state == ST_TITLE || paused);
+#endif
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) {               /* window closed or Cmd+Q: asks; again, goes back */
                 if ((state == ST_TITLE || paused) && menuPage() == PG_CONFIRM) menuBack();
@@ -540,6 +602,11 @@ int main(int argc, char **argv) {
         if (state == ST_PLAY && !paused) playTime += dt;     /* real time: before the limit below */
         if (dt > 0.1f) dt = 0.1f;
 
+#ifdef __ANDROID__
+        if (!xrRunning()) { SDL_Delay(20); continue; }
+        Eye headEyes[2];
+        int headDraw = xrFrameStart(headEyes);       /* before the game moves: it walks and aims where you look */
+#endif
         PlayerInput in;
         inputMove(&in);
         if (state == ST_PLAY && !paused) {
@@ -555,11 +622,19 @@ int main(int argc, char **argv) {
             updatePickups(dt);
             if (stereo) viewKick = 0;      /* the view does not kick, so the aim must not either */
         } else if (state == ST_TITLE) {
-            playerYaw += dt * 0.12f;      /* panoramic camera on the title */
+#ifndef __ANDROID__
+            playerYaw += dt * 0.12f;      /* panoramic camera on the title (a turning world is sickening in a headset) */
+#endif
             camY = groundH(playerX, playerZ) + 1.8f;
         }
         if (!paused) updateFx(dt);
 
+#ifdef __ANDROID__
+        gfxFrameBegin();
+        if (headDraw) drawHeadset(headEyes);
+        else xrFrameFinish(0);
+        continue;                                    /* the compositor shows and paces the frame */
+#endif
         gfxViewport(0, 0, rW, rH);
         gfxFrameBegin();
         if (stereo) drawStereo();

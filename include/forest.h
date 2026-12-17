@@ -204,7 +204,9 @@ extern int portalOpen;
 extern float camY;            /* eye height (follows the ground) */
 extern float viewTan;         /* tangent of half the vertical field of view: 75° normally, wider when you struggle on the ground */
 /* stereo view (headset, or FOREST_STEREO on the desktop) */
-typedef struct { float l, r, d, u, x; } Eye;   /* frustum tangents from the view axis, lateral offset of the eye (m) */
+/* frustum tangents from the view axis, lateral offset of the eye (m); in the headset also the
+ * full head view matrix (NULL on the desktop) and the yaw of the body under the head */
+typedef struct { float l, r, d, u, x; const float *view; float yaw; } Eye;
 extern int stereo;
 extern const Eye *eye;        /* the eye being drawn, NULL on a flat screen */
 extern float jumpY;           /* height above the support, 0 = on the ground */
@@ -346,6 +348,21 @@ int inputAction(const SDL_Event *ev, int inMenu);        /* one event → one IA
 void inputMove(PlayerInput *in);                         /* held keys and sticks, once per frame */
 void inputLook(float dt, float *dyaw, float *dpitch);    /* right stick */
 void inputRumble(float strength, int ms);                /* 0..1; no pad: nothing */
+#ifdef __ANDROID__
+/* android.c, xr.c: the headset build */
+int androidAssets(void);                       /* unpack the APK's assets and go there; 0 = failed */
+int xrStart(void);                             /* after the GL context; 0 = no headset */
+int xrPoll(void);                              /* 0 = quit */
+int xrRunning(void);
+int xrFrameStart(Eye out[2]);                  /* head pose into playerYaw/pitch; 1 = draw */
+void xrSceneBegin(int *w, int *h);             /* bind the framebuffer the scene is drawn in */
+int xrEyeBegin(int e);                         /* bind the headset image of one eye */
+void xrEyeEnd(int e);
+void xrFrameFinish(int drawn);
+void xrInput(int inMenu);                      /* controllers: presses arrive as SDL_EVENT_USER */
+void xrMove(PlayerInput *in);
+void xrRumble(float strength, int ms);
+#endif
 float inputStick(int axis);                              /* SDL axis → -1..1 with the dead zone */
 
 /* audio.c — sound effects, music and ambience from the files of assets/audio */

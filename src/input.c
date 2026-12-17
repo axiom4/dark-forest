@@ -32,6 +32,9 @@ void inputInit(void) { padOpen(); }
 int inputPadConnected(void) { return pad != NULL; }
 
 void inputRumble(float strength, int ms) {
+#ifdef __ANDROID__
+    xrRumble(strength, ms);
+#endif
     if (!pad || strength <= 0) return;
     if (strength > 1) strength = 1;
     SDL_RumbleGamepad(pad, (Uint16)(strength * 0xFFFF), (Uint16)(strength * 0.6f * 0xFFFF), (Uint32)ms);
@@ -52,6 +55,9 @@ void inputMove(PlayerInput *in) {
         in->sprint |= button(SDL_GAMEPAD_BUTTON_LEFT_STICK);
         in->jump |= button(SDL_GAMEPAD_BUTTON_SOUTH);
     }
+#ifdef __ANDROID__
+    xrMove(in);
+#endif
     in->fwd = fmaxf(-1, fminf(1, in->fwd));
     in->strafe = fmaxf(-1, fminf(1, in->strafe));
 }
@@ -66,6 +72,9 @@ void inputLook(float dt, float *dyaw, float *dpitch) {
 /* an event → what the player wants. Pad plugging comes through here too. */
 int inputAction(const SDL_Event *ev, int inMenu) {
     switch (ev->type) {
+#ifdef __ANDROID__
+    case SDL_EVENT_USER: return ev->user.code;       /* a headset controller (xr.c) */
+#endif
     case SDL_EVENT_GAMEPAD_ADDED: padOpen(); return IA_NONE;
     case SDL_EVENT_GAMEPAD_REMOVED:
         if (pad && ev->gdevice.which == SDL_GetGamepadID(pad)) {

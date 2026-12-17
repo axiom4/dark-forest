@@ -1,0 +1,367 @@
+/* XR — the headset (Meta Quest) through OpenXR with OpenGL ES: session, one swapchain per eye,
+ * head pose, the Touch controllers. The game renders each eye into its own framebuffer (main.c);
+ * here that picture is handed to the compositor.
+ * shortcut: no MSAA and the head position does not move the player's body; add when tuning on the device. */
+#ifdef __ANDROID__
+#include "forest.h"
+#include <jni.h>
+#include <EGL/egl.h>
+#define XR_USE_PLATFORM_ANDROID
+#define XR_USE_GRAPHICS_API_OPENGL_ES
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+
+#define FRAMEBUFFER_SRGB 0x8DB9               /* GL_FRAMEBUFFER_SRGB_EXT (EXT_sRGB_write_control) */
+#define SNAP 30.0f                            /* degrees per flick of the right stick */
+
+static XrInstance inst;
+static XrSystemId sys;
+static XrSession session;
+static XrSpace space;
+static XrActionSet set;
+static XrPath hands[2];
+static XrAction aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
+static struct {
+    XrSwapchain chain;
+    int w, h;
+    uint32_t n;
+    XrSwapchainImageOpenGLESKHR img[8];
+} eyes[2];
+static GLuint sceneFbo, sceneDepth, sceneTex, outFbo;
+static int srgb, running, quitting;
+static XrFrameState frame;
+static XrView views[2];
+static float matrices[2][16], bodyYaw, headYaw;
+static int located;
+
+#define CHECK(call) do { XrResult r_ = (call); if (XR_FAILED(r_)) { SDL_Log("xr: %s = %d", #call, (int)r_); return 0; } } while (0)
+
+static XrAction action(const char *name, XrActionType type) {
+    XrActionCreateInfo ci = {XR_TYPE_ACTION_CREATE_INFO};
+    SDL_strlcpy(ci.actionName, name, sizeof(ci.actionName));
+    SDL_strlcpy(ci.localizedActionName, name, sizeof(ci.localizedActionName));
+    ci.actionType = type;
+    if (type == XR_ACTION_TYPE_VIBRATION_OUTPUT) { ci.countSubactionPaths = 2; ci.subactionPaths = hands; }
+    XrAction a = XR_NULL_HANDLE;
+    if (XR_FAILED(xrCreateAction(set, &ci, &a))) SDL_Log("xr: action %s", name);
+    return a;
+}
+static XrPath path(const char *s) { XrPath p = XR_NULL_PATH; xrStringToPath(inst, s, &p); return p; }
+
+static int makeActions(void) {
+    XrActionSetCreateInfo sci = {XR_TYPE_ACTION_SET_CREATE_INFO};
+    strcpy(sci.actionSetName, "game"); strcpy(sci.localizedActionSetName, "Game");
+    CHECK(xrCreateActionSet(inst, &sci, &set));
+    hands[0] = path("/user/hand/left"); hands[1] = path("/user/hand/right");
+    aMove = action("move", XR_ACTION_TYPE_VECTOR2F_INPUT);
+    aTurn = action("turn", XR_ACTION_TYPE_VECTOR2F_INPUT);
+    aTrigger = action("fire", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aA = action("jump", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aB = action("reload", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aX = action("weapon", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aY = action("guide", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aMenu = action("menu", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aSprint = action("sprint", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aBuzz = action("rumble", XR_ACTION_TYPE_VIBRATION_OUTPUT);
+    XrActionSuggestedBinding b[] = {
+        {aMove, path("/user/hand/left/input/thumbstick")},
+        {aTurn, path("/user/hand/right/input/thumbstick")},
+        {aTrigger, path("/user/hand/right/input/trigger/value")},
+        {aA, path("/user/hand/right/input/a/click")},
+        {aB, path("/user/hand/right/input/b/click")},
+        {aX, path("/user/hand/left/input/x/click")},
+        {aY, path("/user/hand/left/input/y/click")},
+        {aMenu, path("/user/hand/left/input/menu/click")},
+        {aSprint, path("/user/hand/left/input/thumbstick/click")},
+        {aBuzz, path("/user/hand/left/output/haptic")},
+        {aBuzz, path("/user/hand/right/output/haptic")},
+    };
+    XrInteractionProfileSuggestedBinding sb = {XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+    sb.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
+    sb.suggestedBindings = b; sb.countSuggestedBindings = SDL_arraysize(b);
+    CHECK(xrSuggestInteractionProfileBindings(inst, &sb));
+    XrSessionActionSetsAttachInfo at = {XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+    at.countActionSets = 1; at.actionSets = &set;
+    CHECK(xrAttachSessionActionSets(session, &at));
+    return 1;
+}
+
+static int makeSwapchains(void) {
+    XrViewConfigurationView vc[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
+    uint32_t n = 0;
+    CHECK(xrEnumerateViewConfigurationViews(inst, sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &n, vc));
+    int64_t formats[64];
+    uint32_t nf = 0;
+    CHECK(xrEnumerateSwapchainFormats(session, 64, &nf, formats));
+    /* the game writes gamma-encoded colors: an sRGB image with the encoding switched off keeps them as they are */
+    int64_t fmt = GL_RGBA8;
+    if (SDL_GL_ExtensionSupported("GL_EXT_sRGB_write_control"))
+        for (uint32_t i = 0; i < nf; i++) if (formats[i] == GL_SRGB8_ALPHA8) { fmt = GL_SRGB8_ALPHA8; srgb = 1; }
+    for (int e = 0; e < 2; e++) {
+        eyes[e].w = (int)vc[e].recommendedImageRectWidth; eyes[e].h = (int)vc[e].recommendedImageRectHeight;
+        XrSwapchainCreateInfo ci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        ci.format = fmt; ci.sampleCount = 1; ci.faceCount = 1; ci.arraySize = 1; ci.mipCount = 1;
+        ci.width = (uint32_t)eyes[e].w; ci.height = (uint32_t)eyes[e].h;
+        CHECK(xrCreateSwapchain(session, &ci, &eyes[e].chain));
+        CHECK(xrEnumerateSwapchainImages(eyes[e].chain, 0, &eyes[e].n, NULL));
+        if (eyes[e].n > 8) return 0;
+        for (uint32_t i = 0; i < eyes[e].n; i++) eyes[e].img[i] = (XrSwapchainImageOpenGLESKHR){XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR};
+        CHECK(xrEnumerateSwapchainImages(eyes[e].chain, eyes[e].n, &eyes[e].n, (XrSwapchainImageBaseHeader *)eyes[e].img));
+    }
+    /* the scene is drawn here (RGBA8: the reflection and bloom passes copy from it), then put on the swapchain */
+    int w = eyes[0].w, h = eyes[0].h;
+    glGenFramebuffers(1, &sceneFbo); glGenFramebuffers(1, &outFbo);
+    glGenTextures(1, &sceneTex);
+    glBindTexture(GL_TEXTURE_2D, sceneTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenRenderbuffers(1, &sceneDepth);
+    glBindRenderbuffer(GL_RENDERBUFFER, sceneDepth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, sceneFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTex, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sceneDepth);
+    int ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return ok;
+}
+
+int xrStart(void) {
+    JNIEnv *env = SDL_GetAndroidJNIEnv();
+    jobject local = SDL_GetAndroidActivity();
+    JavaVM *vm = NULL;
+    if (!env || !local || (*env)->GetJavaVM(env, &vm)) return 0;
+    jobject activity = (*env)->NewGlobalRef(env, local);
+    (*env)->DeleteLocalRef(env, local);
+
+    PFN_xrInitializeLoaderKHR initLoader = NULL;
+    CHECK(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction *)&initLoader));
+    XrLoaderInitInfoAndroidKHR li = {XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
+    li.applicationVM = vm; li.applicationContext = activity;
+    CHECK(initLoader((const XrLoaderInitInfoBaseHeaderKHR *)&li));
+
+    const char *ext[] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    XrInstanceCreateInfoAndroidKHR ai = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
+    ai.applicationVM = vm; ai.applicationActivity = activity;
+    XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
+    ci.next = &ai;
+    strcpy(ci.applicationInfo.applicationName, "Dark Forest");
+    ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
+    ci.enabledExtensionCount = 2; ci.enabledExtensionNames = ext;
+    CHECK(xrCreateInstance(&ci, &inst));
+
+    XrSystemGetInfo gi = {XR_TYPE_SYSTEM_GET_INFO};
+    gi.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
+    CHECK(xrGetSystem(inst, &gi, &sys));
+    PFN_xrGetOpenGLESGraphicsRequirementsKHR reqs = NULL;
+    CHECK(xrGetInstanceProcAddr(inst, "xrGetOpenGLESGraphicsRequirementsKHR", (PFN_xrVoidFunction *)&reqs));
+    XrGraphicsRequirementsOpenGLESKHR gr = {XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+    CHECK(reqs(inst, sys, &gr));                 /* mandatory before the session */
+
+    XrGraphicsBindingOpenGLESAndroidKHR gb = {XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
+    gb.display = SDL_EGL_GetCurrentDisplay();
+    gb.config = SDL_EGL_GetCurrentConfig();
+    gb.context = eglGetCurrentContext();
+    XrSessionCreateInfo si = {XR_TYPE_SESSION_CREATE_INFO};
+    si.next = &gb; si.systemId = sys;
+    CHECK(xrCreateSession(inst, &si, &session));
+    XrReferenceSpaceCreateInfo sp = {XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+    sp.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;       /* origin at the head when the app starts */
+    sp.poseInReferenceSpace.orientation.w = 1;
+    CHECK(xrCreateReferenceSpace(session, &sp, &space));
+    if (!makeActions() || !makeSwapchains()) return 0;
+    SDL_GL_SetSwapInterval(0);                   /* xrWaitFrame paces the game, the window is never shown */
+    return 1;
+}
+
+/* session state; 0 = the runtime wants the app gone */
+int xrPoll(void) {
+    XrEventDataBuffer ev = {XR_TYPE_EVENT_DATA_BUFFER};
+    while (xrPollEvent(inst, &ev) == XR_SUCCESS) {
+        if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+            XrSessionState s = ((XrEventDataSessionStateChanged *)&ev)->state;
+            if (s == XR_SESSION_STATE_READY) {
+                XrSessionBeginInfo bi = {XR_TYPE_SESSION_BEGIN_INFO};
+                bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+                running = XR_SUCCEEDED(xrBeginSession(session, &bi));
+            } else if (s == XR_SESSION_STATE_STOPPING) {
+                xrEndSession(session);
+                running = 0;
+            } else if (s == XR_SESSION_STATE_EXITING || s == XR_SESSION_STATE_LOSS_PENDING) quitting = 1;
+        }
+        ev = (XrEventDataBuffer){XR_TYPE_EVENT_DATA_BUFFER};
+    }
+    return !quitting;
+}
+int xrRunning(void) { return running; }
+
+/* column-major world(stage)->eye: the inverse of the eye's pose */
+static void viewMatrix(const XrPosef *p, float *m) {
+    float x = p->orientation.x, y = p->orientation.y, z = p->orientation.z, w = p->orientation.w;
+    float r[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),      /* rows of R */
+                  2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+                  2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)};
+    XrVector3f t = p->position;
+    for (int c = 0; c < 3; c++) {
+        for (int k = 0; k < 3; k++) m[c * 4 + k] = r[k * 3 + c];                          /* R transposed */
+        m[c * 4 + 3] = 0;
+    }
+    for (int k = 0; k < 3; k++) m[12 + k] = -(r[k] * t.x + r[3 + k] * t.y + r[6 + k] * t.z);
+    m[15] = 1;
+}
+
+/* wait for the headset and read where the head is. The game's playerYaw and pitch follow it,
+ * so movement, aim and culling go where you look. 1 = draw this frame. */
+int xrFrameStart(Eye out[2]) {
+    XrFrameWaitInfo wi = {XR_TYPE_FRAME_WAIT_INFO};
+    frame = (XrFrameState){XR_TYPE_FRAME_STATE};
+    located = 0;
+    if (XR_FAILED(xrWaitFrame(session, &wi, &frame))) return 0;
+    XrFrameBeginInfo bi = {XR_TYPE_FRAME_BEGIN_INFO};
+    xrBeginFrame(session, &bi);
+    if (!frame.shouldRender) return 0;
+    XrViewLocateInfo li = {XR_TYPE_VIEW_LOCATE_INFO};
+    li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    li.displayTime = frame.predictedDisplayTime;
+    li.space = space;
+    XrViewState vs = {XR_TYPE_VIEW_STATE};
+    views[0] = views[1] = (XrView){XR_TYPE_VIEW};
+    uint32_t n = 0;
+    if (XR_FAILED(xrLocateViews(session, &li, &vs, 2, &n, views)) || n != 2 ||
+        !(vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT)) return 0;
+
+    XrQuaternionf q = views[0].pose.orientation;                     /* forward = q * (0,0,-1) */
+    float fx = -2 * (q.x * q.z + q.w * q.y), fy = -2 * (q.y * q.z - q.w * q.x), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+    bodyYaw = playerYaw - headYaw;               /* whatever the game did to the yaw turns the body */
+    headYaw = atan2f(-fx, -fz);
+    playerYaw = bodyYaw + headYaw;
+    pitch = -asinf(fmaxf(-1, fminf(1, fy)));
+
+    XrVector3f a = views[0].pose.position, b = views[1].pose.position;
+    float half = 0.5f * sqrtf((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+    for (int e = 0; e < 2; e++) {
+        viewMatrix(&views[e].pose, matrices[e]);
+        out[e] = (Eye){tanf(views[e].fov.angleLeft), tanf(views[e].fov.angleRight),
+                       tanf(views[e].fov.angleDown), tanf(views[e].fov.angleUp),
+                       e ? half : -half, matrices[e], bodyYaw};
+    }
+    located = 1;
+    return 1;
+}
+
+void xrSceneBegin(int *w, int *h) {
+    glBindFramebuffer(GL_FRAMEBUFFER, sceneFbo);
+    *w = eyes[0].w; *h = eyes[0].h;
+}
+
+/* bind the image of eye e as the target; 0 = not available */
+int xrEyeBegin(int e) {
+    uint32_t i = 0;
+    XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(eyes[e].chain, &ai, &i))) return 0;
+    XrSwapchainImageWaitInfo wi = {XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    if (XR_FAILED(xrWaitSwapchainImage(eyes[e].chain, &wi))) return 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, outFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eyes[e].img[i].image, 0);
+    if (srgb) glDisable(FRAMEBUFFER_SRGB);
+    return 1;
+}
+void xrEyeEnd(int e) {
+    if (srgb) glEnable(FRAMEBUFFER_SRGB);
+    XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(eyes[e].chain, &ri);
+}
+
+/* every xrFrameStart needs its end; drawn = both eyes were released */
+void xrFrameFinish(int drawn) {
+    XrCompositionLayerProjectionView pv[2];
+    XrCompositionLayerProjection layer = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    const XrCompositionLayerBaseHeader *layers[1] = {(const XrCompositionLayerBaseHeader *)&layer};
+    for (int e = 0; e < 2; e++) {
+        pv[e] = (XrCompositionLayerProjectionView){XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
+        pv[e].pose = views[e].pose; pv[e].fov = views[e].fov;
+        pv[e].subImage.swapchain = eyes[e].chain;
+        pv[e].subImage.imageRect.extent.width = eyes[e].w;
+        pv[e].subImage.imageRect.extent.height = eyes[e].h;
+    }
+    layer.space = space; layer.viewCount = 2; layer.views = pv;
+    XrFrameEndInfo ei = {XR_TYPE_FRAME_END_INFO};
+    ei.displayTime = frame.predictedDisplayTime;
+    ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    ei.layerCount = drawn && located ? 1 : 0; ei.layers = layers;
+    xrEndFrame(session, &ei);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+/* ---- controllers ---- */
+static XrActionStateBoolean flag(XrAction a) {
+    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO, NULL, a, XR_NULL_PATH};
+    XrActionStateBoolean s = {XR_TYPE_ACTION_STATE_BOOLEAN};
+    xrGetActionStateBoolean(session, &gi, &s);
+    return s;
+}
+static int pressed(XrAction a) { XrActionStateBoolean s = flag(a); return s.currentState && s.changedSinceLastSync; }
+static XrVector2f stick(XrAction a) {
+    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO, NULL, a, XR_NULL_PATH};
+    XrActionStateVector2f s = {XR_TYPE_ACTION_STATE_VECTOR2F};
+    xrGetActionStateVector2f(session, &gi, &s);
+    return s.isActive ? s.currentState : (XrVector2f){0, 0};
+}
+/* one press becomes a user event carrying the IA_ code: the game's event loop does the rest */
+static void post(int ia) {
+    SDL_Event ev = {0};
+    ev.type = SDL_EVENT_USER;
+    ev.user.code = ia;
+    SDL_PushEvent(&ev);
+}
+
+static PlayerInput held;
+void xrInput(int inMenu) {
+    XrActiveActionSet as = {set, XR_NULL_PATH};
+    XrActionsSyncInfo si = {XR_TYPE_ACTIONS_SYNC_INFO};
+    si.countActiveActionSets = 1; si.activeActionSets = &as;
+    held = (PlayerInput){0};
+    if (!running || xrSyncActions(session, &si) != XR_SUCCESS) return;     /* not focused: no input */
+    XrVector2f m = stick(aMove), t = stick(aTurn);
+    held.fwd = fabsf(m.y) > 0.2f ? m.y : 0;
+    held.strafe = fabsf(m.x) > 0.2f ? m.x : 0;
+    held.sprint = flag(aSprint).currentState;
+    held.jump = flag(aA).currentState;
+
+    static int turned, navX, navY;
+    int tx = t.x > 0.7f ? 1 : t.x < -0.7f ? -1 : turned && fabsf(t.x) > 0.4f ? turned : 0;
+    if (tx && !turned && !inMenu && !heldDog()) playerYaw -= tx * SNAP * 3.14159f / 180;
+    turned = tx;
+    int nx = m.x > 0.7f ? 1 : m.x < -0.7f ? -1 : 0, ny = m.y > 0.7f ? 1 : m.y < -0.7f ? -1 : 0;
+    if (inMenu) {
+        if (ny && ny != navY) post(ny > 0 ? IA_UP : IA_DOWN);
+        if (nx && nx != navX) post(nx > 0 ? IA_RIGHT : IA_LEFT);
+    }
+    navX = nx; navY = ny;
+
+    if (pressed(aTrigger)) post(inMenu ? IA_OK : IA_FIRE);
+    if (pressed(aA)) post(inMenu ? IA_OK : IA_CONFIRM);
+    if (pressed(aB)) post(inMenu ? IA_BACK : IA_RELOAD);
+    if (pressed(aX) && !inMenu) post(IA_NEXT);
+    if (pressed(aY) && !inMenu) post(IA_GUIDE);
+    if (pressed(aMenu)) post(inMenu ? IA_BACK : IA_PAUSE);
+}
+void xrMove(PlayerInput *in) {
+    in->fwd = fmaxf(-1, fminf(1, in->fwd + held.fwd));
+    in->strafe = fmaxf(-1, fminf(1, in->strafe + held.strafe));
+    in->sprint |= held.sprint;
+    in->jump |= held.jump;
+}
+void xrRumble(float strength, int ms) {
+    if (!running || strength <= 0) return;
+    XrHapticVibration v = {XR_TYPE_HAPTIC_VIBRATION};
+    v.amplitude = fminf(1, strength);
+    v.duration = (XrDuration)ms * 1000000;
+    v.frequency = XR_FREQUENCY_UNSPECIFIED;
+    for (int i = 0; i < 2; i++) {
+        XrHapticActionInfo hi = {XR_TYPE_HAPTIC_ACTION_INFO, NULL, aBuzz, hands[i]};
+        xrApplyHapticFeedback(session, &hi, (const XrHapticBaseHeader *)&v);
+    }
+}
+#endif

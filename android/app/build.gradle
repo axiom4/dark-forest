@@ -1,0 +1,44 @@
+// Dark Forest for Meta Quest. Needs deps/SDL and deps/OpenXR-SDK (see android/build.sh).
+plugins { id 'com.android.application' }
+
+def root = rootProject.projectDir.parentFile
+def packed = layout.buildDirectory.dir('packed')
+
+android {
+    namespace 'org.darkforest.quest'
+    compileSdk 35
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'org.darkforest.quest'
+        minSdk 32                      // Quest 3
+        targetSdk 32
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild { cmake { targets 'main', 'SDL3-shared', 'openxr_loader'; arguments '-DANDROID_STL=c++_shared' } }
+    }
+    externalNativeBuild { cmake { path 'CMakeLists.txt' } }
+    sourceSets.main {
+        java.srcDirs = [new File(root, 'deps/SDL/android-project/app/src/main/java')]
+        assets.srcDirs = [packed.get().asFile]
+    }
+    lint { abortOnError = false }
+}
+
+// the game's assets/ folder, plus files.txt: a content stamp and the list to unpack (src/android.c)
+def packAssets = tasks.register('packAssets') {
+    def src = new File(root, 'assets')
+    inputs.dir(src)
+    outputs.dir(packed)
+    doLast {
+        def out = packed.get().asFile
+        delete(out)
+        copy { from(src) { exclude 'shaders/**', '**/.*' }; into new File(out, 'assets') }
+        def digest = java.security.MessageDigest.getInstance('SHA-1')
+        def files = fileTree(new File(out, 'assets')).files.sort { it.path }
+        files.each { digest.update(it.path.bytes); digest.update(it.bytes) }
+        def stamp = digest.digest().encodeHex().toString()
+        new File(out, 'files.txt').text = ([stamp] + files.collect { out.toPath().relativize(it.toPath()).toString() }).join('\n') + '\n'
+    }
+}
+preBuild.dependsOn(packAssets)
