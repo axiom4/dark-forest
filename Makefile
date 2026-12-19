@@ -60,6 +60,19 @@ models: | build
 	$(CC) -O2 -Wall -Wextra -Iinclude tools/gen_hands.c -o build/gen_hands -lm && ./build/gen_hands
 	python3 tools/gen_grasp_hand.py
 
+# macOS: DarkForest.app with assets, icon and its own copy of SDL3
+SDLLIB = $(shell otool -L $(BIN) 2>/dev/null | awk '/libSDL3/{print $$1}')
+app: $(BIN)
+	$(RM) -r DarkForest.app
+	mkdir -p DarkForest.app/Contents/MacOS DarkForest.app/Contents/Resources DarkForest.app/Contents/Frameworks
+	cp $(BIN) DarkForest.app/Contents/MacOS/
+	cp -R assets DarkForest.app/Contents/Resources/
+	cp assets/icon/icon.icns DarkForest.app/Contents/Resources/
+	cp -L $(SDLLIB) DarkForest.app/Contents/Frameworks/libSDL3.0.dylib
+	install_name_tool -change $(SDLLIB) @executable_path/../Frameworks/libSDL3.0.dylib DarkForest.app/Contents/MacOS/$(BIN)
+	install_name_tool -id @rpath/libSDL3.0.dylib DarkForest.app/Contents/Frameworks/libSDL3.0.dylib
+	cp tools/Info.plist DarkForest.app/Contents/Info.plist
+	codesign --force --deep -s - DarkForest.app
 
 clean:
 	rm -rf build dark-forest dark-forest.exe DarkForest.app
