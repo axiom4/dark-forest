@@ -3,6 +3,13 @@
 #include "../src/input.c"
 
 Settings cfg = {.sensitivity = 10};
+GameState state = ST_PLAY;
+static int touchedOff;                                   /* the touch controls live in touch.c: only what input.c asks of them */
+void touchInit(void) {}
+void touchOff(void) { touchedOff++; }
+int touchEvent(const SDL_Event *ev, int inMenu) { (void)ev; (void)inMenu; return IA_FIRE; }
+void touchMove(PlayerInput *in) { (void)in; }
+void touchLook(float k, float *dyaw, float *dpitch) { (void)k; (void)dyaw; (void)dpitch; }
 
 static SDL_Event key(SDL_Scancode k, SDL_Keymod mod) {
     SDL_Event e; memset(&e, 0, sizeof(e));
@@ -17,7 +24,15 @@ int main(void) {
     assert(inputStick(32767) == 1 && inputStick(-32768) == -1);
     assert(inputStick(16000) > 0 && inputStick(16000) < 0.5f && inputStick(-16000) < 0);
 
-    SDL_Event e = key(SDL_SCANCODE_R, 0);
+    SDL_Event e = key(SDL_SCANCODE_AC_BACK, 0);                                        /* Android back */
+    assert(inputAction(&e, 0) == IA_PAUSE && inputAction(&e, 1) == IA_BACK && !touchedOff);
+    e = key(SDL_SCANCODE_R, 0);
+    assert(inputAction(&e, 0) == IA_RELOAD && touchedOff == 1);                         /* a key hides the touch controls */
+    memset(&e, 0, sizeof(e)); e.type = SDL_EVENT_FINGER_DOWN;
+    assert(inputAction(&e, 0) == IA_FIRE);                                              /* fingers go to touch.c */
+    memset(&e, 0, sizeof(e)); e.type = SDL_EVENT_MOUSE_BUTTON_DOWN; e.button.button = SDL_BUTTON_LEFT; e.button.which = SDL_TOUCH_MOUSEID;
+    assert(inputAction(&e, 0) == IA_NONE && inputAction(&e, 1) == IA_FIRE);             /* the tap's mouse event: ignored in play, works in the menu */
+    e = key(SDL_SCANCODE_R, 0);
     assert(inputAction(&e, 0) == IA_RELOAD && inputAction(&e, 1) == IA_NONE);
     e = key(SDL_SCANCODE_W, 0);
     assert(inputAction(&e, 0) == IA_NONE && inputAction(&e, 1) == IA_UP);              /* walking is polled; in the menu it moves */

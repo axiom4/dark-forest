@@ -28,11 +28,11 @@ static void padOpen(void) {
     SDL_free(ids);
 }
 
-void inputInit(void) { padOpen(); }
+void inputInit(void) { padOpen(); touchInit(); }
 int inputPadConnected(void) { return pad != NULL; }
 
 void inputRumble(float strength, int ms) {
-#ifdef __ANDROID__
+#ifdef QUEST
     xrRumble(strength, ms);
 #endif
     if (!pad || strength <= 0) return;
@@ -55,7 +55,8 @@ void inputMove(PlayerInput *in) {
         in->sprint |= button(SDL_GAMEPAD_BUTTON_LEFT_STICK);
         in->jump |= button(SDL_GAMEPAD_BUTTON_SOUTH);
     }
-#ifdef __ANDROID__
+    touchMove(in);
+#ifdef QUEST
     xrMove(in);
 #endif
     in->fwd = fmaxf(-1, fminf(1, in->fwd));
@@ -67,12 +68,18 @@ void inputLook(float dt, float *dyaw, float *dpitch) {
     float k = LOOKSPEED * cfg.sensitivity / 10.0f * dt;
     *dyaw = -axis(SDL_GAMEPAD_AXIS_RIGHTX) * k;
     *dpitch = axis(SDL_GAMEPAD_AXIS_RIGHTY) * (cfg.invertY ? -k : k);
+    touchLook(k, dyaw, dpitch);
 }
 
 /* an event → what the player wants. Pad plugging comes through here too. */
 int inputAction(const SDL_Event *ev, int inMenu) {
+    if ((ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode != SDL_SCANCODE_AC_BACK) ||
+        ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+        (ev->type == SDL_EVENT_MOUSE_MOTION && ev->motion.which != SDL_TOUCH_MOUSEID)) touchOff();
     switch (ev->type) {
-#ifdef __ANDROID__
+    case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
+        return touchEvent(ev, inMenu);
+#ifdef QUEST
     case SDL_EVENT_USER: return ev->user.code;       /* a headset controller (xr.c) */
 #endif
     case SDL_EVENT_GAMEPAD_ADDED: padOpen(); return IA_NONE;
@@ -89,6 +96,7 @@ int inputAction(const SDL_Event *ev, int inMenu) {
         if (k == SDL_SCANCODE_F && (mod & SDL_KMOD_GUI) && (mod & SDL_KMOD_CTRL)) return IA_FULLSCREEN;
 #endif
         if (k == SDL_SCANCODE_F10) return IA_RESOLUTION;
+        if (k == SDL_SCANCODE_AC_BACK) return inMenu ? IA_BACK : IA_PAUSE;       /* Android back button or gesture */
         if (inMenu) {
             if (k == SDL_SCANCODE_UP || k == SDL_SCANCODE_W) return IA_UP;
             if (k == SDL_SCANCODE_DOWN || k == SDL_SCANCODE_S) return IA_DOWN;
@@ -107,7 +115,9 @@ int inputAction(const SDL_Event *ev, int inMenu) {
         if (k == SDL_SCANCODE_LCTRL) return IA_FIRE;
         return IA_NONE;
     }
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: return ev->button.button == SDL_BUTTON_LEFT ? IA_FIRE : IA_NONE;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (ev->button.which == SDL_TOUCH_MOUSEID && !inMenu && state == ST_PLAY) return IA_NONE;   /* fingers have their own buttons */
+        return ev->button.button == SDL_BUTTON_LEFT ? IA_FIRE : IA_NONE;
     case SDL_EVENT_MOUSE_WHEEL: return ev->wheel.y > 0 ? IA_PREV : ev->wheel.y < 0 ? IA_NEXT : IA_NONE;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (ev->gaxis.axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) return IA_NONE;

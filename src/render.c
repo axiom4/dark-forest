@@ -268,7 +268,7 @@ void drawHUD(void) {
     /* vignette: breathing dark edges (tighter if hurt); not on the stereo panel, it would frame a box in mid air */
     if (!stereo) {
         float v = 0.38f + 0.10f * sinf(levelTime * 1.2f) + (health < 35 ? 0.3f : 0);
-        float b = 160, h = screenH - HUDH;
+        float b = 160, h = screenH - BARH;
         float r = health < 35 ? 0.15f : 0;
         gfxEnable(GL_BLEND);
         gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -289,24 +289,24 @@ void drawHUD(void) {
 
     /* status bar: dark iron with bone border */
     gfxColor3f(0.05f, 0.06f, 0.06f);
-    gfxRectf(0, screenH - HUDH, screenW, screenH);
+    gfxRectf(0, screenH - BARH, screenW, screenH);
     gfxColor3f(0.42f, 0.40f, 0.34f);
-    gfxRectf(0, screenH - HUDH, screenW, screenH - HUDH + 2);
+    gfxRectf(0, screenH - BARH, screenW, screenH - BARH + 2);
     gfxColor3f(0.16f, 0.30f, 0.24f);
-    gfxRectf(0, screenH - HUDH + 2, screenW, screenH - HUDH + 4);
+    gfxRectf(0, screenH - BARH + 2, screenW, screenH - BARH + 4);
 
-    int y = screenH - HUDH + 14;
+    int y = screenH - BARH + 14;
     char num[32];
     /* health */
     gfxColor3f(0.70f, 0.68f, 0.60f);
-    text(24, y, 3, "HEALTH");
+    text(24 + safeL, y, 3, "HEALTH");
     float pulse = health < 35 ? 0.6f + 0.4f * sinf(levelTime * 8) : 1;
     gfxColor3f(0.85f * pulse, 0.10f, 0.08f);
     snprintf(num, sizeof(num), "%d", (int)health);
-    text(24, y + 24, 4, num);
+    text(24 + safeL, y + 24, 4, num);
 
     /* current weapon + ammo */
-    int ax = 160;
+    int ax = 160 + safeL;
     gfxColor3f(0.70f, 0.68f, 0.60f);
     text(ax, y, 3, wname[curWeapon]);
     gfxColor3f(0.55f, 0.95f, 0.70f);
@@ -324,7 +324,7 @@ void drawHUD(void) {
     }
 
     /* weapon selector */
-    int wx = 330;
+    int wx = 330 + safeL;
     for (int i = 0; i < 3; i++) {
         int len = (int)textW(2, wname[i]);
         if (i == curWeapon) gfxColor3f(0.30f, 0.60f, 0.45f);
@@ -340,17 +340,17 @@ void drawHUD(void) {
     /* souls left + level */
     gfxColor3f(0.70f, 0.68f, 0.60f);
     snprintf(num, sizeof(num), "SOULS %d", soulsLeft());
-    text(330, y + 30, 3, num);
+    text(330 + safeL, y + 30, 3, num);
     snprintf(num, sizeof(num), "LEVEL %d", level + 1);
-    text(520, y + 30, 3, num);
+    text(520 + safeL, y + 30, 3, num);
 
     /* total ammo on the right */
     gfxColor3f(0.70f, 0.68f, 0.60f);
-    text(screenW - 290, y, 3, "BULLETS");
-    text(screenW - 290, y + 26, 3, "SHELLS");
+    text(screenW - safeR - 290, y, 3, "BULLETS");
+    text(screenW - safeR - 290, y + 26, 3, "SHELLS");
     gfxColor3f(0.55f, 0.95f, 0.70f);
-    snprintf(num, sizeof(num), "%d", (int)bullets); text(screenW - 90, y, 3, num);
-    snprintf(num, sizeof(num), "%d", (int)shells);  text(screenW - 90, y + 26, 3, num);
+    snprintf(num, sizeof(num), "%d", (int)bullets); text(screenW - safeR - 90, y, 3, num);
+    snprintf(num, sizeof(num), "%d", (int)shells);  text(screenW - safeR - 90, y + 26, 3, num);
 
     /* crosshair */
     gfxColor3f(0.75f, 0.85f, 0.80f);
@@ -363,7 +363,7 @@ void drawHUD(void) {
     /* messages */
     if (msgT > 0) {
         gfxColor3f(0.60f, 1.0f, 0.75f);
-        textGhost(screenW / 2, screenH - HUDH - 90, 3, hudMsg);
+        textGhost(screenW / 2, screenH - BARH - 90, 3, hudMsg);
     }
 
     /* red damage flash */
@@ -371,7 +371,7 @@ void drawHUD(void) {
         gfxEnable(GL_BLEND);
         gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gfxColor4f(0.5f, 0.0f, 0.02f, hurtT * 1.1f);
-        gfxRectf(0, 0, screenW, screenH - HUDH);
+        gfxRectf(0, 0, screenW, screenH - BARH);
         gfxDisable(GL_BLEND);
     }
     gfxEnable(GL_DEPTH_TEST);
@@ -446,7 +446,7 @@ void drawMenu(void) {
     }
     if (page != PG_SAVE) saveArmed = -1;
     gfxColor3f(0.75f, 0.72f, 0.64f);
-    textC(screenW / 2, MENU_Y(n) + 10, 2, "ARROWS AND ENTER, OR MOUSE  -  ESC TO GO BACK");
+    textC(screenW / 2, MENU_Y(n) + 10, 2, touchActive() ? "TAP AN ITEM  -  CHOOSE BACK TO RETURN" : "ARROWS AND ENTER, OR MOUSE  -  ESC TO GO BACK");
     gfxEnable(GL_DEPTH_TEST);
     gfxEnable(GL_FOG);
 }
@@ -472,7 +472,18 @@ void drawFps(int fps) {
     gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity(); gfxOrtho(0, screenW, screenH, 0, -1, 1);
     gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
     gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_FOG);
-    gfxColor3f(0.75f, 0.72f, 0.64f);
-    text(10, 8, 2, s);
+#ifdef MOBILE
+    int sc = 4;                                           /* a phone is held at arm's length */
+#else
+    int sc = 2;
+#endif
+    float x = 10 + safeL, w = textW(sc, s);
+    gfxEnable(GL_BLEND);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfxColor4f(0.02f, 0.03f, 0.03f, 0.6f);               /* a dark plate: the thin letters vanish on a bright scene */
+    gfxRectf(x - 6, 4, x + w + 6, 8 + 8 * sc + 4);
+    gfxDisable(GL_BLEND);
+    gfxColor3f(0.85f, 0.95f, 0.85f);
+    text(x, 8, sc, s);
     gfxEnable(GL_DEPTH_TEST); gfxEnable(GL_FOG);
 }

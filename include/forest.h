@@ -1,16 +1,25 @@
 /* DARK FOREST — shared header
  * Horror FPS in a haunted forest: 4 levels, hilly terrain,
  * trees/tombstones/ruins as cover, zombies and wraiths.
- * SDL2 + OpenGL 3.3 core behind src/gfx.c.
+ * SDL3 behind src/gfx.c (OpenGL 3.3 / ES 3.0 or the SDL3 GPU API).
  */
 #ifndef FOREST_H
 #define FOREST_H
 
 #define GL_SILENCE_DEPRECATION
 #include <SDL3/SDL.h>
-#ifdef __ANDROID__
-#include <GLES3/gl3.h>             /* Quest: OpenGL ES 3.0 */
+/* MOBILE: phone, tablet or headset (touch, ES). GLES: OpenGL ES 3.0 instead of desktop GL.
+ * QUEST (set by the Quest build in Gradle): the headset, with OpenXR and the stereo view. */
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+#define MOBILE 1
+#define GLES 1
+#endif
+#ifdef SDL_PLATFORM_ANDROID
+#include <GLES3/gl3.h>
 #define GL_R16 0x822A              /* GL_R16_EXT: needs GL_EXT_texture_norm16, which the Quest GPU has */
+#elif defined(SDL_PLATFORM_IOS)
+#include <OpenGLES/ES3/gl.h>       /* deprecated by Apple: iOS draws with the GPU backend (Metal) */
+#define GL_R16 0x822A
 #elif defined(__APPLE__)
 #include <OpenGL/gl3.h>             /* core profile: no fixed pipeline here, see gfx.c */
 #else
@@ -37,6 +46,8 @@ extern int screenW, screenH, winW, winH;
 #define MAPW 32
 #define MAPH 32
 #define HUDH 72         /* status bar height */
+extern float safeL, safeR, safeB;      /* notch, rounded corners and home bar, in the virtual screen (0 on a desktop) */
+#define BARH (HUDH + safeB)           /* the bar with the home bar's strip below its text */
 
 /* ------------------------------------------------------------------ */
 /* TYPES                                                               */
@@ -317,6 +328,8 @@ uint8_t *pngLoad(const char *path, int *w, int *h);
 
 /* tex.c — textures from file with lazy loading + cache */
 GLuint texGet(const char *name);
+void texPreloadAll(void);
+void texWarm(void);                          /* after the level is built */
 
 /* model.c — 3D monster models (OBJ from Blender) */
 typedef struct { char name[32]; int ntri; float *data; float *rgb; GLuint list; } MPart;  /* rgb: color per triangle (weapons and hero), r<0 = none */
@@ -325,11 +338,10 @@ float wraithVis(Mon *m);
 void monSpan(Mon *m, float *lo, float *hi);   /* vertical extent for aiming, above and below m->y: winged ones follow the pose */
 typedef struct { int nparts; MPart parts[96]; } Model;
 Model *modelGet(int type);
+void modelWarm(void);                  /* loads and builds every monster and weapon now */
 void drawMonModel(Mon *m);
 Model *weaponModel(int w);                       /* 0 axe, 1 pistol, 2 shotgun, 3 hero */
 void modelPart(Model *md, const char *name);     /* draws a part by name */
-void texPreloadAll(void);
-void texWarm(void);                          /* after the level is built */
 void modelSplit(Model *md, const char *name, const char *low, float y);   /* triangles below y move to the low part */
 
 /* font.c — y = top of the letters, s = size (6 and up: title font) */
@@ -338,7 +350,6 @@ float textW(int s, const char *str);                              /* width in pi
 void textGhost(float xc, float y, int s, const char *str);        /* centered, with floating echoes */
 void textC(float xc, float y, int s, const char *str);
 
-void modelWarm(void);                  /* loads and builds every monster and weapon now */
 /* input.c — keyboard, mouse and game controller behind one interface */
 enum { IA_NONE, IA_FIRE, IA_RELOAD, IA_GUIDE, IA_WEAPON0, IA_WEAPON1, IA_WEAPON2, IA_NEXT, IA_PREV, IA_PAUSE,
        IA_CONFIRM,                                  /* A on the pad: restart when dead or at the end */
@@ -351,9 +362,24 @@ int inputAction(const SDL_Event *ev, int inMenu);        /* one event → one IA
 void inputMove(PlayerInput *in);                         /* held keys and sticks, once per frame */
 void inputLook(float dt, float *dyaw, float *dpitch);    /* right stick */
 void inputRumble(float strength, int ms);                /* 0..1; no pad: nothing */
-#ifdef __ANDROID__
-/* android.c, xr.c: the headset build */
-int androidAssets(void);                       /* unpack the APK's assets and go there; 0 = failed */
+/* touch.c — phones and tablets: floating stick, drag to look, round buttons */
+void touchInit(void);
+void touchSafeArea(SDL_Window *win);                     /* keep the buttons out of the notch */
+int touchActive(void);                                   /* touch is how the player plays now */
+void touchOff(void);                                     /* a key, mouse or pad took over */
+int touchEvent(const SDL_Event *ev, int inMenu);
+void touchMove(PlayerInput *in);
+void touchLook(float k, float *dyaw, float *dpitch);
+void touchReset(void);
+void touchDraw(void);
+#ifdef SDL_PLATFORM_ANDROID
+int androidAssets(void);                       /* android.c: unpack the APK's assets and go there; 0 = failed */
+#endif
+#ifdef SDL_PLATFORM_IOS
+int iosAssets(void);                           /* ios.c: work in the app's writable folder, the bundle's assets linked into it */
+#endif
+#ifdef QUEST
+/* xr.c: the headset build */
 int xrStart(void);                             /* after the GL context; 0 = no headset */
 int xrPoll(void);                              /* 0 = quit */
 int xrRunning(void);
@@ -418,6 +444,7 @@ void updateMotion(float dt);           /* after updatePlayer and updateMons: mov
 
 /* world.c — terrain, sky, objects, lights, particles, lightning */
 void worldBuild(void);
+void worldInitShaders(void);  /* compile the world, sky and water programs now, not at the first frame */
 void drawSky(void);
 void drawWorld(void);
 void drawReflection(int w, int h);   /* before drawSky, with the camera already set */
@@ -444,7 +471,6 @@ enum { FX_ICHOR, FX_SOUL, FX_DIRT, FX_SPARK, FX_SPLASH, FX_BREATH };
 void drawMons(void);
 void drawGhosts(void);
 void drawPickups(void);
-void worldInitShaders(void);  /* compile the world, sky and water programs now, not at the first frame */
 void drawViewModel(void);
 void startHandBuild(void);    /* player.c: computes the hands in the background */
 void drawWeaponPickup(int w, float x, float y, float z, float t);

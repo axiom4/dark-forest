@@ -12,7 +12,7 @@ static void makeDirs(char *path) {
 int androidAssets(void) {
     const char *dir = SDL_GetAndroidInternalStoragePath();
     if (!dir || chdir(dir)) return 0;
-    /* stderr goes nowhere on Android: adb shell run-as org.darkforest.quest cat files/stderr.log */
+    /* stderr goes nowhere on Android: adb shell run-as org.darkforest.mobile (or .quest) cat files/stderr.log */
     if (!freopen("stderr.log", "w", stderr)) SDL_Log("no stderr.log");
     else setvbuf(stderr, NULL, _IONBF, 0);
     size_t n;

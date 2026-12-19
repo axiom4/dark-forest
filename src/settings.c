@@ -15,7 +15,11 @@ static int winMaxW = 1 << 30, winMaxH = 1 << 30, pixW, pixH = 1 << 30;
 
 void settingsScreen(int w, int h, int pw, int ph) { winMaxW = w; winMaxH = h; pixW = pw; pixH = ph; }
 
+#if defined(MOBILE) && !defined(QUEST)          /* a phone GPU: the costly effects start off */
+Settings cfg = {.bloom = 0, .shaders = 1, .reflections = 0, .fullscreen = 1,
+#else
 Settings cfg = {.bloom = 1, .shaders = 1, .reflections = 1,
+#endif
                 .fog = 1, .blending = 1, .master = 10, .effects = 10,
                 .ambience = 10, .difficulty = 1, .sensitivity = 10, .brightness = 10, .fov = 15, .vsync = 1};
 
@@ -69,8 +73,12 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_TITLE]    = {4, {ACT_PLAY, GO_LOAD, GO_SETTINGS, ACT_QUIT}},
     [PG_PAUSE]    = {7, {ACT_RESUME, GO_SAVE, GO_LOAD, GO_SETTINGS, ACT_RESTART, ACT_TITLE, ACT_QUIT}},
     [PG_SETTINGS] = {6, {GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, ACT_BACK}},
+#ifdef MOBILE                                    /* always full screen */
+    [PG_VIDEO]    = {7, {SET_RES, SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, ACT_BACK}},
+#else
     [PG_VIDEO]    = {8, {SET_DISPLAY, SET_RES, SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT,
                          SET_SHOWFPS, ACT_BACK}},
+#endif
     [PG_EFFECTS]  = {7, {SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, ACT_BACK}},
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},

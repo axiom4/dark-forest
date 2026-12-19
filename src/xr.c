@@ -2,7 +2,7 @@
  * head pose, the Touch controllers. The game renders each eye into its own framebuffer (main.c);
  * here that picture is handed to the compositor.
  * shortcut: no MSAA and the head position does not move the player's body; add when tuning on the device. */
-#ifdef __ANDROID__
+#ifdef QUEST
 #include "forest.h"
 #include <jni.h>
 #include <EGL/egl.h>

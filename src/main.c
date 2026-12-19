@@ -1,5 +1,5 @@
 /* DARK FOREST — horror FPS in a haunted forest, 7 levels.
- * SDL2 + legacy OpenGL; textures/models in assets/, synthesized audio.
+ * SDL3 window and events, rendering through src/gfx.c; textures/models/audio in assets/.
  *
  * WASD or left stick = move | MOUSE or right stick = look | CLICK / CTRL / RT = fire
  * SPACE = jump | R = reload (when dead: restart) | 1/2/3 or wheel = switch weapon | ESC = pause
@@ -10,7 +10,7 @@
  * Video and audio choices are kept in settings.cfg (launch folder).
  */
 #include "forest.h"
-#ifdef __ANDROID__
+#ifdef MOBILE
 #include <SDL3/SDL_main.h>           /* the activity calls SDL_main */
 #endif
 #include <unistd.h>
@@ -52,6 +52,7 @@ static void syncSize(SDL_Window *win) {
     screenH = 600;
     screenW = (int)(600.0f * winW / winH + 0.5f);
     if (screenW < 800) { screenW = 800; screenH = (int)(800.0f * winH / winW + 0.5f); }   /* narrow windows */
+    touchSafeArea(win);
 }
 
 static void applyVideo(SDL_Window *win) {
@@ -173,15 +174,16 @@ static void renderView(int w, int h) {
 /* HUD, menu and end screens, over whatever is on screen */
 static void draw2D(void) {
     if (state != ST_TITLE) drawHUD();
+    if (state == ST_PLAY && !paused) touchDraw();
     if (state == ST_TITLE || paused)
         drawMenu();
     else if (state == ST_DEAD)
-        drawOverlay(7, "YOU DIED", "R OR CLICK TO RETRY", levelName(level));
+        drawOverlay(7, "YOU DIED", touchActive() ? "TAP TO RETRY" : "R OR CLICK TO RETRY", levelName(level));
     else if (state == ST_WIN) {
         char t[64];
         int m = (int)playTime / 60, s = (int)playTime % 60;   /* the whole run, deaths included */
         snprintf(t, sizeof(t), "TIME %d:%02d", m, s);
-        drawOverlay(6, "THE FOREST IS FREE", t, "PRESS R TO RESTART");
+        drawOverlay(6, "THE FOREST IS FREE", t, touchActive() ? "TAP TO RESTART" : "PRESS R TO RESTART");
     }
 }
 
@@ -237,7 +239,7 @@ static void drawPanel(GLuint tex) {
     gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-#ifdef __ANDROID__
+#ifdef QUEST
 /* one headset frame: the HUD once, then for each eye the scene, the panel and the copy to the compositor */
 static void drawHeadset(const Eye e[2]) {
     static GLuint hudTex, eyeTex;
@@ -411,8 +413,10 @@ static void restartRun(void) {
 int main(int argc, char **argv) {
     srand(12345);
     /* assets and settings.cfg are relative: start from the binary's folder, from Finder too */
-#ifdef __ANDROID__
+#if defined(SDL_PLATFORM_ANDROID)
     if (!androidAssets()) return 1;
+#elif defined(SDL_PLATFORM_IOS)
+    if (!iosAssets()) return 1;
 #else
     const char *base = SDL_GetBasePath();
     if (base && chdir(base)) perror(base);
@@ -436,6 +440,9 @@ int main(int argc, char **argv) {
             if (!ok) fprintf(stderr, "resolution %dx%d not in the list\n", rw, rh);
         }
     }
+#ifdef MOBILE
+    cfg.fullscreen = 1;                                 /* a phone has no windows */
+#endif
     if (argc > 1) settingsSave(CFG);                   /* command-line options remain */
     if (!loadMonStats()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST",
@@ -449,8 +456,11 @@ int main(int argc, char **argv) {
         return 1;
     }
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
-#ifdef __ANDROID__
+#ifdef QUEST
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");       /* OpenXR events must keep flowing */
+#endif
+#ifdef MOBILE
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
     inputInit();
@@ -472,7 +482,7 @@ int main(int argc, char **argv) {
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     gfxAttach(win);                                                /* context or device, shaders */
     gfxVsync(cfg.vsync);
-#ifdef __ANDROID__
+#ifdef QUEST
     if (!xrStart()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenXR headset not available", NULL);
         return 1;
@@ -488,9 +498,12 @@ int main(int argc, char **argv) {
         settingsScreen(dm.w, dm.h, (int)(dm.w * scale + 0.5f), (int)(dm.h * scale + 0.5f));
     }
     startHandBuild();
+    texPreloadAll();
+    worldInitShaders();
+    gfxWarmup();
     if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 
-#ifdef __ANDROID__
+#ifdef QUEST
     stereo = 1;
 #else
     stereo = getenv("FOREST_STEREO") != NULL;
@@ -498,9 +511,6 @@ int main(int argc, char **argv) {
     level = 0;
     resetLevel();
 
-    texPreloadAll();
-    worldInitShaders();
-    gfxWarmup();
     /* test hook: FOREST_AUTOPLAY[="x,z,yaw"] starts straight in game
      * (and optionally teleports) — used for screenshots */
     {
@@ -517,6 +527,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    modelWarm();
+    texWarm();
+    gfxWarmMeshes();                  /* hero, weapons and monsters exist now */
+
     /* audio */
     audioLoad();
     /* if the hardware differs SDL converts: audioCB stays 44.1k stereo s16 */
@@ -527,10 +541,6 @@ int main(int argc, char **argv) {
 
     gfxEnable(GL_DEPTH_TEST);
     gfxEnable(GL_TEXTURE_2D);
-    modelWarm();
-    texWarm();
-    gfxWarmMeshes();                  /* hero, weapons and monsters exist now */
-
     gfxEnable(GL_FOG);
     /* fog: color and distance per level, set by drawSky */
     gfxClearColor(0.05f, 0.08f, 0.10f, 1);
@@ -539,10 +549,13 @@ int main(int argc, char **argv) {
     int captured = -1;                          /* mouse captured while playing, free in the menus */
 
     Uint64 lastPc = SDL_GetPerformanceCounter();
+#if defined(MOBILE) && !defined(QUEST)
+    int background = 0;                      /* the app is not on screen: no drawing, no game time */
+#endif
     int quitFromPlay = 0;                    /* the quit question interrupted the game, not a menu */
     while (running) {
         SDL_Event ev;
-#ifdef __ANDROID__
+#ifdef QUEST
         if (!xrPoll()) running = 0;
         if (!xrRunning() && state == ST_PLAY && !paused) { paused = 1; menuReset(PG_PAUSE); }   /* headset taken off */
         xrInput(state == ST_TITLE || paused);
@@ -555,6 +568,11 @@ int main(int argc, char **argv) {
                     menuQuit();
                 }
             }
+#if defined(MOBILE) && !defined(QUEST)             /* on the desktop these events only mean "lost the focus" */
+            if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND && state == ST_PLAY && !paused) { paused = 1; menuReset(PG_PAUSE); }
+            if (ev.type == SDL_EVENT_DID_ENTER_BACKGROUND) background = 1;     /* iOS kills an app that still draws */
+            if (ev.type == SDL_EVENT_DID_ENTER_FOREGROUND) background = 0;
+#endif
             if (ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
                 syncSize(win);                       /* also when resizing with the mouse */
             if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.repeat) continue;   /* key held down: no rapid-fire pause/video nor autofire */
@@ -589,7 +607,7 @@ int main(int argc, char **argv) {
                 break;
             default: break;
             }
-            if (ev.type == SDL_EVENT_MOUSE_MOTION && state == ST_PLAY && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
+            if (ev.type == SDL_EVENT_MOUSE_MOTION && ev.motion.which != SDL_TOUCH_MOUSEID && state == ST_PLAY && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
                 float k = 0.00025f * cfg.sensitivity;
                 playerYaw -= ev.motion.xrel * k;
                 pitch += ev.motion.yrel * (cfg.invertY ? -k : k);
@@ -598,14 +616,20 @@ int main(int argc, char **argv) {
             }
         }
 
+#if defined(MOBILE) && !defined(QUEST)
+        if (background) { SDL_Delay(50); lastPc = SDL_GetPerformanceCounter(); continue; }
+#endif
         if (quitFromPlay && menuPage() != PG_CONFIRM) paused = quitFromPlay = 0;   /* cancelled: straight back to the game */
 
         int inMenu = state == ST_TITLE || paused;
         if (captured == inMenu || captured < 0) {
             captured = !inMenu;
+#ifndef MOBILE
             SDL_SetWindowRelativeMouseMode(win, captured);
             if (captured) SDL_HideCursor(); else SDL_ShowCursor();
+#endif
         }
+        if (inMenu) touchReset();
 
         Uint32 now = SDL_GetTicks();
         Uint64 pc = SDL_GetPerformanceCounter();          /* sub-ms: at 120 Hz ms ticks make dt jump 8/9 ms and the motion judder */
@@ -614,7 +638,7 @@ int main(int argc, char **argv) {
         if (state == ST_PLAY && !paused) playTime += dt;     /* real time: before the limit below */
         if (dt > 0.1f) dt = 0.1f;
 
-#ifdef __ANDROID__
+#ifdef QUEST
         if (!xrRunning()) { SDL_Delay(20); continue; }
         Eye headEyes[2];
         int headDraw = xrFrameStart(headEyes);       /* before the game moves: it walks and aims where you look */
@@ -634,14 +658,14 @@ int main(int argc, char **argv) {
             updatePickups(dt);
             if (stereo) viewKick = 0;      /* the view does not kick, so the aim must not either */
         } else if (state == ST_TITLE) {
-#ifndef __ANDROID__
+#ifndef QUEST
             playerYaw += dt * 0.12f;      /* panoramic camera on the title (a turning world is sickening in a headset) */
 #endif
             camY = groundH(playerX, playerZ) + 1.8f;
         }
         if (!paused) updateFx(dt);
 
-#ifdef __ANDROID__
+#ifdef QUEST
         gfxFrameBegin();
         if (headDraw) drawHeadset(headEyes);
         else xrFrameFinish(0);

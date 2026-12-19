@@ -13,7 +13,7 @@
     "uniform vec4 u_fogc, u_fog;\n" \
     "uniform vec4 u_f0, u_f1;\n" \
     "uniform vec4 u_planeS, u_planeT, u_color;\n"
-#ifdef __ANDROID__
+#ifdef GLES
 #define GLSL_VERSION "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n"
 #else
 #define GLSL_VERSION "#version 330 core\n"
@@ -27,7 +27,7 @@ static RState applied;
 
 static void glPre(int samples) {
     SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);                    /* the stereo HUD panel is copied from the screen with its alpha */
-#ifdef __ANDROID__
+#ifdef GLES
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
@@ -52,7 +52,7 @@ static int glInit(SDL_Window *win) {
     }
 #endif
     glGenBuffers(1, &vboImm);
-#ifndef __ANDROID__
+#ifndef GLES
     glEnable(GL_PROGRAM_POINT_SIZE);             /* ES always takes gl_PointSize */
 #endif
     GLuint vao;                                  /* core profile: attributes need a vertex array object */
