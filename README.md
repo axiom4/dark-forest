@@ -179,6 +179,10 @@ over a used one takes a second press.
 
 Video and audio settings are saved in `settings.cfg`. Environment variables for
 debugging: `FOREST_BACKEND` (`opengl` or `gpu`), `FOREST_STEREO`, `FOREST_GLERR` and `FOREST_GPUDBG`.
+Two more switches: `FOREST_MULTI=1` lets several copies of the game run at once (by default a second one quits), and
+`FOREST_ABSMOUSE=1` is for a virtual machine that gives the game only an absolute pointer: the view then follows the
+cursor steps and keeps turning near the window edge. (With Parallels, setting the mouse to "Optimize for games" gives
+real relative motion and needs neither.)
 
 ## Development
 

@@ -20,7 +20,8 @@ int singleAcquire(void) {
     mutex = CreateMutexA(NULL, FALSE, "Local\\DarkForestSingleInstance");
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(mutex); mutex = NULL;
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "DARK FOREST", "The game is already running.", NULL);
+        if (!getenv("FOREST_AUTOPLAY") && !getenv("FOREST_SHOT"))
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "DARK FOREST", "The game is already running.", NULL);
         return 0;
     }
 #elif !defined(MOBILE)
@@ -30,8 +31,9 @@ int singleAcquire(void) {
     lockFd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (lockFd >= 0 && flock(lockFd, LOCK_EX | LOCK_NB) && errno == EWOULDBLOCK) {
         close(lockFd); lockFd = -1;
-        fprintf(stderr, "DARK FOREST is already running\n");
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "DARK FOREST", "The game is already running.", NULL);
+        fprintf(stderr, "DARK FOREST is already running (FOREST_MULTI=1 allows several)\n");
+        if (!getenv("FOREST_AUTOPLAY") && !getenv("FOREST_SHOT"))      /* a test run has nobody to click the box */
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "DARK FOREST", "The game is already running.", NULL);
         return 0;
     }
 #endif
