@@ -132,6 +132,10 @@ static unsigned char cellNP[MAPH][MAPW];
 /* ------------------------------------------------------------------ */
 /* UTILITIES                                                           */
 
+static unsigned long long rngS = 1;
+void dfSrand(unsigned seed) { rngS = seed; }
+int dfRand(void) { rngS = rngS * 6364136223846793005ULL + 1442695040888963407ULL; return (int)(rngS >> 33); }
+
 float rndf(void) { return (float)rand() / 2147483647.0f; }
 
 int cellChar(int i, int j) {

@@ -270,6 +270,11 @@ extern float msgT;
 
 /* map.c — map, utilities, level reset */
 float rndf(void);
+/* rand() is 15 bits on Windows (RAND_MAX 32767) and 31 elsewhere: own 31-bit generator, same forest everywhere */
+int dfRand(void);
+void dfSrand(unsigned seed);
+#define rand dfRand
+#define srand dfSrand
 int cellChar(int i, int j);
 int doorAt(int i, int j);
 int cellFree(float x, float z);
