@@ -158,7 +158,7 @@ confirmation first: only `YES, QUIT` quits. `Cmd+Q` or closing the window again
 goes back to where you were.
 
 Save the game from the pause menu and load it from the pause or title menu.
-There are five slots (`save1.sav` to `save5.sav`, next to the binary); writing
+There are five slots (`save1.sav` to `save5.sav`, in the user data folder: `~/Library/Application Support/dark-forest/dark-forest/` on macOS, `%APPDATA%\dark-forest\dark-forest\` on Windows, `~/.local/share/dark-forest/dark-forest/` on Linux); writing
 over a used one takes a second press.
 
 | Settings page | Options |
@@ -177,7 +177,7 @@ over a used one takes a second press.
 ./dark-forest --weather storm          # clear, fog, rain, storm or snow
 ```
 
-Video and audio settings are saved in `settings.cfg`. Environment variables for
+Video and audio settings are saved in `settings.cfg`, in the same folder. On the first start the old files next to the binary are copied there (and left in place). Environment variables for
 debugging: `FOREST_BACKEND` (`opengl` or `gpu`), `FOREST_STEREO`, `FOREST_GLERR` and `FOREST_GPUDBG`.
 Two more switches: `FOREST_MULTI=1` lets several copies of the game run at once (by default a second one quits), and
 `FOREST_ABSMOUSE=1` is for a virtual machine that gives the game only an absolute pointer: the view then follows the

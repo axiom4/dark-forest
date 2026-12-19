@@ -7,7 +7,7 @@
  * Title and pause menus: arrows + ENTER or mouse, ESC goes back
  *
  * Options: --fullscreen  --window  --res 1280x720 (in fullscreen only the height counts)
- * Video and audio choices are kept in settings.cfg (launch folder).
+ * Video and audio choices are kept in settings.cfg (user data folder).
  */
 #include "forest.h"
 #ifdef MOBILE
@@ -29,7 +29,6 @@ int screenW = 960, screenH = 600, winW = 960, winH = 600;
  * macOS do not really happen); F10 changes the internal resolution: the scene
  * is drawn at rW×rH and then scaled up to the whole screen. */
 static int rW = 960, rH = 600;                  /* rendering resolution */
-static const char *CFG = "settings.cfg";
 static double playTime;                         /* run duration (s): does not restart on death, pause does not count */
 
 /* recompute real pixels, rendering resolution and virtual HUD space */
@@ -79,7 +78,7 @@ static void applyVideo(SDL_Window *win) {
 #endif
     }
     syncSize(win);
-    settingsSave(CFG);
+    settingsSave(settingsPath);
 }
 
 static void videoMsg(void) {
@@ -342,7 +341,7 @@ static void menuChange(SDL_Window *win, int item, int dir) {
     else if (item == SET_WEATHER) { if (state != ST_TITLE) weatherReset(); }
     else {
         if (item == SET_VSYNC) gfxVsync(cfg.vsync);
-        settingsSave(CFG);
+        settingsSave(settingsPath);
         if (item == SET_BACKEND) { restart = 1; running = 0; }      /* the renderer is fixed when the window is created */
     }
     sfxClick();                                 /* lets you hear the new volume */
@@ -452,8 +451,9 @@ int main(int argc, char **argv) {
     if (base && chdir(base)) perror(base);
 #endif
     if (!singleAcquire()) return 0;
+    userDataInit();
     settingsLoad("video.cfg");                       /* the old name: keeps the choices of those who have it */
-    settingsLoad(CFG);
+    settingsLoad(settingsPath);
     int arg = 1;
     while (arg < argc) {
         const char *opt = argv[arg++];
@@ -474,7 +474,7 @@ int main(int argc, char **argv) {
 #ifdef MOBILE
     cfg.fullscreen = 1;                                 /* a phone has no windows */
 #endif
-    if (argc > 1) settingsSave(CFG);                   /* command-line options remain */
+    if (argc > 1) settingsSave(settingsPath);                   /* command-line options remain */
     if (!loadMonStats()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST",
                                  "Missing or invalid monster stats in assets/models/monsters/*.stats (details in the terminal)", NULL);
@@ -515,7 +515,7 @@ int main(int argc, char **argv) {
     if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     if (!gfxAttach(win)) {                                         /* context or device, shaders */
-        if (cfg.backend) { cfg.backend = 0; settingsSave(CFG); fprintf(stderr, "renderer reset to the default: start again\n"); }
+        if (cfg.backend) { cfg.backend = 0; settingsSave(settingsPath); fprintf(stderr, "renderer reset to the default: start again\n"); }
         return 1;
     }
     gfxVsync(cfg.vsync);

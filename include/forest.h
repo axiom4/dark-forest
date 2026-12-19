@@ -552,6 +552,8 @@ const char *settingsLabel(int row);
 void settingsValue(int row, char *out, size_t n);
 
 /* save.c */
+extern char settingsPath[];                           /* where settings.cfg is (userdata.c) */
+void userDataInit(void);                                   /* settings and saves into the user data folder */
 extern const char *saveDir;                  /* prefix of the save files */
 int saveUsed(int slot);                      /* 0..NSLOTS-1 */
 int saveGame(int slot, double playTime);     /* 0 = failed, the old save is kept */

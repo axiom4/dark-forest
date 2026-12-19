@@ -1,4 +1,4 @@
-/* SAVE SLOTS — one text file per slot (save1.sav ...), next to settings.cfg.
+/* SAVE SLOTS — one text file per slot (save1.sav ...), in the user data folder with settings.cfg (userdata.c).
  * A save holds what changes while you play; the rest comes back from the map.
  * The file is read and checked in full before the game is touched. Not kept:
  * corpses, projectiles, breath, being knocked down, weather. */
@@ -21,7 +21,7 @@ static void savePath(int slot, const char *ext, char *out, size_t n) {
 }
 
 int saveUsed(int slot) {
-    char path[256];
+    char path[1024];
     savePath(slot, "sav", path, sizeof(path));
     FILE *f = fopen(path, "r");
     if (f) fclose(f);
@@ -31,7 +31,7 @@ int saveUsed(int slot) {
 /* written aside and renamed: a failure leaves the old save as it was */
 int saveGame(int slot, double playTime) {
     if (state != ST_PLAY) return 0;
-    char path[256], tmp[256], date[32] = "";
+    char path[1024], tmp[1024], date[32] = "";
     savePath(slot, "sav", path, sizeof(path));
     savePath(slot, "tmp", tmp, sizeof(tmp));
     FILE *f = fopen(tmp, "w");
@@ -62,7 +62,7 @@ static int inMap(float x, float z) { return x > 0 && z > 0 && x < MAPW * T && z 
 
 /* 1 = complete and sensible */
 static int readSnap(int slot, Snap *s) {
-    char path[256], line[128];
+    char path[1024], line[128];
     savePath(slot, "sav", path, sizeof(path));
     FILE *f = fopen(path, "r");
     if (!f) return 0;
@@ -134,7 +134,7 @@ int loadGame(int slot, double *playTime) {
 const char *saveLabel(int slot) {
     static char out[64];
     static Snap s;
-    char path[256], line[128], date[32] = "";
+    char path[1024], line[128], date[32] = "";
     if (!saveUsed(slot)) snprintf(out, sizeof(out), "%d  EMPTY", slot + 1);
     else if (!readSnap(slot, &s)) snprintf(out, sizeof(out), "%d  DAMAGED", slot + 1);
     else {

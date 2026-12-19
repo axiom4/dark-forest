@@ -144,7 +144,7 @@ void settingsLoad(const char *path) {
 
 /* written aside and renamed: a crash or a full disk leaves the old file as it was */
 void settingsSave(const char *path) {
-    char tmp[256];
+    char tmp[1024];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     FILE *f = fd < 0 ? 0 : fdopen(fd, "w");
