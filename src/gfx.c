@@ -652,11 +652,12 @@ int gfxSelect(const char *name) { const GfxBE *b = gfxByName(name); if (b) chose
 SDL_WindowFlags gfxWindowFlags(void) { return chosen->windowFlags; }
 void gfxPreWindow(int samples) { chosen->preWindow(samples); }
 const GfxBE *gfxBackend(void) { return chosen; }
-void gfxAttach(SDL_Window *win) {
+int gfxAttach(SDL_Window *win) {
     be = chosen;
-    if (!be->init(win)) { fprintf(stderr, "gfx: %s backend failed\n", be->name); exit(1); }
+    if (!be->init(win)) { fprintf(stderr, "gfx: %s backend failed\n", be->name); return 0; }
     SDL_GetWindowSizeInPixels(win, &RS.vp[2], &RS.vp[3]);
     gfxInit();
+    return 1;
 }
 void gfxInit(void) {
     memset(&G, 0, sizeof(G));

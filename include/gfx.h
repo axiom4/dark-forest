@@ -216,7 +216,7 @@ void gfxCopyTexSubImage2D(GLenum target, GLint level, GLint xo, GLint yo, GLint 
 void gfxGenerateMipmap(GLenum target);
 void gfxPixelStorei(GLenum pname, GLint v);
 
-void gfxAttach(SDL_Window *win);                   /* after the window exists */
+int gfxAttach(SDL_Window *win);                    /* after the window exists */
 
 /* uniforms of the game's own programs (the program must be the one in use) */
 GLint gfxUniformLoc(GLuint prog, const char *name);

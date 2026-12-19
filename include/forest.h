@@ -507,6 +507,7 @@ extern const int WINRES[NWIN][2], FSH[NFS];
 typedef struct {
     int winRes, fsRes, fullscreen;                 /* indices into WINRES / FSH */
     int bloom, shaders, reflections, fog, blending; /* 0 / 1 */
+    int backend;                                   /* renderer: 0 = platform default, 1 = opengl, 2 = gpu (needs a restart) */
     int msaa;                                      /* antialiasing: off, 2x, 4x, 8x (needs a restart) */
     int brightness;                                /* 5..20, tens of percent (10 = as designed) */
     int fov;                                       /* 12..20, vertical field of view / 5 degrees */
@@ -521,7 +522,7 @@ extern Settings cfg;
 #define NSLOTS 5            /* save slots */
 enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND,
        SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
-       SET_SENS, SET_INVERT, SET_WEATHER, SET_DIFFICULTY, SET_GOD, SET_N,
+       SET_SENS, SET_INVERT, SET_WEATHER, SET_DIFFICULTY, SET_GOD, SET_BACKEND, SET_N,
        ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK, ACT_EXIT,
        ACT_SLOT, ACT_SLOT_LAST = ACT_SLOT + NSLOTS - 1,
        GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, GO_SAVE, GO_LOAD, ITEM_N };

@@ -14,6 +14,9 @@
 #include <SDL3/SDL_main.h>           /* the activity calls SDL_main */
 #endif
 #include <unistd.h>
+#ifdef _WIN32
+#include <process.h>
+#endif
 
 int screenW = 960, screenH = 600, winW = 960, winH = 600;
 
@@ -108,7 +111,7 @@ static void upscale(void) {
     gfxEnable(GL_DEPTH_TEST);
 }
 
-static int running = 1, paused;
+static int running = 1, paused, restart;      /* restart: relaunch after the loop (renderer changed) */
 
 /* ---- the frame ---------------------------------------------------------- */
 int stereo;
@@ -328,6 +331,7 @@ static void menuChange(SDL_Window *win, int item, int dir) {
     else {
         if (item == SET_VSYNC) gfxVsync(cfg.vsync);
         settingsSave(CFG);
+        if (item == SET_BACKEND) { restart = 1; running = 0; }      /* the renderer is fixed when the window is created */
     }
     sfxClick();                                 /* lets you hear the new volume */
 }
@@ -465,6 +469,7 @@ int main(int argc, char **argv) {
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
     inputInit();
     const char *backend = getenv("FOREST_BACKEND");              /* opengl or gpu (Metal / Vulkan through SDL GPU); default: gpu on macOS and iOS, opengl elsewhere */
+    if (!backend) backend = cfg.backend == 1 ? "opengl" : cfg.backend == 2 ? "gpu" : NULL;     /* chosen in the menu */
 #if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_MACOS)
     if (!backend) backend = "gpu";                                /* iOS: OpenGL ES is deprecated. macOS: OpenGL runs on top of Metal, slower and with hitches */
 #endif
@@ -480,7 +485,10 @@ int main(int argc, char **argv) {
     }
     if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-    gfxAttach(win);                                                /* context or device, shaders */
+    if (!gfxAttach(win)) {                                         /* context or device, shaders */
+        if (cfg.backend) { cfg.backend = 0; settingsSave(CFG); fprintf(stderr, "renderer reset to the default: start again\n"); }
+        return 1;
+    }
     gfxVsync(cfg.vsync);
 #ifdef QUEST
     if (!xrStart()) {
@@ -710,5 +718,14 @@ int main(int argc, char **argv) {
 
     if (audioStream) SDL_DestroyAudioStream(audioStream);
     SDL_Quit();
+    if (restart) {
+        char *self[] = {argv[0], NULL};
+#ifdef _WIN32
+        _execv(argv[0], (const char *const *)self);
+#else
+        execv(argv[0], self);
+#endif
+        fprintf(stderr, "restart failed: start the game again\n");
+    }
     return 0;
 }

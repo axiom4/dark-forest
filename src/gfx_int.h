@@ -56,5 +56,5 @@ extern const GfxBE gfxGPU;
 void gfxChoose(const GfxBE *be);
 const GfxBE *gfxByName(const char *name);   /* "opengl", "gpu"; NULL if unknown */
 const GfxBE *gfxBackend(void);
-void gfxAttach(SDL_Window *win);       /* after the window exists: init the backend (replaces gfxInit's argument) */
+int gfxAttach(SDL_Window *win);       /* after the window exists: init the backend (replaces gfxInit's argument) */
 #endif

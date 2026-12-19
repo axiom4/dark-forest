@@ -46,6 +46,7 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [SET_WEATHER]  = {NULL,          "WEATHER",           &weatherForce,   -1, WX_N - 1},
     [SET_DIFFICULTY] = {"difficulty", "DIFFICULTY",      &cfg.difficulty,  0, 2},
     [SET_GOD]      = {"god",         "GOD MODE",          &cfg.god,         0, 1},
+    [SET_BACKEND]  = {"backend",     "RENDERER (RESTARTS)", &cfg.backend,   0, 2},
     [ACT_PLAY]     = {NULL, "PLAY", NULL, 0, 0},
     [ACT_RESUME]   = {NULL, "RESUME", NULL, 0, 0},
     [ACT_RESTART]  = {NULL, "RESTART LEVEL", NULL, 0, 0},
@@ -79,7 +80,11 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_VIDEO]    = {8, {SET_DISPLAY, SET_RES, SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT,
                          SET_SHOWFPS, ACT_BACK}},
 #endif
+#ifdef MOBILE
     [PG_EFFECTS]  = {7, {SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, ACT_BACK}},
+#else
+    [PG_EFFECTS]  = {8, {SET_BACKEND, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, ACT_BACK}},
+#endif
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
     [PG_GAME]     = {4, {SET_DIFFICULTY, SET_GOD, SET_WEATHER, ACT_BACK}},
@@ -161,7 +166,7 @@ void settingsChange(int row, int dir) {
     }
     if (row < 0 || row >= SET_N) return;
     int *v = ROWS[row].v, min = ROWS[row].min, max = ROWS[row].max;
-    int wrap = max - min == 1 || row == SET_WEATHER || row == SET_MSAA || row == SET_LIMIT || row == SET_DIFFICULTY;
+    int wrap = max - min == 1 || row == SET_WEATHER || row == SET_MSAA || row == SET_BACKEND || row == SET_LIMIT || row == SET_DIFFICULTY;
     *v += dir;
     if (*v < min) *v = wrap ? max : min;
     if (*v > max) *v = wrap ? min : max;
@@ -182,6 +187,9 @@ void settingsValue(int row, char *out, size_t n) {
     } else if (row == SET_MSAA) {
         static const char *const MSAA[4] = {"OFF", "2X", "4X", "8X"};
         snprintf(out, n, "%s", MSAA[cfg.msaa]);
+    } else if (row == SET_BACKEND) {
+        static const char *const BE[3] = {"AUTO", "OPENGL", "GPU"};
+        snprintf(out, n, "%s", BE[cfg.backend]);
     } else if (row == SET_BRIGHT) snprintf(out, n, "%d%%", cfg.brightness * 10);
     else if (row == SET_FOV) snprintf(out, n, "%d", cfg.fov * 5);
     else if (row == SET_LIMIT) {
