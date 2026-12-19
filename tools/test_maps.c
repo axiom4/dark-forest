@@ -7,6 +7,20 @@
 #include "forest.h"
 #include "stubs.h"
 
+/* checked on macOS (clang) and Linux (gcc); a map edited on purpose changes its value: take the new one from the line printed below */
+static const unsigned FOREST[] = {0x9528e73d, 0xd76d787b, 0xaf6cccbe, 0x2cb91c41, 0x1b307a2e, 0x5e18e4b4, 0x8964cf8a};
+
+/* the forest is drawn with the game's own random numbers: it must come out the same with every compiler and on every
+   platform (Windows once gave a 15-bit rand() and a different, clumped forest). Positions to 10 cm. */
+static unsigned propHash(void) {
+    unsigned h = 2166136261u;
+    for (int i = 0; i < nprop; i++) {
+        int v[5] = {props[i].type, props[i].var, (int)(props[i].x * 10), (int)(props[i].z * 10), (int)(props[i].s * 10)};
+        for (int k = 0; k < 5; k++) h = (h ^ (unsigned)v[k]) * 16777619u;
+    }
+    return h;
+}
+
 int main(void) {
     int files = 0;
     char path[64];
@@ -25,7 +39,8 @@ int main(void) {
             assert(after - before == (int)strlen(w));
             horde++; assert(soulsLeft() == total); horde--;
         }
-        printf("map %02d: %d hordes\n", level + 1, horde);
+        printf("map %02d: %d hordes, forest %08x (%d props)\n", level + 1, horde, propHash(), nprop);
+        if (level < (int)(sizeof FOREST / sizeof *FOREST)) assert(propHash() == FOREST[level]);
         horde = 0;
     }
     /* the arrow: nearest living monster, seen from where the player looks */
