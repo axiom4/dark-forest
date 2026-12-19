@@ -26,6 +26,7 @@ static GLuint vboImm, vboIdx, curProg;
 static RState applied;
 
 static void glPre(int samples) {
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);                   /* SDL asks for 16 by default: shadows and footprints (1-3 cm over the ground) sink into it on Windows */
     SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);                    /* the stereo HUD panel is copied from the screen with its alpha */
 #ifdef GLES
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
