@@ -542,7 +542,8 @@ static void buildDecor(void) {
             } else if (r < 0.15f) {
                 gfxPushMatrix(); place(x, z, rndf() * 360, 1.0f); gfxMeshDraw(L_bones); gfxPopMatrix();
             } else if (r < 0.35f) {
-                gfxPushMatrix(); place(x, z, rndf() * 360, 0.15f + rndf() * 0.2f);
+                float rot = rndf() * 360, sc = 0.15f + rndf() * 0.2f;      /* not both in the arguments: the order depends on the compiler */
+                gfxPushMatrix(); place(x, z, rot, sc);
                 gfxMeshDraw(L_pebble); gfxPopMatrix();
             }
         }

@@ -265,18 +265,20 @@ static void spawnProps(void) {
                 if (ed > 3) continue;
                 int n = ed == 1 ? 3 : 1;
                 for (int k = 0; k < n; k++) {
-                    Prop *p = addProp(rndf() < 0.65f ? PR_PINE : PR_DEAD,
-                                      x0 + rndf() * T, z0 + rndf() * T, 0,
-                                      0.8f + rndf() * 0.6f);
-                    (void)p;
+                    /* one draw per statement: the order of evaluation of arguments differs between compilers (Mac / Windows forests) */
+                    int type = rndf() < 0.65f ? PR_PINE : PR_DEAD;
+                    float px = x0 + rndf() * T, pz = z0 + rndf() * T, ps = 0.8f + rndf() * 0.6f;
+                    addProp(type, px, pz, 0, ps);
                 }
                 continue;
             }
             switch (c) {
             case 'T': addProp(PR_PINE, jx, jz, 0.55f, 0.9f + rndf() * 0.4f); break;
             case 't': addProp(PR_DEAD, jx, jz, 0.45f, 0.8f + rndf() * 0.5f); break;
-            case 'g': addProp(PR_GRAVE, x0 + T / 2 + (rndf() - 0.5f) * 0.8f,
-                              z0 + T / 2 + (rndf() - 0.5f) * 0.8f, 0.5f, 1.0f); break;
+            case 'g': {
+                float gx = x0 + T / 2 + (rndf() - 0.5f) * 0.8f, gz = z0 + T / 2 + (rndf() - 0.5f) * 0.8f;
+                addProp(PR_GRAVE, gx, gz, 0.5f, 1.0f); break;
+            }
             case 'O': addProp(PR_ROCK, jx, jz, 1.1f, 0.8f + rndf() * 0.5f); break;
             case 'L': addProp(PR_LANTERN, jx, jz, 0.25f, 1.0f); break;
             case 'x': portalX = x0 + T / 2; portalZ = z0 + T / 2; break;
