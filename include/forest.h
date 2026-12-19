@@ -366,6 +366,8 @@ int inputPadConnected(void);
 int inputAction(const SDL_Event *ev, int inMenu);        /* one event → one IA_ (or IA_NONE) */
 void inputMove(PlayerInput *in);                         /* held keys and sticks, once per frame */
 void inputLook(float dt, float *dyaw, float *dpitch);    /* right stick */
+int singleAcquire(void);                                   /* 0: the game is already running (single.c) */
+void singleRelease(void);                                  /* before relaunching ourselves */
 int mouseAbsolute(void);                                 /* VM: no relative mouse motion, read cursor steps (mouse.c) */
 void mouseLook(SDL_Window *win, float dt, float k, float *dyaw, float *dpitch);   /* VM: turn by the cursor distance from the centre */
 void mouseAdd(float dx, float dy);                       /* VM: cursor steps in... */

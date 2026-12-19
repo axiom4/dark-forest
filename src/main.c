@@ -434,6 +434,7 @@ int main(int argc, char **argv) {
     const char *base = SDL_GetBasePath();
     if (base && chdir(base)) perror(base);
 #endif
+    if (!singleAcquire()) return 0;
     settingsLoad("video.cfg");                       /* the old name: keeps the choices of those who have it */
     settingsLoad(CFG);
     int arg = 1;
@@ -741,6 +742,7 @@ int main(int argc, char **argv) {
     if (audioStream) SDL_DestroyAudioStream(audioStream);
     SDL_Quit();
     if (restart) {
+        singleRelease();
         char *self[] = {argv[0], NULL};
 #ifdef _WIN32
         _execv(argv[0], (const char *const *)self);
