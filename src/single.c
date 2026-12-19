@@ -1,7 +1,9 @@
 /* SINGLE — one copy of the game at a time (desktop only). The OS drops the lock if the game dies. */
 #include "forest.h"
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 static HANDLE mutex;
 #elif !defined(MOBILE)
