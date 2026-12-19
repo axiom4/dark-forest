@@ -366,6 +366,7 @@ int inputPadConnected(void);
 int inputAction(const SDL_Event *ev, int inMenu);        /* one event → one IA_ (or IA_NONE) */
 void inputMove(PlayerInput *in);                         /* held keys and sticks, once per frame */
 void inputLook(float dt, float *dyaw, float *dpitch);    /* right stick */
+int mouseAbsolute(void);                                 /* VM: no relative mouse motion, read cursor steps (mouse.c) */
 void inputRumble(float strength, int ms);                /* 0..1; no pad: nothing */
 /* touch.c — phones and tablets: floating stick, drag to look, round buttons */
 void touchInit(void);

@@ -565,6 +565,7 @@ int main(int argc, char **argv) {
     gfxClearColor(0.05f, 0.08f, 0.10f, 1);
 
     menuReset(PG_TITLE);
+    int absMouse = mouseAbsolute();
     int captured = -1;                          /* mouse captured while playing, free in the menus */
 
     Uint64 lastPc = SDL_GetPerformanceCounter();
@@ -644,7 +645,7 @@ int main(int argc, char **argv) {
         if (captured == inMenu || captured < 0) {
             captured = !inMenu;
 #ifndef MOBILE
-            SDL_SetWindowRelativeMouseMode(win, captured);
+            SDL_SetWindowRelativeMouseMode(win, captured && !absMouse);
             if (captured) SDL_HideCursor(); else SDL_ShowCursor();
 #endif
         }
