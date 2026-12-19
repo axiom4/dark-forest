@@ -60,6 +60,10 @@ models: | build
 	$(CC) -O2 -Wall -Wextra -Iinclude tools/gen_hands.c -o build/gen_hands -lm && ./build/gen_hands
 	python3 tools/gen_grasp_hand.py
 
+# Windows from any host with Docker: dist/windows/ (exe + DLLs + assets)
+windows:
+	./tools/build_windows.sh
+
 # macOS: DarkForest.app with assets, icon and its own copy of SDL3
 SDLLIB = $(shell otool -L $(BIN) 2>/dev/null | awk '/libSDL3/{print $$1}')
 app: $(BIN)
@@ -75,7 +79,7 @@ app: $(BIN)
 	codesign --force --deep -s - DarkForest.app
 
 clean:
-	rm -rf build dark-forest dark-forest.exe DarkForest.app
+	rm -rf build dark-forest dark-forest.exe DarkForest.app dist
 
 # physics and OBJ reader test, without a window
 test: | build
@@ -103,7 +107,7 @@ audio: | build
 	$(CC) $(CFLAGS) -Itools tools/export_audio.c -o build/export_audio -lm $(TESTLIBS)
 	./build/export_audio assets/audio
 
-.PHONY: models all run clean test audio
+.PHONY: windows models all run clean test audio
 
 -include $(DEP)
 shaders:

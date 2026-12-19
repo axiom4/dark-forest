@@ -42,3 +42,4 @@ android/build/
 android/local.properties
 .vscode
 /DarkForest.app
+/dist

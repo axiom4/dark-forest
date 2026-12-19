@@ -49,6 +49,9 @@ make CC=x86_64-w64-mingw32-gcc
 To distribute the Windows build, ship `SDL3.dll`, `zlib1.dll` and the `assets/`
 folder next to `dark-forest.exe`.
 
+From any machine with Docker, `make windows` does the whole cross-build and puts the
+ready-to-copy folder in `dist/windows/`.
+
 ### Graphics backend
 
 The default is the SDL3 GPU backend (Metal) on macOS and iOS, OpenGL elsewhere. To pick one explicitly (`opengl` or `gpu`; `gpu` is Metal on macOS, Vulkan elsewhere), run:
