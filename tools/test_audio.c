@@ -202,6 +202,17 @@ int main(void) {
     int sw = 0;
     for (int k = 0; k < NVOICE; k++) sw += voices[k].active;
     if (after != sw || before <= after) { printf("audio: wrong reload stop (%d before, %d after, weapon switch %d)\n", before, after, sw); return 1; }
+    /* a WAV whose chunk size is close to 4 GB: refused, and the walk must end (on Windows `long` wrapped and looped) */
+    {
+        unsigned char w[64] = "RIFF\0\0\0\0WAVEfmt \x10\0\0\0\1\0\1\0\x44\xac\0\0\x88\x58\1\0\2\0\x10\0JUNK\xf0\xff\xff\xff";
+        FILE *f = fopen("build/bad.wav", "wb");
+        fwrite(w, 1, 48, f); fwrite(w, 1, 16, f);                      /* some bytes after the huge chunk header */
+        fclose(f);
+        Smp bad;
+        memset(&bad, 0, sizeof bad);
+        if (wavLoad("build/bad.wav", &bad)) { printf("audio: a huge chunk was accepted\n"); return 1; }
+        remove("build/bad.wav");
+    }
     printf("audio: ok\n");
     return 0;
 }

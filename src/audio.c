@@ -62,10 +62,10 @@ static int wavLoad(const char *path, Smp *s) {
     int ok = b && fread(b, 1, (size_t)len, f) == (size_t)len && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WAVE", 4);
     fclose(f);
     int ch = 0, fmt = 0;
-    for (long at = 12; ok && at + 8 <= len;) {
+    for (int64_t at = 12; ok && at + 8 <= len;) {      /* 64 bits: a chunk size near 4 GB must not wrap `at` back (long is 32-bit on Windows) */
         uint32_t sz = rd32(b + at + 4);
-        long body = at + 8, avail = len - body;
-        if (!memcmp(b + at, "fmt ", 4) && sz >= 16 && (long)sz <= avail) {
+        int64_t body = at + 8, avail = len - body;
+        if (!memcmp(b + at, "fmt ", 4) && sz >= 16 && (int64_t)sz <= avail) {
             ch = rd16(b + body + 2);
             fmt = rd16(b + body) == 1 && rd16(b + body + 14) == 16 && rd32(b + body + 4) == (uint32_t)SR && (ch == 1 || ch == 2);
         } else if (!memcmp(b + at, "data", 4)) {
