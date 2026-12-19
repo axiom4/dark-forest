@@ -67,6 +67,10 @@ int objParse(const char *path, ObjMesh *o) {
     int np = 0, nt = 0, nn = 0, cp = 0, ct = 0, cn = 0, cv = 0, cm = 0, cg = 0, cgn = 0, cur = -1, curg = -1;
     char line[4096];                          /* 64 "v/t/n" vertices of 7 digits fit comfortably */
     while (fgets(line, sizeof(line), f)) {
+        if (!strchr(line, '\n')) {                 /* longer than the buffer: drop the rest, it is not a new line */
+            int ch;
+            while ((ch = fgetc(f)) != '\n' && ch != EOF) {}
+        }
         if (line[0] == 'v' && line[1] == ' ') {
             if (!grow((void **)&VP, &cp, np, 6 * sizeof(float))) break;
             float *q = VP + np * 6;
