@@ -24,7 +24,7 @@ else ifneq (,$(findstring mingw,$(TARGET)))
   EXE     = .exe
   SAN     =
   GL      = -lopengl32
-  LIBS    = -lmingw32 -lSDL3 $(GL) -lm -lz -static-libgcc
+  LIBS    = -lmingw32 -lSDL3 $(GL) -lm -lz -static-libgcc -mwindows   # GUI app: no console window (SDL_main.h supplies WinMain)
 else
   GL      = -lGL
   LIBS    = -lSDL3 $(GL) -lm -lz
