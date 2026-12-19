@@ -14,6 +14,9 @@
 #include <SDL3/SDL_main.h>           /* the activity calls SDL_main */
 #endif
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #ifdef _WIN32
 #include <process.h>
 #endif
@@ -425,6 +428,20 @@ static void restartRun(void) {
 
 int main(int argc, char **argv) {
     srand(12345);
+    /* the full path of this program, taken before the chdir below: the renderer-change relaunch needs it */
+    char self0[4096];
+    snprintf(self0, sizeof self0, "%s", argv[0]);
+#ifdef _WIN32
+    if (!_fullpath(self0, argv[0], sizeof self0)) snprintf(self0, sizeof self0, "%s", argv[0]);
+#elif !defined(MOBILE)
+    { char r[4096]; ssize_t n = readlink("/proc/self/exe", r, sizeof r - 1);       /* Linux: right even when started through the PATH */
+      if (n > 0) { r[n] = 0; snprintf(self0, sizeof self0, "%s", r); }
+      else if (strchr(argv[0], '/') && realpath(argv[0], r)) snprintf(self0, sizeof self0, "%s", r);
+#ifdef __APPLE__
+      else { uint32_t sz = sizeof r; char t[4096]; if (!_NSGetExecutablePath(t, &sz) && realpath(t, r)) snprintf(self0, sizeof self0, "%s", r); }   /* started through the PATH */
+#endif
+    }
+#endif
     /* assets and settings.cfg are relative: start from the binary's folder, from Finder too */
 #if defined(SDL_PLATFORM_ANDROID)
     if (!androidAssets()) return 1;
@@ -743,11 +760,11 @@ int main(int argc, char **argv) {
     SDL_Quit();
     if (restart) {
         singleRelease();
-        char *self[] = {argv[0], NULL};
+        char *self[] = {self0, NULL};
 #ifdef _WIN32
-        _execv(argv[0], (const char *const *)self);
+        _execv(self0, (const char *const *)self);
 #else
-        execv(argv[0], self);
+        execv(self0, self);
 #endif
         fprintf(stderr, "restart failed: start the game again\n");
     }
