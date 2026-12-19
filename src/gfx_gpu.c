@@ -13,7 +13,7 @@
 #include <stddef.h>
 
 #define MAXTEX 256
-#define MAXPIPE 192
+#define MAXPIPE 1024            /* the warm-up alone fills ~190; once full, every draw would create (and leak) a pipeline */
 #define MAXMESH 4096
 #define MAXPROG 16
 #define MAXENT 64
@@ -525,6 +525,7 @@ static SDL_GPUGraphicsPipeline *pipeFor(const Op *o) {
     SDL_GPUGraphicsPipeline *gp = SDL_CreateGPUGraphicsPipeline(dev, &pi);
     if (!gp) fprintf(stderr, "gpu: pipeline (%s): %s\n", p->name, SDL_GetError());
     if (npipes < MAXPIPE) { pipes[npipes].k = k; pipes[npipes].p = gp; npipes++; }
+    else fprintf(stderr, "gpu: pipeline cache full (%d): raise MAXPIPE\n", MAXPIPE);
     return gp;
 }
 
