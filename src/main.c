@@ -629,10 +629,13 @@ int main(int argc, char **argv) {
             }
             if (ev.type == SDL_EVENT_MOUSE_MOTION && ev.motion.which != SDL_TOUCH_MOUSEID && state == ST_PLAY && !heldDog()) {   /* with the dog on top you are pinned: the view stays on the dog */
                 float k = 0.00025f * cfg.sensitivity;
-                playerYaw -= ev.motion.xrel * k;
-                pitch += ev.motion.yrel * (cfg.invertY ? -k : k);
-                if (pitch > 1.5f) pitch = 1.5f;
-                if (pitch < -1.5f) pitch = -1.5f;
+                if (absMouse) mouseAdd(ev.motion.xrel, ev.motion.yrel);      /* applied smoothed, below */
+                else {
+                    playerYaw -= ev.motion.xrel * k;
+                    pitch += ev.motion.yrel * (cfg.invertY ? -k : k);
+                    if (pitch > 1.5f) pitch = 1.5f;
+                    if (pitch < -1.5f) pitch = -1.5f;
+                }
             }
         }
 
@@ -646,7 +649,7 @@ int main(int argc, char **argv) {
             captured = !inMenu;
 #ifndef MOBILE
             SDL_SetWindowRelativeMouseMode(win, captured && !absMouse);
-            if (captured) SDL_HideCursor(); else SDL_ShowCursor();
+            if (captured && !absMouse) SDL_HideCursor(); else SDL_ShowCursor();   /* in a VM the cursor is the stick: keep it visible */
 #endif
         }
         if (inMenu) touchReset();
@@ -668,6 +671,13 @@ int main(int argc, char **argv) {
         if (state == ST_PLAY && !paused) {
             float dyaw, dpitch;
             inputLook(dt, &dyaw, &dpitch);                     /* right stick */
+            if (absMouse) {
+                float my, mp;
+                float k = 0.00025f * cfg.sensitivity, sx, sy;
+                mouseLook(win, dt, k, &my, &mp);
+                mouseTake(dt, &sx, &sy);
+                dyaw += my - sx * k; dpitch += (cfg.invertY ? -mp : mp) + sy * (cfg.invertY ? -k : k);
+            }
             if (!heldDog()) { playerYaw += dyaw; pitch = fmaxf(-1.5f, fminf(1.5f, pitch + dpitch)); }
             levelTime += dt;
             updatePlayer(dt, &in);
