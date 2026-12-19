@@ -2,6 +2,7 @@
 """App icon: night forest, moon, pines, two eyes. Draws it and writes the files the stores want.
    python3 tools/make_icon.py   (needs Pillow)
    iOS:     ios/Assets.xcassets/AppIcon.appiconset/icon.png  (1024, opaque)
+   desktop: assets/icon/icon.png (window), icon.ico (Windows exe), icon.icns (macOS bundle)
    Android: android/app/src/main/res/mipmap-*/ic_launcher_{background,foreground}.png (adaptive icon layers)"""
 import os, random
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -80,4 +81,9 @@ for name, px_ in [("mdpi", 108), ("hdpi", 162), ("xhdpi", 216), ("xxhdpi", 324),
     d = os.path.join(ROOT, "android/app/src/main/res/mipmap-" + name)
     save(bg.convert("RGB"), os.path.join(d, "ic_launcher_background.png"), px_)
     save(fg, os.path.join(d, "ic_launcher_foreground.png"), px_)
+# desktop: window icon (png), Windows .ico, macOS .icns (for a .app bundle: Info.plist CFBundleIconFile)
+big = full.convert("RGBA")
+save(big, os.path.join(ROOT, "assets/icon/icon.png"), 256)
+big.resize((256, 256), Image.LANCZOS).save(os.path.join(ROOT, "assets/icon/icon.ico"), sizes=[(s, s) for s in (16, 32, 48, 64, 128, 256)])
+big.resize((1024, 1024), Image.LANCZOS).save(os.path.join(ROOT, "assets/icon/icon.icns"))
 print("icons written")

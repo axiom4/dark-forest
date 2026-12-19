@@ -38,6 +38,12 @@ DEP     = $(patsubst src/%.c,$(O)/%.d,$(SRC))
 
 all: $(BIN)
 
+ifneq (,$(findstring mingw,$(TARGET)))        # the icon of the .exe
+OBJ += $(O)/icon.o
+$(O)/icon.o: assets/icon.rc assets/icon/icon.ico | $(O)
+	$(subst gcc,windres,$(CC)) $< -o $@
+endif
+
 $(BIN): $(OBJ)
 	$(CC) $(OBJ) -o $@ $(LDFLAGS) $(LIBS)
 
@@ -54,8 +60,9 @@ models: | build
 	$(CC) -O2 -Wall -Wextra -Iinclude tools/gen_hands.c -o build/gen_hands -lm && ./build/gen_hands
 	python3 tools/gen_grasp_hand.py
 
+
 clean:
-	rm -rf build dark-forest dark-forest.exe
+	rm -rf build dark-forest dark-forest.exe DarkForest.app
 
 # physics and OBJ reader test, without a window
 test: | build

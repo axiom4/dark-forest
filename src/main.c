@@ -65,6 +65,15 @@ static void applyVideo(SDL_Window *win) {
         SDL_SyncWindow(win);
         SDL_SetWindowSize(win, WINRES[cfg.winRes][0], WINRES[cfg.winRes][1]);
         SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+#if !defined(MOBILE) && !defined(QUEST)
+    int iw, ih;                                                    /* Dock (macOS) and title bar (Windows); the .exe has its own icon resource */
+    uint8_t *ipx = pngLoad("assets/icon/icon.png", &iw, &ih);
+    if (ipx) {
+        SDL_Surface *is = SDL_CreateSurfaceFrom(iw, ih, SDL_PIXELFORMAT_RGBA32, ipx, iw * 4);
+        if (is) { SDL_SetWindowIcon(win, is); SDL_DestroySurface(is); }
+        free(ipx);
+    }
+#endif
     }
     syncSize(win);
     settingsSave(CFG);
