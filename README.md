@@ -52,6 +52,9 @@ folder next to `dark-forest.exe`.
 From any machine with Docker, `make windows` does the whole cross-build and puts the
 ready-to-copy folder in `dist/windows/`.
 
+The other platforms have the same kind of target, with the output in `dist/`: `make linux` (Docker),
+`make android` and `make quest` (APKs, see below), `make ios` (simulator build, see below), `make app` (macOS bundle); `make bundles` builds all of them.
+
 ### Graphics backend
 
 The default is the SDL3 GPU backend (Metal) on macOS and iOS, OpenGL elsewhere. To pick one explicitly (`opengl` or `gpu`; `gpu` is Metal on macOS, Vulkan elsewhere), run:

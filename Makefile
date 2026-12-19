@@ -64,6 +64,28 @@ models: | build
 windows:
 	./tools/build_windows.sh
 
+# Other platforms (output in dist/): linux needs Docker; android, quest and ios need the toolchains of the README
+linux:
+	./tools/build_linux.sh
+
+android:
+	android/build.sh assembleMobileDebug
+	mkdir -p dist/android && cp android/app/build/outputs/apk/mobile/debug/app-mobile-debug.apk dist/android/
+
+quest:
+	android/build.sh assembleQuestDebug
+	mkdir -p dist/quest && cp android/app/build/outputs/apk/quest/debug/app-quest-debug.apk dist/quest/
+
+ios:                          # simulator build, unsigned; for a device see the README
+	cmake -S ios -B build/ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64
+	cmake --build build/ios --config Debug -- CODE_SIGNING_ALLOWED=NO
+	mkdir -p dist/ios && rm -rf dist/ios/darkforest.app && cp -R build/ios/Debug-iphonesimulator/darkforest.app dist/ios/
+
+# every bundle: macOS .app, Windows, Linux, Android, Quest, iOS (slow: ~15 min; `make -k bundles` goes on after a failure)
+bundles: app windows linux android quest ios
+	mkdir -p dist/macos && rm -rf dist/macos/DarkForest.app && cp -R DarkForest.app dist/macos/
+	@echo "bundles in dist/: macos windows linux android quest ios"
+
 # macOS: DarkForest.app with assets, icon and its own copy of SDL3
 SDLLIB = $(shell otool -L $(BIN) 2>/dev/null | awk '/libSDL3/{print $$1}')
 app: $(BIN)
@@ -107,7 +129,7 @@ audio: | build
 	$(CC) $(CFLAGS) -Itools tools/export_audio.c -o build/export_audio -lm $(TESTLIBS)
 	./build/export_audio assets/audio
 
-.PHONY: windows models all run clean test audio
+.PHONY: bundles app linux android quest ios windows models all run clean test audio
 
 -include $(DEP)
 shaders:
