@@ -1,7 +1,8 @@
 # Dark Forest
 
-A first-person horror shooter in a haunted forest, written in C with SDL2 and
-OpenGL 3.3 core (all graphics calls go through src/gfx.c). Free the souls and find the portal.
+A first-person horror shooter in a haunted forest, written in C with SDL3.
+All graphics calls go through src/gfx.c, which drives one of two backends: OpenGL 3.3 core (OpenGL ES 3.0 on
+Android) or the SDL3 GPU API (Metal, Vulkan). It also runs on the Meta Quest 3 in VR. Free the souls and find the portal.
 
 - Seven levels, from the Path of Crows to the Heart of the Forest
 - Monster hordes in every level
@@ -20,33 +21,109 @@ project root.
 ### macOS
 
 ```sh
-brew install sdl2
+brew install sdl3
 make run
 ```
 
 ### Linux (Debian/Ubuntu)
 
 ```sh
-sudo apt install build-essential libsdl2-dev libgl-dev zlib1g-dev
+sudo apt install build-essential libsdl3-dev libgl-dev zlib1g-dev
 make run
 ```
 
 ### Windows (MSYS2 MINGW64 shell)
 
 ```sh
-pacman -S make mingw-w64-x86_64-{gcc,SDL2,zlib}
+pacman -S make mingw-w64-x86_64-{gcc,SDL3,zlib}
 make
 ./dark-forest.exe
 ```
 
-To cross-compile, with the mingw-w64 builds of SDL2 and zlib installed:
+To cross-compile, with the mingw-w64 builds of SDL3 and zlib installed:
 
 ```sh
 make CC=x86_64-w64-mingw32-gcc
 ```
 
-To distribute the Windows build, ship `SDL2.dll`, `zlib1.dll` and the `assets/`
+To distribute the Windows build, ship `SDL3.dll`, `zlib1.dll` and the `assets/`
 folder next to `dark-forest.exe`.
+
+### Graphics backend
+
+The default is the SDL3 GPU backend (Metal) on macOS and iOS, OpenGL elsewhere. To pick one explicitly (`opengl` or `gpu`; `gpu` is Metal on macOS, Vulkan elsewhere), run:
+
+```sh
+FOREST_BACKEND=gpu ./dark-forest
+```
+
+It loads the compiled shaders from `assets/shaders/`, which are checked into the repository. After you change a
+shader in `src/gfx_gl.c`, `src/gfx.c` or `src/world.c`, rebuild them with `make shaders`. That needs `glslang`
+and `spirv-cross` (`brew install glslang spirv-cross`, or your package manager). Direct3D 12 is not supported yet,
+because it needs DXIL shaders.
+
+### Android: phones, tablets and Meta Quest 3
+
+The Gradle project in `android/` has two flavors. Both use OpenGL ES 3.0. You need JDK 21, the Android SDK with
+NDK 28.2.13676358, and the third-party sources in `deps/` (ignored by git):
+
+```sh
+git clone --depth 1 -b release-3.4.22 https://github.com/libsdl-org/SDL deps/SDL
+git clone --depth 1 -b release-1.1.65 https://github.com/KhronosGroup/OpenXR-SDK deps/OpenXR-SDK   # Quest only
+android/build.sh assembleMobileDebug    # phones and tablets (touch), org.darkforest.mobile
+android/build.sh assembleQuestDebug     # Meta Quest 3 (OpenXR, Touch controllers), org.darkforest.quest
+adb install -r android/app/build/outputs/apk/mobile/debug/app-mobile-debug.apk
+```
+
+The first build downloads Gradle and the Android build tools. The game unpacks its assets from the APK into the
+app's storage on first start. The log is in `files/stderr.log`, for example
+`adb shell run-as org.darkforest.mobile cat files/stderr.log`.
+
+The mobile build has been tried on the Android 35 tablet emulator, not on a real device. The Quest build has been
+started on the emulator, which has no OpenXR runtime, and never on a headset.
+
+### iPhone and iPad
+
+CMake makes an Xcode project that draws with Metal (the SDL3 GPU backend). It needs Xcode and `deps/SDL`:
+
+```sh
+cmake -S ios -B build/ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64
+cmake --build build/ios --config Debug -- CODE_SIGNING_ALLOWED=NO
+```
+
+For a device, use `-DCMAKE_OSX_SYSROOT=iphoneos` and your team's ID, with Developer Mode on in the phone's settings:
+
+```sh
+cmake -S ios -B build/ios-device -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64
+xcodebuild -project build/ios-device/darkforest.xcodeproj -scheme darkforest -configuration Debug \
+  -destination 'id=<device id>' -allowProvisioningUpdates DEVELOPMENT_TEAM=<team id> build
+xcrun devicectl device install app --device <device id> build/ios-device/Debug-iphoneos/darkforest.app
+```
+
+(or open the project in Xcode and choose the team under Signing & Capabilities). The first run asks you to trust
+your certificate in Settings > General > VPN & Device Management. It has run on one iPhone, with Metal; the iPad
+is untested. The simulator cannot show the game: SDL refuses Metal there (hardware check), and the OpenGL ES
+fallback is a software renderer too slow to finish a frame.
+
+The app icon is `ios/Assets.xcassets`; Android's is in `android/app/src/main/res/mipmap-*`. Both come from
+`python3 tools/make_icon.py` (needs Pillow), which draws the picture; edit the script to change it.
+
+On the desktop, `FOREST_STEREO=1 ./dark-forest` shows the stereo view side by side, to test the VR rendering
+without a headset.
+
+### Touch controls
+
+On phones and tablets two pads, one per thumb, do everything during play. Nothing is drawn for them until a
+thumb lands: the pad then appears under it and follows it.
+
+- **Left:** drag to walk (past the ring, run); a quick tap jumps.
+- **Right:** drag to look, turning while the stick is held away from the centre like a pad's right stick, at the
+  speed set by the mouse sensitivity option; a quick tap fires.
+
+A row of buttons along the top has RELOAD, NEXT (change weapon), H (the guide) and II (pause). They act when the
+finger lifts on them, so a thumb that slides across one does not press it. Android's back button pauses and goes
+back. The status bar and the controls keep inside the screen's safe area (notch, rounded corners, home bar). The menus work by tapping. Touch screens on the desktop get the same controls; set `FOREST_TOUCH=1` to see
+them with a mouse.
 
 ## Controls
 
@@ -92,21 +169,25 @@ over a used one takes a second press.
 ./dark-forest --weather storm          # clear, fog, rain, storm or snow
 ```
 
-Video and audio settings are saved in `settings.cfg`. Set `FOREST_NOSHADER=1` to disable
-shaders.
+Video and audio settings are saved in `settings.cfg`. Environment variables for
+debugging: `FOREST_BACKEND` (`opengl` or `gpu`), `FOREST_STEREO`, `FOREST_GLERR` and `FOREST_GPUDBG`.
 
 ## Development
 
 ```sh
 make test      # physics, model reader, PNG, weather, audio and settings tests
 make models    # regenerate hands (needs Python 3); props, trees, plants, textures and weapons: Blender, tools/gen_props.py, gen_trees.py, gen_plants.py, gen_hd_textures.py, gen_weapons_blend.py
+make shaders   # rebuild assets/shaders for the GPU backend
+python3 tools/make_icon.py   # redraw the app icons (iOS and Android)
 make clean
 ```
 
 | Folder | Content |
 |--------|---------|
 | `src/`, `include/` | Game code |
-| `assets/` | Maps, models, textures and fonts |
+| `assets/` | Maps, models, textures, fonts, audio and compiled shaders |
+| `android/` | Gradle project: phone/tablet and Quest APKs |
+| `ios/` | CMake project for the iPhone and iPad app, with the icon catalog |
 | `tools/` | Asset generators and tests |
 
 The map format is described in [assets/maps/README.md](assets/maps/README.md).
