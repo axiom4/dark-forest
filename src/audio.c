@@ -65,7 +65,7 @@ static int wavLoad(const char *path, Smp *s) {
     for (long at = 12; ok && at + 8 <= len;) {
         uint32_t sz = rd32(b + at + 4);
         long body = at + 8, avail = len - body;
-        if (!memcmp(b + at, "fmt ", 4) && sz >= 16 && sz <= avail) {
+        if (!memcmp(b + at, "fmt ", 4) && sz >= 16 && (long)sz <= avail) {
             ch = rd16(b + body + 2);
             fmt = rd16(b + body) == 1 && rd16(b + body + 14) == 16 && rd32(b + body + 4) == (uint32_t)SR && (ch == 1 || ch == 2);
         } else if (!memcmp(b + at, "data", 4)) {

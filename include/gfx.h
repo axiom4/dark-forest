@@ -35,10 +35,18 @@
 #ifndef GL_LIGHT0
 #define GL_LIGHT0 0x4000
 #endif
+#ifndef GL_LIGHT1
 #define GL_LIGHT1 (GL_LIGHT0 + 1)
+#endif
+#ifndef GL_LIGHT2
 #define GL_LIGHT2 (GL_LIGHT0 + 2)
+#endif
+#ifndef GL_LIGHT3
 #define GL_LIGHT3 (GL_LIGHT0 + 3)
+#endif
+#ifndef GL_LIGHT4
 #define GL_LIGHT4 (GL_LIGHT0 + 4)
+#endif
 #ifndef GL_QUADS
 #define GL_QUADS 7
 #endif

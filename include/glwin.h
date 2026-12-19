@@ -39,6 +39,7 @@
     X(PFNGLGENBUFFERSPROC, dfglGenBuffers) \
     X(PFNGLGENVERTEXARRAYSPROC, dfglGenVertexArrays) \
     X(PFNGLUNIFORM1FVPROC, dfglUniform1fv) \
+    X(PFNGLUNIFORM2FVPROC, dfglUniform2fv) \
     X(PFNGLUNIFORM3FVPROC, dfglUniform3fv) \
     X(PFNGLUNIFORM4FVPROC, dfglUniform4fv) \
     X(PFNGLUNIFORMMATRIX3FVPROC, dfglUniformMatrix3fv) \
@@ -80,6 +81,7 @@ GL_WIN_FUNCS(X)
 #define glGenBuffers dfglGenBuffers
 #define glGenVertexArrays dfglGenVertexArrays
 #define glUniform1fv dfglUniform1fv
+#define glUniform2fv dfglUniform2fv
 #define glUniform3fv dfglUniform3fv
 #define glUniform4fv dfglUniform4fv
 #define glUniformMatrix3fv dfglUniformMatrix3fv
