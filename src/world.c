@@ -1542,7 +1542,7 @@ void footprint(float x, float z, float fx, float fz, int side, float size, int p
     fx /= l; fz /= l;
     int k = printNext++ % NPRINT;
     prints[k].x = x - fz * o; prints[k].z = z + fx * o;
-    prints[k].fx = fx; prints[k].fz = fz; prints[k].s = size; prints[k].age = 0; prints[k].paw = paw;
+    prints[k].fx = fx; prints[k].fz = fz; prints[k].s = size * 1.6f;   /* bigger than life: a real print is a few pixels */ prints[k].age = 0; prints[k].paw = paw;
 }
 
 static void printQuad(float x, float z, float fx, float fz, float w, float l) {
@@ -1570,7 +1570,7 @@ static void drawPrints(void) {
     for (int k = 0; k < NPRINT; k++) {
         float s = prints[k].s, fx = prints[k].fx, fz = prints[k].fz, x = prints[k].x, z = prints[k].z;
         float dx = x - playerX, dz = z - playerZ, d = sqrtf(dx * dx + dz * dz);
-        float a = (1 - prints[k].age / 120) * wx.snowCover * fminf(1, (30 - d) / 8) * 0.8f;
+        float a = (1 - prints[k].age / 120) * wx.snowCover * fminf(1, (30 - d) / 8) * 1.1f;
         if (s <= 0 || a <= 0) continue;
         gfxColor4f(1, 1, 1, a);
         if (prints[k].paw == 2) {                  /* bird: three thin toes fanned out and one behind */
