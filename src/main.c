@@ -469,10 +469,12 @@ int main(int argc, char **argv) {
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
     inputInit();
     const char *backend = getenv("FOREST_BACKEND");              /* opengl or gpu (Metal / Vulkan through SDL GPU); default: gpu on macOS and iOS, opengl elsewhere */
+    if (cfg.backend == 2 && !gfxGpuOk()) cfg.backend = 0;           /* a saved choice this machine cannot run */
     if (!backend) backend = cfg.backend == 1 ? "opengl" : cfg.backend == 2 ? "gpu" : NULL;     /* chosen in the menu */
 #if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_MACOS)
     if (!backend) backend = "gpu";                                /* iOS: OpenGL ES is deprecated. macOS: OpenGL runs on top of Metal, slower and with hitches */
 #endif
+    if (backend && !strcmp(backend, "gpu") && !gfxGpuOk()) backend = "opengl";   /* also the macOS / iOS default */
     if (backend && !gfxSelect(backend)) fprintf(stderr, "unknown FOREST_BACKEND %s: use opengl or gpu\n", backend);
     SDL_Window *win = NULL;
     /* antialiasing is fixed when the window is created; if the driver refuses it, go without */

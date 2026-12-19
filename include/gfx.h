@@ -216,6 +216,7 @@ void gfxCopyTexSubImage2D(GLenum target, GLint level, GLint xo, GLint yo, GLint 
 void gfxGenerateMipmap(GLenum target);
 void gfxPixelStorei(GLenum pname, GLint v);
 
+int gfxGpuOk(void);                              /* the GPU backend can run on this machine */
 int gfxAttach(SDL_Window *win);                    /* after the window exists */
 
 /* uniforms of the game's own programs (the program must be the one in use) */

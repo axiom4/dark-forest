@@ -4,6 +4,7 @@
 #include "../src/settings.c"
 
 int weatherForce = -1;
+int gfxGpuOk(void) { return 1; }
 
 /* every submenu opens, goes back to where it was, and every value is reachable */
 static void testMenu(void) {

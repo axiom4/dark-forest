@@ -105,12 +105,27 @@ static Op *newOp(int type) {
 
 /* ---- device ---- */
 static void gpuPre(int samples) { (void)samples; }
-static int gpuInit(SDL_Window *win) {
-    window = win;
+static SDL_GPUShaderFormat gpuWant(void) {
     /* Direct3D 12 only if the .dxil files are there (tools/build_shaders.py needs dxc for them): else Vulkan */
     SDL_GPUShaderFormat want = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL;
     SDL_IOStream *probe = SDL_IOFromFile("assets/shaders/uber.vert.dxil", "rb");
     if (probe) { SDL_CloseIO(probe); want |= SDL_GPU_SHADERFORMAT_DXIL; }
+    return want;
+}
+/* can the GPU backend run here? A device is made and dropped: Direct3D 12 may start and still refuse DXIL (Parallels) */
+int gfxGpuOk(void) {
+    static int ok = -1;
+    if (ok < 0) {
+        SDL_GPUDevice *d = SDL_CreateGPUDevice(gpuWant(), false, NULL);
+        SDL_GPUShaderFormat h = d ? SDL_GetGPUShaderFormats(d) : 0;
+        ok = d && !(!strcmp(SDL_GetGPUDeviceDriver(d), "direct3d12") && !(h & SDL_GPU_SHADERFORMAT_DXIL));
+        if (d) SDL_DestroyGPUDevice(d);
+    }
+    return ok;
+}
+static int gpuInit(SDL_Window *win) {
+    window = win;
+    SDL_GPUShaderFormat want = gpuWant();
     dev = SDL_CreateGPUDevice(want, false, NULL);
     if (!dev) { fprintf(stderr, "gpu: %s\n", SDL_GetError()); return 0; }
     if (!SDL_ClaimWindowForGPUDevice(dev, win)) { fprintf(stderr, "gpu: %s\n", SDL_GetError()); return 0; }
@@ -119,6 +134,11 @@ static int gpuInit(SDL_Window *win) {
               (have & SDL_GPU_SHADERFORMAT_DXIL) ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV;
     fprintf(stderr, "gpu: %s, shaders %s\n", SDL_GetGPUDeviceDriver(dev),
             fmtUsed == SDL_GPU_SHADERFORMAT_MSL ? "MSL" : fmtUsed == SDL_GPU_SHADERFORMAT_DXIL ? "DXIL" : "SPIR-V");
+    fprintf(stderr, "gpu: formats asked 0x%x, device accepts 0x%x\n", (unsigned)want, (unsigned)have);
+    if (!strcmp(SDL_GetGPUDeviceDriver(dev), "direct3d12") && fmtUsed != SDL_GPU_SHADERFORMAT_DXIL) {   /* SPIR-V cannot run there: every pipeline would fail */
+        fprintf(stderr, "gpu: Direct3D 12 without DXIL shaders: pick OpenGL\n");
+        return 0;
+    }
     SDL_SetGPUSwapchainParameters(dev, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
     return 1;
 }
@@ -614,6 +634,7 @@ static void replay(SDL_GPUCommandBuffer *cmd) {
             bound = NULL;
         }
         SDL_GPUGraphicsPipeline *gp = pipeFor(o);
+        if (!gp) continue;                                       /* the pipeline failed (already reported): skip the draw, do not crash */
         if (dbg > 1 && i < 12 + 12) {
             const float *u = (const float *)(uniA.p + o->uoff[0]);
             const Vtx *v0 = (const Vtx *)(vtxA.p + o->vbOff);

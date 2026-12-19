@@ -170,6 +170,7 @@ void settingsChange(int row, int dir) {
     *v += dir;
     if (*v < min) *v = wrap ? max : min;
     if (*v > max) *v = wrap ? min : max;
+    if (row == SET_BACKEND && *v == 2 && !gfxGpuOk()) *v = dir > 0 ? 0 : 1;      /* not offered where it cannot run */
 }
 
 const char *settingsLabel(int row) { return ROWS[row].label; }
