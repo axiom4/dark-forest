@@ -9,7 +9,7 @@ set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 add_subdirectory(${ROOT}/deps/SDL SDL EXCLUDE_FROM_ALL)
-file(GLOB SRC ${ROOT}/src/*.c)
+file(GLOB SRC CONFIGURE_DEPENDS ${ROOT}/src/*.c)
 list(FILTER SRC EXCLUDE REGEX "/(xr|android)\\.c$")
 # the assets/ folder goes into the bundle as it is; the GL shaders are inside the code, the GPU ones are in assets/shaders
 file(GLOB_RECURSE ASSETS RELATIVE ${ROOT} ${ROOT}/assets/*)
