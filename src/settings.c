@@ -142,14 +142,22 @@ void settingsLoad(const char *path) {
     fclose(f);
 }
 
+/* written aside and renamed: a crash or a full disk leaves the old file as it was */
 void settingsSave(const char *path) {
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    char tmp[256];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     FILE *f = fd < 0 ? 0 : fdopen(fd, "w");
     if (!f) { if (fd >= 0) close(fd); return; }
     fprintf(f, "window %d\nfullres %d\n", cfg.winRes, cfg.fsRes);
     for (int i = 0; i < SET_N; i++)
         if (ROWS[i].key) fprintf(f, "%s %d\n", ROWS[i].key, *ROWS[i].v);
-    fclose(f);
+    int ok = !ferror(f);
+    if (fclose(f)) ok = 0;
+#ifdef _WIN32
+    if (ok) remove(path);                       /* rename does not overwrite there */
+#endif
+    if (!ok || rename(tmp, path)) remove(tmp);
 }
 
 /* dir -1 / +1: switches and lists wrap around, sliders stop at the ends */
