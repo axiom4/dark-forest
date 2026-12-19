@@ -107,12 +107,18 @@ static Op *newOp(int type) {
 static void gpuPre(int samples) { (void)samples; }
 static int gpuInit(SDL_Window *win) {
     window = win;
-    dev = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL, false, NULL);
+    /* Direct3D 12 only if the .dxil files are there (tools/build_shaders.py needs dxc for them): else Vulkan */
+    SDL_GPUShaderFormat want = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL;
+    SDL_IOStream *probe = SDL_IOFromFile("assets/shaders/uber.vert.dxil", "rb");
+    if (probe) { SDL_CloseIO(probe); want |= SDL_GPU_SHADERFORMAT_DXIL; }
+    dev = SDL_CreateGPUDevice(want, false, NULL);
     if (!dev) { fprintf(stderr, "gpu: %s\n", SDL_GetError()); return 0; }
     if (!SDL_ClaimWindowForGPUDevice(dev, win)) { fprintf(stderr, "gpu: %s\n", SDL_GetError()); return 0; }
     SDL_GPUShaderFormat have = SDL_GetGPUShaderFormats(dev);
-    fmtUsed = (have & SDL_GPU_SHADERFORMAT_MSL) ? SDL_GPU_SHADERFORMAT_MSL : SDL_GPU_SHADERFORMAT_SPIRV;
-    fprintf(stderr, "gpu: %s, shaders %s\n", SDL_GetGPUDeviceDriver(dev), fmtUsed == SDL_GPU_SHADERFORMAT_MSL ? "MSL" : "SPIR-V");
+    fmtUsed = (have & SDL_GPU_SHADERFORMAT_MSL) ? SDL_GPU_SHADERFORMAT_MSL :
+              (have & SDL_GPU_SHADERFORMAT_DXIL) ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV;
+    fprintf(stderr, "gpu: %s, shaders %s\n", SDL_GetGPUDeviceDriver(dev),
+            fmtUsed == SDL_GPU_SHADERFORMAT_MSL ? "MSL" : fmtUsed == SDL_GPU_SHADERFORMAT_DXIL ? "DXIL" : "SPIR-V");
     SDL_SetGPUSwapchainParameters(dev, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
     return 1;
 }
@@ -226,7 +232,7 @@ static GLuint gpuProgram(const char *name, const char *vs, const char *fs) {
     static const char *ST[2] = {"vert", "frag"}, *SK[2] = {"vert", "frag"};
     (void)SK;
     for (int s = 0; s < 2; s++) {
-        snprintf(path, sizeof(path), "assets/shaders/%s.%s.%s", name, ST[s], fmtUsed == SDL_GPU_SHADERFORMAT_MSL ? "msl" : "spv");
+        snprintf(path, sizeof(path), "assets/shaders/%s.%s.%s", name, ST[s], fmtUsed == SDL_GPU_SHADERFORMAT_MSL ? "msl" : fmtUsed == SDL_GPU_SHADERFORMAT_DXIL ? "dxil" : "spv");
         size_t cn;
         char *code = slurp(path, &cn);
         if (!code) { fprintf(stderr, "gpu: missing %s\n", path); free(js); nprog--; return 0; }

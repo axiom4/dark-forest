@@ -59,8 +59,10 @@ FOREST_BACKEND=gpu ./dark-forest
 
 It loads the compiled shaders from `assets/shaders/`, which are checked into the repository. After you change a
 shader in `src/gfx_gl.c`, `src/gfx.c` or `src/world.c`, rebuild them with `make shaders`. That needs `glslang`
-and `spirv-cross` (`brew install glslang spirv-cross`, or your package manager). Direct3D 12 is not supported yet,
-because it needs DXIL shaders.
+and `spirv-cross` (`brew install glslang spirv-cross`, or your package manager). For Direct3D 12 on Windows the
+script also needs `dxc` (DirectXShaderCompiler, on `PATH` or in `$DXC`) and writes `assets/shaders/*.dxil`. Without
+those files the `gpu` backend uses Vulkan on Windows; with them it uses Direct3D 12. The Direct3D 12 path has not
+been run yet.
 
 ### Android: phones, tablets and Meta Quest 3
 

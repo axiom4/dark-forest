@@ -5,9 +5,13 @@ The game keeps one GLSL source per program (the OpenGL one, in src/gfx.c and src
 rewrites it as Vulkan GLSL (uniform blocks, explicit locations), compiles it to SPIR-V with glslang and
 translates that to Metal with spirv-cross. For each program it writes into assets/shaders/:
   NAME.vert.spv NAME.frag.spv NAME.vert.msl NAME.frag.msl NAME.json (where each uniform lives)
+and, when dxc is available (on PATH, or its command in $DXC), NAME.vert.dxil NAME.frag.dxil for Direct3D 12:
+SPIR-V -> HLSL (shader model 6.0) with spirv-cross, then dxc. The descriptor sets of the Vulkan GLSL become the
+register spaces SDL's D3D12 driver expects (vertex: samplers 0, uniforms 1; fragment: samplers 2, uniforms 3).
+Without dxc the .dxil files are left as they are and the game keeps using Vulkan on Windows.
 Usage: tools/build_shaders.py            (needs glslang and spirv-cross)
 """
-import json, os, re, subprocess, sys, tempfile
+import json, os, re, shlex, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "shaders")
@@ -77,6 +81,22 @@ def run(cmd, **kw):
         sys.exit("%s\n%s%s" % (" ".join(cmd), r.stdout, r.stderr))
     return r.stdout
 
+def dxil(glsl, stage, out):
+    """Direct3D 12 shader from the Vulkan GLSL; False if there is no dxc.
+    HLSL has no point size, so the stars (the only points) are one pixel there."""
+    dxc = shlex.split(os.environ.get("DXC", "")) or ([shutil.which("dxc")] if shutil.which("dxc") else None)
+    if not dxc:
+        return False
+    tmp = tempfile.mkdtemp()
+    f = os.path.join(tmp, "s." + stage)
+    open(f, "w").write(re.sub(r"gl_PointSize\s*=[^;]*;", "", glsl))
+    spv = os.path.join(tmp, "s.spv")
+    run(["glslang", "-V", f, "-o", spv])
+    hlsl = os.path.join(tmp, "s.hlsl")
+    open(hlsl, "w").write(run(["spirv-cross", spv, "--hlsl", "--shader-model", "60"]))
+    run(dxc + ["-T", "vs_6_0" if stage == "vert" else "ps_6_0", "-E", "main", "-Fo", out, hlsl])
+    return True
+
 def reflect(spv):
     d = json.loads(run(["spirv-cross", spv, "--reflect"]))
     members = {}
@@ -114,6 +134,8 @@ def main():
             spv = os.path.join(OUT, "%s.%s.spv" % (name, stage))
             run(["glslang", "-V", f, "-o", spv])
             open(os.path.join(OUT, "%s.%s.msl" % (name, stage)), "w").write(run(["spirv-cross", spv, "--msl", "--msl-version", "20000"]))
+            if not dxil(glsl, stage, os.path.join(OUT, "%s.%s.dxil" % (name, stage))) and name == "uber" and stage == "vert":
+                print("no dxc: Direct3D 12 shaders (.dxil) not rebuilt")
             info[stage] = reflect(spv)
             info[stage]["samplers"] = samplers
         json.dump(info, open(os.path.join(OUT, name + ".json"), "w"), indent=1)
