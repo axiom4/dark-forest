@@ -569,6 +569,7 @@ void worldBuild(void) {
     memset(press, 0, sizeof(press));
     memset(prints, 0, sizeof(prints));            /* new level: untouched snow */
     srand(9000 + level);
+    gfxWarmMeshes();                              /* a new level: its buffers go to the GPU now, not when first seen */
 }
 
 /* ------------------------------------------------------------------ */
@@ -896,6 +897,7 @@ static void initShaders(void) {
         for (int k = 0; k < 9; k++) uSky[k] = gfxUniformLoc(progSky, nm[k]);
     }
 }
+void worldInitShaders(void) { initShaders(); }
 
 /* save the current view (pure, no model): inverse and "up" in eye space */
 static void captureView(void) {

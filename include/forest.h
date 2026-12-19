@@ -328,6 +328,8 @@ Model *modelGet(int type);
 void drawMonModel(Mon *m);
 Model *weaponModel(int w);                       /* 0 axe, 1 pistol, 2 shotgun, 3 hero */
 void modelPart(Model *md, const char *name);     /* draws a part by name */
+void texPreloadAll(void);
+void texWarm(void);                          /* after the level is built */
 void modelSplit(Model *md, const char *name, const char *low, float y);   /* triangles below y move to the low part */
 
 /* font.c — y = top of the letters, s = size (6 and up: title font) */
@@ -336,6 +338,7 @@ float textW(int s, const char *str);                              /* width in pi
 void textGhost(float xc, float y, int s, const char *str);        /* centered, with floating echoes */
 void textC(float xc, float y, int s, const char *str);
 
+void modelWarm(void);                  /* loads and builds every monster and weapon now */
 /* input.c — keyboard, mouse and game controller behind one interface */
 enum { IA_NONE, IA_FIRE, IA_RELOAD, IA_GUIDE, IA_WEAPON0, IA_WEAPON1, IA_WEAPON2, IA_NEXT, IA_PREV, IA_PAUSE,
        IA_CONFIRM,                                  /* A on the pad: restart when dead or at the end */
@@ -441,6 +444,7 @@ enum { FX_ICHOR, FX_SOUL, FX_DIRT, FX_SPARK, FX_SPLASH, FX_BREATH };
 void drawMons(void);
 void drawGhosts(void);
 void drawPickups(void);
+void worldInitShaders(void);  /* compile the world, sky and water programs now, not at the first frame */
 void drawViewModel(void);
 void startHandBuild(void);    /* player.c: computes the hands in the background */
 void drawWeaponPickup(int w, float x, float y, float z, float t);

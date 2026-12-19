@@ -454,7 +454,10 @@ int main(int argc, char **argv) {
 #endif
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
     inputInit();
-    const char *backend = getenv("FOREST_BACKEND");              /* opengl (default) or gpu: Metal / Vulkan through SDL GPU */
+    const char *backend = getenv("FOREST_BACKEND");              /* opengl or gpu (Metal / Vulkan through SDL GPU); default: gpu on macOS and iOS, opengl elsewhere */
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_MACOS)
+    if (!backend) backend = "gpu";                                /* iOS: OpenGL ES is deprecated. macOS: OpenGL runs on top of Metal, slower and with hitches */
+#endif
     if (backend && !gfxSelect(backend)) fprintf(stderr, "unknown FOREST_BACKEND %s: use opengl or gpu\n", backend);
     SDL_Window *win = NULL;
     /* antialiasing is fixed when the window is created; if the driver refuses it, go without */
@@ -495,6 +498,9 @@ int main(int argc, char **argv) {
     level = 0;
     resetLevel();
 
+    texPreloadAll();
+    worldInitShaders();
+    gfxWarmup();
     /* test hook: FOREST_AUTOPLAY[="x,z,yaw"] starts straight in game
      * (and optionally teleports) — used for screenshots */
     {
@@ -521,6 +527,10 @@ int main(int argc, char **argv) {
 
     gfxEnable(GL_DEPTH_TEST);
     gfxEnable(GL_TEXTURE_2D);
+    modelWarm();
+    texWarm();
+    gfxWarmMeshes();                  /* hero, weapons and monsters exist now */
+
     gfxEnable(GL_FOG);
     /* fog: color and distance per level, set by drawSky */
     gfxClearColor(0.05f, 0.08f, 0.10f, 1);
@@ -528,7 +538,7 @@ int main(int argc, char **argv) {
     menuReset(PG_TITLE);
     int captured = -1;                          /* mouse captured while playing, free in the menus */
 
-    Uint32 last = SDL_GetTicks();
+    Uint64 lastPc = SDL_GetPerformanceCounter();
     int quitFromPlay = 0;                    /* the quit question interrupted the game, not a menu */
     while (running) {
         SDL_Event ev;
@@ -598,8 +608,9 @@ int main(int argc, char **argv) {
         }
 
         Uint32 now = SDL_GetTicks();
-        float dt = (now - last) / 1000.f;
-        last = now;
+        Uint64 pc = SDL_GetPerformanceCounter();          /* sub-ms: at 120 Hz ms ticks make dt jump 8/9 ms and the motion judder */
+        float dt = (float)((double)(pc - lastPc) / SDL_GetPerformanceFrequency());
+        lastPc = pc;
         if (state == ST_PLAY && !paused) playTime += dt;     /* real time: before the limit below */
         if (dt > 0.1f) dt = 0.1f;
 

@@ -705,5 +705,72 @@ void gfxTexImage2D(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GL
 void gfxCopyTexSubImage2D(GLenum t, GLint l, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h) { (void)t; (void)l; be->texCopy(curTex[activeUnit], xo, yo, x, y, w, h); }
 void gfxGenerateMipmap(GLenum t) { (void)t; be->texMip(curTex[activeUnit]); }
 void gfxPixelStorei(GLenum p, GLint v) { be->pixelStore(p, v); }
+/* The driver builds its pipeline objects the first time a draw uses a program + blend + depth + primitive
+ * combination: mid-game that is a visible freeze. Draw every combination the game uses once, on one pixel. */
+void gfxWarmup(void) {
+    static const GLenum BL[][2] = {{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA}, {GL_SRC_ALPHA, GL_ONE}, {GL_ONE, GL_ONE},
+        {GL_ONE, GL_ONE_MINUS_SRC_ALPHA}, {GL_DST_COLOR, GL_ONE}, {GL_DST_COLOR, GL_ZERO}, {GL_ZERO, GL_ONE_MINUS_SRC_ALPHA},
+        {GL_ZERO, GL_SRC_COLOR}};
+    GLint vp[4];
+    gfxGetViewport(vp);
+    gfxSaveState();
+    gfxViewport(0, 0, 1, 1);
+    gfxDisable(GL_CULL_FACE);
+    static const unsigned char WHITE[4] = {255, 255, 255, 255};     /* the driver complains about an empty sampler */
+    GLuint tex;
+    gfxGenTextures(1, &tex);
+    gfxBindTexture(GL_TEXTURE_2D, tex);
+    gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gfxTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gfxTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, WHITE);
+    for (int pi = -1; pi < nprogs; pi++) {
+        gfxUseProgram(pi < 0 ? 0 : progs[pi].id);
+        for (int b = -1; b < (int)(sizeof(BL) / sizeof(BL[0])); b++)
+            for (int d = 0; d < 3; d++)                   /* no depth test, test + write, test only */
+                for (int pt = 0; pt < 2; pt++) {
+                    if (b < 0) gfxDisable(GL_BLEND); else { gfxEnable(GL_BLEND); gfxBlendFunc(BL[b][0], BL[b][1]); }
+                    if (d) gfxEnable(GL_DEPTH_TEST); else gfxDisable(GL_DEPTH_TEST);
+                    gfxDepthMask(d != 2);
+                    gfxBegin(pt ? GL_POINTS : GL_TRIANGLES);
+                    for (int v = 0; v < (pt ? 1 : 3); v++) gfxVertex3f(0, 0, 0);
+                    gfxEnd();
+                }
+    }
+    gfxUseProgram(0);
+    gfxBindTexture(GL_TEXTURE_2D, 0);
+    gfxRestoreState();
+    gfxViewport(vp[0], vp[1], vp[2], vp[3]);
+}
+
+/* A buffer or texture is only really copied to the GPU the first time something draws with it: draw each one once, on a pixel. */
+static void warmBegin(GLint *vp) {
+    gfxGetViewport(vp);
+    gfxSaveState();
+    gfxViewport(0, 0, 1, 1);
+    gfxDisable(GL_CULL_FACE); gfxDisable(GL_BLEND); gfxDisable(GL_DEPTH_TEST);
+    gfxUseProgram(0);
+}
+static void warmEnd(const GLint *vp) {
+    gfxBindTexture(GL_TEXTURE_2D, 0);
+    gfxRestoreState();
+    gfxViewport(vp[0], vp[1], vp[2], vp[3]);
+}
+void gfxWarmTexture(GLuint t) {
+    GLint vp[4];
+    warmBegin(vp);
+    gfxEnable(GL_TEXTURE_2D);
+    gfxBindTexture(GL_TEXTURE_2D, t);
+    gfxBegin(GL_TRIANGLES);
+    for (int v = 0; v < 3; v++) { gfxTexCoord2f(0.5f, 0.5f); gfxVertex3f(0, 0, 0); }
+    gfxEnd();
+    warmEnd(vp);
+}
+void gfxWarmMeshes(void) {
+    GLint vp[4];
+    warmBegin(vp);
+    for (int i = 0; i < nmesh; i++) gfxMeshDraw((GLuint)i + 1);
+    warmEnd(vp);
+}
+
 void gfxPresent(void) { be->present(); }
 void gfxFrameBegin(void) { be->frameBegin(); }

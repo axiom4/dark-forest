@@ -55,3 +55,18 @@ GLuint texGet(const char *name) {
     } else fprintf(stderr, "tex: cache full (%d), raise MAXTEX\n", MAXTEX);
     return t;
 }
+
+/* every texture now, so no file is read or mipmapped mid-game (not inside a mesh list: see worldBuild) */
+void texPreloadAll(void) {
+    DIR *dir = opendir("assets/textures");
+    for (struct dirent *e; dir && (e = readdir(dir));) {
+        size_t n = strlen(e->d_name);
+        if (e->d_name[0] == '.' || n < 5 || n - 4 >= 32 || strcasecmp(e->d_name + n - 4, ".png")) continue;
+        char name[32];
+        snprintf(name, sizeof(name), "%.*s", (int)(n - 4), e->d_name);
+        texGet(name);
+    }
+    if (dir) closedir(dir);
+}
+
+void texWarm(void) { for (int i = 0; i < ncache; i++) if (cache[i].tex) gfxWarmTexture(cache[i].tex); }

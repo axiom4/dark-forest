@@ -317,7 +317,7 @@ Model *modelGet(int type) {
 
 /* Part geometry in a display list (compiled on the first
  * call): the zombie dog has ~40k triangles and is drawn twice. */
-static void partDraw(MPart *p) {
+static void partBuild(MPart *p) {
     if (!p->list) {
         p->list = gfxMeshNew();
         gfxMeshBegin(p->list);
@@ -332,6 +332,9 @@ static void partDraw(MPart *p) {
         gfxEnd();
         gfxMeshEnd();
     }
+}
+static void partDraw(MPart *p) {
+    partBuild(p);
     gfxMeshDraw(p->list);
 }
 
@@ -1654,4 +1657,19 @@ void drawGraspArm(float x, float y, float z, float yaw, float lean, float out) {
     gfxDisable(GL_TEXTURE_GEN_T);
     gfxDisable(GL_TEXTURE_2D);
     gfxPopMatrix();
+}
+
+/* every monster and weapon now: files read, skeletons found, part meshes built (the dog has 40k triangles),
+ * so the first one that shows up in the forest does not freeze the game */
+void modelWarm(void) {
+    for (int t = 0; t < NMTYPES; t++) {
+        Model *md = modelGet(t);
+        for (int k = 0; md && k < md->nparts; k++) if (md->parts[k].ntri) partBuild(&md->parts[k]);
+        for (int i = 0; i < nPieces[t]; i++) if (pieceTab[t][i].shin.ntri) partBuild(&pieceTab[t][i].shin);
+        monRig(t);
+    }
+    for (int w = 0; w < 4; w++) {
+        Model *md = weaponModel(w);
+        for (int k = 0; md && k < md->nparts; k++) if (md->parts[k].ntri) partBuild(&md->parts[k]);
+    }
 }

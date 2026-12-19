@@ -122,6 +122,9 @@ SDL_WindowFlags gfxWindowFlags(void);
 void gfxPreWindow(int samples);
 void gfxPresent(void);                             /* end of frame */
 void gfxFrameBegin(void);
+void gfxWarmTexture(GLuint t);                     /* draws with it once on a pixel: the driver copies it to the GPU now */
+void gfxWarmMeshes(void);                          /* the same for every baked mesh */
+void gfxWarmup(void);                              /* once, with every program registered: builds the driver's pipeline states up front */
 void gfxEnable(GLenum cap);                        /* lighting, fog, tex2d, alpha test, light N, texgen: shim state; the rest: GL */
 void gfxDisable(GLenum cap);
 int  gfxIsEnabled(GLenum cap);
