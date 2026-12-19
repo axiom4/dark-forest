@@ -13,6 +13,7 @@ Usage: tools/build_shaders.py            (needs glslang and spirv-cross)
 """
 import json, os, re, shlex, shutil, subprocess, sys, tempfile
 
+TMP = tempfile.TemporaryDirectory()      # removed at exit
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "shaders")
 
@@ -87,14 +88,14 @@ def dxil(glsl, stage, out):
     dxc = shlex.split(os.environ.get("DXC", "")) or ([shutil.which("dxc")] if shutil.which("dxc") else None)
     if not dxc:
         return False
-    tmp = tempfile.mkdtemp()
-    f = os.path.join(tmp, "s." + stage)
-    open(f, "w").write(re.sub(r"gl_PointSize\s*=[^;]*;", "", glsl))
-    spv = os.path.join(tmp, "s.spv")
-    run(["glslang", "-V", f, "-o", spv])
-    hlsl = os.path.join(tmp, "s.hlsl")
-    open(hlsl, "w").write(run(["spirv-cross", spv, "--hlsl", "--shader-model", "60"]))
-    run(dxc + ["-T", "vs_6_0" if stage == "vert" else "ps_6_0", "-E", "main", "-Fo", out, hlsl])
+    with tempfile.TemporaryDirectory() as tmp:
+        f = os.path.join(tmp, "s." + stage)
+        open(f, "w").write(re.sub(r"gl_PointSize\s*=[^;]*;", "", glsl))
+        spv = os.path.join(tmp, "s.spv")
+        run(["glslang", "-V", f, "-o", spv])
+        hlsl = os.path.join(tmp, "s.hlsl")
+        open(hlsl, "w").write(run(["spirv-cross", spv, "--hlsl", "--shader-model", "60"]))
+        run(dxc + ["-T", "vs_6_0" if stage == "vert" else "ps_6_0", "-E", "main", "-Fo", out, hlsl])
     return True
 
 def reflect(spv):
@@ -109,7 +110,7 @@ def reflect(spv):
 
 def check_es():
     head = "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n#define tex2D texture\n"
-    tmp = tempfile.mkdtemp()
+    tmp = TMP.name
     for name, (path, vsn, fsn) in PROGRAMS.items():
         text = open(os.path.join(ROOT, path)).read()
         for stage, sym in (("vert", vsn), ("frag", fsn)):
@@ -123,7 +124,7 @@ def check_es():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    tmp = tempfile.mkdtemp()
+    tmp = TMP.name
     for name, (path, vsn, fsn) in PROGRAMS.items():
         text = open(os.path.join(ROOT, path)).read()
         info, locs = {}, {}
@@ -134,8 +135,8 @@ def main():
             spv = os.path.join(OUT, "%s.%s.spv" % (name, stage))
             run(["glslang", "-V", f, "-o", spv])
             open(os.path.join(OUT, "%s.%s.msl" % (name, stage)), "w").write(run(["spirv-cross", spv, "--msl", "--msl-version", "20000"]))
-            if not dxil(glsl, stage, os.path.join(OUT, "%s.%s.dxil" % (name, stage))) and name == "uber" and stage == "vert":
-                print("no dxc: Direct3D 12 shaders (.dxil) not rebuilt")
+            if not dxil(glsl, stage, os.path.join(OUT, "%s.%s.dxil" % (name, stage))):
+                print("WARNING no dxc: %s.%s.dxil NOT rebuilt (Direct3D 12 uses the old one)" % (name, stage))
             info[stage] = reflect(spv)
             info[stage]["samplers"] = samplers
         json.dump(info, open(os.path.join(OUT, name + ".json"), "w"), indent=1)
