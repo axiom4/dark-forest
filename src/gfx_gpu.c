@@ -113,12 +113,28 @@ static SDL_GPUShaderFormat gpuWant(void) {
     return want;
 }
 /* can the GPU backend run here? A device is made and dropped: Direct3D 12 may start and still refuse DXIL (Parallels) */
+/* the GPU device is a CPU rasterizer (llvmpipe, lavapipe, SwiftShader...): a few fps, OpenGL is faster. Needs SDL 3.4 for the name. */
+static int gpuSoftware(SDL_GPUDevice *d) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    const char *n = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(d), SDL_PROP_GPU_DEVICE_NAME_STRING, "");
+    static const char *soft[] = {"llvmpipe", "lavapipe", "swiftshader", "softpipe", "software", "cpu"};
+    char low[128];
+    int i = 0;
+    for (; n[i] && i < 127; i++) low[i] = (n[i] >= 'A' && n[i] <= 'Z') ? n[i] + 32 : n[i];
+    low[i] = 0;
+    for (size_t k = 0; k < sizeof soft / sizeof *soft; k++)
+        if (strstr(low, soft[k])) return 1;
+#else
+    (void)d;
+#endif
+    return 0;
+}
 int gfxGpuOk(void) {
     static int ok = -1;
     if (ok < 0) {
         SDL_GPUDevice *d = SDL_CreateGPUDevice(gpuWant(), false, NULL);
         SDL_GPUShaderFormat h = d ? SDL_GetGPUShaderFormats(d) : 0;
-        ok = d && !(!strcmp(SDL_GetGPUDeviceDriver(d), "direct3d12") && !(h & SDL_GPU_SHADERFORMAT_DXIL));
+        ok = d && !(!strcmp(SDL_GetGPUDeviceDriver(d), "direct3d12") && !(h & SDL_GPU_SHADERFORMAT_DXIL)) && !gpuSoftware(d);
         if (d) SDL_DestroyGPUDevice(d);
     }
     return ok;
@@ -134,6 +150,10 @@ static int gpuInit(SDL_Window *win) {
               (have & SDL_GPU_SHADERFORMAT_DXIL) ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV;
     fprintf(stderr, "gpu: %s, shaders %s\n", SDL_GetGPUDeviceDriver(dev),
             fmtUsed == SDL_GPU_SHADERFORMAT_MSL ? "MSL" : fmtUsed == SDL_GPU_SHADERFORMAT_DXIL ? "DXIL" : "SPIR-V");
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    fprintf(stderr, "gpu: device %s\n", SDL_GetStringProperty(SDL_GetGPUDeviceProperties(dev), SDL_PROP_GPU_DEVICE_NAME_STRING, "?"));
+#endif
+    if (gpuSoftware(dev)) { fprintf(stderr, "gpu: software rasterizer (CPU): pick OpenGL\n"); return 0; }
     fprintf(stderr, "gpu: formats asked 0x%x, device accepts 0x%x\n", (unsigned)want, (unsigned)have);
     if (!strcmp(SDL_GetGPUDeviceDriver(dev), "direct3d12") && fmtUsed != SDL_GPU_SHADERFORMAT_DXIL) {   /* SPIR-V cannot run there: every pipeline would fail */
         fprintf(stderr, "gpu: Direct3D 12 without DXIL shaders: pick OpenGL\n");
