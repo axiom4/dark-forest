@@ -37,7 +37,7 @@ static void testMenu(void) {
     }
     for (int i = 0; i < SET_N; i++) {
 #ifndef QUEST
-        if (i == SET_VRTURN || i == SET_VRCOMFORT) continue;     /* headset rows: only in the Quest menu */
+        if (i == SET_VRTURN || i == SET_VRCOMFORT || i == SET_VRMOVE) continue;     /* headset rows: only in the Quest menu */
 #endif
         assert(seen[i]);
     }

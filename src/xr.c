@@ -18,10 +18,10 @@
 static XrInstance inst;
 static XrSystemId sys;
 static XrSession session;
-static XrSpace space, aimSpace;
+static XrSpace space, aimSpace, aimLSpace;
 static XrActionSet set;
 static XrPath hands[2];
-static XrAction aAim, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
+static XrAction aAim, aAimL, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
 static struct {
     XrSwapchain chain;
     int w, h;
@@ -36,7 +36,8 @@ static PFN_xrPerfSettingsSetPerformanceLevelEXT setPerf;
 static XrFrameState frame;
 static XrView views[2];
 static float matrices[2][16], handM[2][16], bodyYaw, headYaw, aimYaw, aimPitch;
-static int aimOk;
+static int aimOk, leftOk;
+static float leftYaw;
 static int located;
 
 #define CHECK(call) do { XrResult r_ = (call); if (XR_FAILED(r_)) { SDL_Log("xr: %s = %d", #call, (int)r_); return 0; } } while (0)
@@ -69,6 +70,7 @@ static int makeActions(void) {
     aSprint = action("sprint", XR_ACTION_TYPE_BOOLEAN_INPUT);
     aBuzz = action("rumble", XR_ACTION_TYPE_VIBRATION_OUTPUT);
     aAim = action("aim", XR_ACTION_TYPE_POSE_INPUT);
+    aAimL = action("aim_left", XR_ACTION_TYPE_POSE_INPUT);
     XrActionSuggestedBinding b[] = {
         {aMove, path("/user/hand/left/input/thumbstick")},
         {aTurn, path("/user/hand/right/input/thumbstick")},
@@ -80,6 +82,7 @@ static int makeActions(void) {
         {aMenu, path("/user/hand/left/input/menu/click")},
         {aSprint, path("/user/hand/left/input/thumbstick/click")},
         {aAim, path("/user/hand/right/input/aim/pose")},
+        {aAimL, path("/user/hand/left/input/aim/pose")},
         {aBuzz, path("/user/hand/left/output/haptic")},
         {aBuzz, path("/user/hand/right/output/haptic")},
     };
@@ -93,6 +96,8 @@ static int makeActions(void) {
     XrActionSpaceCreateInfo asi = {XR_TYPE_ACTION_SPACE_CREATE_INFO};
     asi.action = aAim; asi.poseInActionSpace.orientation.w = 1;
     CHECK(xrCreateActionSpace(session, &asi, &aimSpace));
+    asi.action = aAimL;
+    CHECK(xrCreateActionSpace(session, &asi, &aimLSpace));
     return 1;
 }
 
@@ -318,6 +323,14 @@ int xrFrameStart(Eye out[2]) {
                        tanf(views[e].fov.angleDown), tanf(views[e].fov.angleUp),
                        e ? half : -half, matrices[e], bodyYaw, NULL};
     }
+    leftOk = 0;
+    XrSpaceLocation ll = {XR_TYPE_SPACE_LOCATION};
+    if (cfg.vrMoveHand && aimLSpace && XR_SUCCEEDED(xrLocateSpace(aimLSpace, space, frame.predictedDisplayTime, &ll)) &&
+        (ll.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
+        XrQuaternionf g = ll.pose.orientation;
+        leftYaw = atan2f(2 * (g.x * g.z + g.w * g.y), 1 - 2 * (g.x * g.x + g.y * g.y));    /* same formula as the head's yaw */
+        leftOk = 1;
+    }
     aimOk = 0;
     XrSpaceLocation loc = {XR_TYPE_SPACE_LOCATION};
     if (aimSpace && XR_SUCCEEDED(xrLocateSpace(aimSpace, space, frame.predictedDisplayTime, &loc)) &&
@@ -438,6 +451,10 @@ void xrInput(int inMenu) {
     if (pressed(aMenu)) post(inMenu ? IA_BACK : IA_PAUSE);
 }
 void xrMove(PlayerInput *in) {
+    if (leftOk) {                                /* the stick moves you where the left controller points, not where you look */
+        float d = leftYaw - headYaw, c = cosf(d), s = sinf(d), f = held.fwd, st = held.strafe;
+        held.fwd = f * c + st * s; held.strafe = -f * s + st * c;
+    }
     in->fwd = fmaxf(-1, fminf(1, in->fwd + held.fwd));
     in->strafe = fmaxf(-1, fminf(1, in->strafe + held.strafe));
     in->sprint |= held.sprint;
