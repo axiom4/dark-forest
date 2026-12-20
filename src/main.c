@@ -364,6 +364,18 @@ static void drawHeadset(const Eye e[2], float dt) {
     float vig = state == ST_PLAY && !paused ? vignette(dt) : 0;
     panelFollow(playerYaw - e[0].yaw, dt, !(state == ST_PLAY && !paused));
     for (int i = 0; i < 2; i++) {
+        if (vrDirect) {                              /* foveation: the eye's image is the framebuffer, no copy */
+            if (!xrEyeBegin(i)) { ok = 0; break; }
+            xrEyeSize(&w, &h);
+            eye = &e[i];
+            renderView(w, h);
+            drawPanel(hudTex);
+            if (vrReticle && reticleAt()) drawReticle();
+            drawVignette(vig);
+            eye = NULL;
+            xrEyeEnd(i);
+            continue;
+        }
         xrSceneBegin(&w, &h);
         eye = &e[i];
         renderView(w, h);

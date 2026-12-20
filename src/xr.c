@@ -31,7 +31,13 @@ static struct {
 } eyes[2];
 static GLuint sceneFbo, sceneDepth, sceneTex, outFbo;
 static int srgb, running, quitting;
-static int hasPlus;                      /* XR_META_touch_controller_plus: the Quest 3 controllers' own profile */
+static int hasPlus, fovOn;               /* fovOn: XR_FB_foveation asked for and available */
+static XrFoveationProfileFB fovProfile;
+static PFN_xrCreateFoveationProfileFB createFov;
+static PFN_xrUpdateSwapchainFB updateChain;
+static void (*fbMsTex)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
+static int msSamples;
+/* hasPlus: XR_META_touch_controller_plus, the Quest 3 controllers' own profile */
 static PFN_xrRequestDisplayRefreshRateFB setRate;
 static PFN_xrEnumerateDisplayRefreshRatesFB listRates;
 static PFN_xrPerfSettingsSetPerformanceLevelEXT setPerf;
@@ -122,6 +128,9 @@ static int makeSwapchains(void) {
         eyes[e].w = (int)vc[e].recommendedImageRectWidth; eyes[e].h = (int)vc[e].recommendedImageRectHeight;
         XrSwapchainCreateInfo ci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
         ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        XrSwapchainCreateInfoFoveationFB fi = {XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB};
+        fi.flags = XR_SWAPCHAIN_CREATE_FOVEATION_SCALED_BIN_BIT_FB;
+        if (fovOn) ci.next = &fi;
         ci.format = fmt; ci.sampleCount = 1; ci.faceCount = 1; ci.arraySize = 1; ci.mipCount = 1;
         ci.width = (uint32_t)eyes[e].w; ci.height = (uint32_t)eyes[e].h;
         CHECK(xrCreateSwapchain(session, &ci, &eyes[e].chain));
@@ -129,6 +138,19 @@ static int makeSwapchains(void) {
         if (eyes[e].n > 8) return 0;
         for (uint32_t i = 0; i < eyes[e].n; i++) eyes[e].img[i] = (XrSwapchainImageOpenGLESKHR){XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR};
         CHECK(xrEnumerateSwapchainImages(eyes[e].chain, eyes[e].n, &eyes[e].n, (XrSwapchainImageBaseHeader *)eyes[e].img));
+    }
+    if (fovOn) {
+        XrFoveationLevelProfileCreateInfoFB lp = {XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB};
+        lp.level = (XrFoveationLevelFB)(cfg.vrFoveation > 3 ? 3 : cfg.vrFoveation);   /* 1 low .. 3 high */
+        lp.dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB;
+        XrFoveationProfileCreateInfoFB pci = {XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, &lp};
+        XrSwapchainStateFoveationFB st = {XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB};
+        if (XR_FAILED(createFov(session, &pci, &fovProfile))) SDL_Log("xr: foveation profile refused");
+        else {
+            st.profile = fovProfile;
+            for (int e = 0; e < 2; e++)
+                if (XR_FAILED(updateChain(eyes[e].chain, (const XrSwapchainStateBaseHeaderFB *)&st))) SDL_Log("xr: foveation not applied to eye %d", e);
+        }
     }
     /* the scene is drawn here (RGBA8: the reflection and bloom passes copy from it), then put on the swapchain */
     int w = eyes[0].w, h = eyes[0].h;
@@ -151,6 +173,7 @@ static int makeSwapchains(void) {
     if (samples > 1) rbMs(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
     else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
     glBindFramebuffer(GL_FRAMEBUFFER, sceneFbo);
+    fbMsTex = fbMs; msSamples = samples > 1 ? samples : 0;
     if (samples > 1) fbMs(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTex, 0, samples);
     else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTex, 0);
     SDL_Log("xr: scene %dx%d, %dx MSAA", w, h, samples > 1 ? samples : 1);
@@ -181,17 +204,32 @@ int xrStart(void) {
     if (nx > 128) nx = 128;
     for (uint32_t i = 0; i < nx; i++) xp[i] = (XrExtensionProperties){XR_TYPE_EXTENSION_PROPERTIES};
     xrEnumerateInstanceExtensionProperties(NULL, nx, &nx, xp);
-    int hasRate = 0, hasPerf = 0;
+    int hasRate = 0, hasPerf = 0, nFov = 0;
     for (uint32_t i = 0; i < nx; i++) {
         hasRate |= !strcmp(xp[i].extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         hasPerf |= !strcmp(xp[i].extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         hasPlus |= !strcmp(xp[i].extensionName, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME);
+        nFov += !strcmp(xp[i].extensionName, XR_FB_FOVEATION_EXTENSION_NAME) + !strcmp(xp[i].extensionName, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) +
+                !strcmp(xp[i].extensionName, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME) +
+                !strcmp(xp[i].extensionName, XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME);
     }
-    const char *ext[5] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    const char *ext[9] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
     uint32_t next = 2;
     if (hasRate) ext[next++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
     if (hasPerf) ext[next++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
     if (hasPlus) ext[next++] = XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME;
+    /* foveation draws straight into the swapchain image, where the water's refraction, the bloom, the reflections and
+     * the hurt blur cannot copy from the framebuffer: so only with those off (see vrDirect) */
+    if (cfg.vrFoveation && (cfg.bloom || cfg.reflections)) SDL_Log("xr: foveation needs bloom and reflections off");
+    else if (cfg.vrFoveation && nFov != 4) SDL_Log("xr: the headset has no foveation");
+    else if (cfg.vrFoveation) {
+        fovOn = 1;
+        ext[next++] = XR_FB_FOVEATION_EXTENSION_NAME;
+        ext[next++] = XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME;
+        ext[next++] = XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME;
+        ext[next++] = XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME;
+    }
+    vrDirect = fovOn;
     XrInstanceCreateInfoAndroidKHR ai = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     ai.applicationVM = vm; ai.applicationActivity = activity;
     XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
@@ -204,6 +242,11 @@ int xrStart(void) {
     if (hasRate) {
         xrGetInstanceProcAddr(inst, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction *)&setRate);
         xrGetInstanceProcAddr(inst, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction *)&listRates);
+    }
+    if (fovOn) {
+        xrGetInstanceProcAddr(inst, "xrCreateFoveationProfileFB", (PFN_xrVoidFunction *)&createFov);
+        xrGetInstanceProcAddr(inst, "xrUpdateSwapchainFB", (PFN_xrVoidFunction *)&updateChain);
+        if (!createFov || !updateChain) fovOn = 0;      /* still drawn directly: harmless without foveation */
     }
     if (hasPerf) xrGetInstanceProcAddr(inst, "xrPerfSettingsSetPerformanceLevelEXT", (PFN_xrVoidFunction *)&setPerf);
 
@@ -366,10 +409,13 @@ int xrEyeBegin(int e) {
     wi.timeout = XR_INFINITE_DURATION;
     if (XR_FAILED(xrWaitSwapchainImage(eyes[e].chain, &wi))) return 0;
     glBindFramebuffer(GL_FRAMEBUFFER, outFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eyes[e].img[i].image, 0);
+    if (vrDirect && msSamples && fbMsTex) fbMsTex(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eyes[e].img[i].image, 0, msSamples);
+    else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eyes[e].img[i].image, 0);
+    if (vrDirect) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sceneDepth);   /* the scene is drawn here */
     if (srgb) glDisable(FRAMEBUFFER_SRGB);
     return 1;
 }
+void xrEyeSize(int *w, int *h) { *w = eyes[0].w; *h = eyes[0].h; }
 void xrEyeEnd(int e) {
     if (srgb) glEnable(FRAMEBUFFER_SRGB);
     XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};

@@ -1442,7 +1442,7 @@ void drawWater(void) {
     gfxEnable(GL_BLEND);
     gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxDepthMask(GL_FALSE);
-    if (progWater && cfg.shaders) {
+    if (progWater && cfg.shaders && !vrDirect) {      /* vrDirect: no copy of the framebuffer, so no refraction */
         gfxUseProgram(progWater);
         /* refraction: copy of what is drawn so far, sampled with an offset.
          * shortcut: whatever stands in front of the water can smear into the

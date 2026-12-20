@@ -154,7 +154,7 @@ static void ring(float r0, float a0, float r1, float a1) {      /* radius 1 = ha
 
 void postHurt(int w, int h) {
     float k = state == ST_PLAY ? limpK(health) : 0;
-    if (k <= 0) return;
+    if (k <= 0 || vrDirect) return;
     static GLuint tScene, tHalf, tSmall;
     static int sw_, sh_, hw_, hh_, qw_, qh_;
     int hw = w / 2 > 1 ? w / 2 : 1, hh = h / 2 > 1 ? h / 2 : 1, qw = w / 4 > 1 ? w / 4 : 1, qh = h / 4 > 1 ? h / 4 : 1;

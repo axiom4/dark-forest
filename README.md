@@ -100,8 +100,12 @@ started on the emulator, which has no OpenXR runtime, and never on a headset.
 - It asks for 90 Hz and the sustained CPU/GPU levels when the headset has them, draws the scene with 4x MSAA
   (`GL_EXT_multisampled_render_to_texture`), and starts with bloom and water reflections off.
 - Menus hang in the world and follow your gaze only when you turn well away; the HUD during play stays on the view.
-- Not done: foveated rendering and multiview (the scene goes through an intermediate framebuffer that the water
-  reflection and bloom read, so both need it restructured), a model for the left hand, hand tracking, passthrough.
+- *VR FOVEATION (RESTART)* (0 = off, the default; 1-3) lowers the resolution at the edge of the view
+  (`XR_FB_foveation`). It draws each eye straight into the swapchain image, so it needs bloom and water reflections
+  off, and then the water has no refraction and the low-health blur is skipped (they copy the framebuffer, which
+  foveation makes unreadable). If the headset lacks the extensions the game logs it and draws as usual.
+- Not done: multiview (it needs the world, water, sky and uber shaders and the matrix handling of src/gfx.c
+  rewritten for `GL_OVR_multiview`), a model for the left hand, hand tracking, passthrough.
 - `tools/test_xrmath.c` checks the signs and axes of the pose maths on the desktop (`make test`). Everything else
   of the headset build is checked only by compiling it: the weapon's offset in the hand, the vignette strength and
   the frame rate need a headset.
