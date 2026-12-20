@@ -217,7 +217,7 @@ extern float viewTan;         /* tangent of half the vertical field of view: 75Â
 /* stereo view (headset, or FOREST_STEREO on the desktop) */
 /* frustum tangents from the view axis, lateral offset of the eye (m); in the headset also the
  * full head view matrix (NULL on the desktop) and the yaw of the body under the head */
-typedef struct { float l, r, d, u, x; const float *view; float yaw; } Eye;
+typedef struct { float l, r, d, u, x; const float *view; float yaw; const float *hand; } Eye;   /* hand: the right controller in the eye's space, or NULL */
 extern int stereo;
 extern const Eye *eye;        /* the eye being drawn, NULL on a flat screen */
 extern float jumpY;           /* height above the support, 0 = on the ground */
@@ -402,6 +402,7 @@ void xrFrameFinish(int drawn);
 void xrInput(int inMenu);                      /* controllers: presses arrive as SDL_EVENT_USER */
 void xrMove(PlayerInput *in);
 void xrRumble(float strength, int ms);
+int xrAim(float *yaw, float *down);             /* where the right controller points; 0 = not tracked */
 #endif
 float inputStick(int axis);                              /* SDL axis â†’ -1..1 with the dead zone */
 

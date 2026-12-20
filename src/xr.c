@@ -17,10 +17,10 @@
 static XrInstance inst;
 static XrSystemId sys;
 static XrSession session;
-static XrSpace space;
+static XrSpace space, aimSpace;
 static XrActionSet set;
 static XrPath hands[2];
-static XrAction aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
+static XrAction aAim, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
 static struct {
     XrSwapchain chain;
     int w, h;
@@ -31,7 +31,8 @@ static GLuint sceneFbo, sceneDepth, sceneTex, outFbo;
 static int srgb, running, quitting;
 static XrFrameState frame;
 static XrView views[2];
-static float matrices[2][16], bodyYaw, headYaw;
+static float matrices[2][16], handM[2][16], bodyYaw, headYaw, aimYaw, aimPitch;
+static int aimOk;
 static int located;
 
 #define CHECK(call) do { XrResult r_ = (call); if (XR_FAILED(r_)) { SDL_Log("xr: %s = %d", #call, (int)r_); return 0; } } while (0)
@@ -63,6 +64,7 @@ static int makeActions(void) {
     aMenu = action("menu", XR_ACTION_TYPE_BOOLEAN_INPUT);
     aSprint = action("sprint", XR_ACTION_TYPE_BOOLEAN_INPUT);
     aBuzz = action("rumble", XR_ACTION_TYPE_VIBRATION_OUTPUT);
+    aAim = action("aim", XR_ACTION_TYPE_POSE_INPUT);
     XrActionSuggestedBinding b[] = {
         {aMove, path("/user/hand/left/input/thumbstick")},
         {aTurn, path("/user/hand/right/input/thumbstick")},
@@ -73,6 +75,7 @@ static int makeActions(void) {
         {aY, path("/user/hand/left/input/y/click")},
         {aMenu, path("/user/hand/left/input/menu/click")},
         {aSprint, path("/user/hand/left/input/thumbstick/click")},
+        {aAim, path("/user/hand/right/input/aim/pose")},
         {aBuzz, path("/user/hand/left/output/haptic")},
         {aBuzz, path("/user/hand/right/output/haptic")},
     };
@@ -83,6 +86,9 @@ static int makeActions(void) {
     XrSessionActionSetsAttachInfo at = {XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     at.countActionSets = 1; at.actionSets = &set;
     CHECK(xrAttachSessionActionSets(session, &at));
+    XrActionSpaceCreateInfo asi = {XR_TYPE_ACTION_SPACE_CREATE_INFO};
+    asi.action = aAim; asi.poseInActionSpace.orientation.w = 1;
+    CHECK(xrCreateActionSpace(session, &asi, &aimSpace));
     return 1;
 }
 
@@ -210,6 +216,29 @@ static void viewMatrix(const XrPosef *p, float *m) {
     m[15] = 1;
 }
 
+/* column-major eye<-tracking times tracking<-controller: the controller seen from the eye */
+static void handInEye(const float *view, const XrPosef *p, float *out) {
+    float x = p->orientation.x, y = p->orientation.y, z = p->orientation.z, w = p->orientation.w;
+    float r[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+                  2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+                  2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)};
+    float a[16] = {0};                                           /* pose of the controller, column-major */
+    for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) a[c * 4 + k] = r[k * 3 + c];
+    a[12] = p->position.x; a[13] = p->position.y; a[14] = p->position.z; a[15] = 1;
+    for (int c = 0; c < 4; c++) for (int k = 0; k < 4; k++) {
+        float v = 0;
+        for (int j = 0; j < 4; j++) v += view[j * 4 + k] * a[c * 4 + j];
+        out[c * 4 + k] = v;
+    }
+}
+
+/* where the right controller points, in game angles (world yaw, pitch down positive); 0 = not tracked */
+int xrAim(float *yaw, float *down) {
+    if (!aimOk) return 0;
+    *yaw = bodyYaw + aimYaw; *down = aimPitch;
+    return 1;
+}
+
 /* wait for the headset and read where the head is. The game's playerYaw and pitch follow it,
  * so movement, aim and culling go where you look. 1 = draw this frame. */
 int xrFrameStart(Eye out[2]) {
@@ -243,7 +272,18 @@ int xrFrameStart(Eye out[2]) {
         viewMatrix(&views[e].pose, matrices[e]);
         out[e] = (Eye){tanf(views[e].fov.angleLeft), tanf(views[e].fov.angleRight),
                        tanf(views[e].fov.angleDown), tanf(views[e].fov.angleUp),
-                       e ? half : -half, matrices[e], bodyYaw};
+                       e ? half : -half, matrices[e], bodyYaw, NULL};
+    }
+    aimOk = 0;
+    XrSpaceLocation loc = {XR_TYPE_SPACE_LOCATION};
+    if (aimSpace && XR_SUCCEEDED(xrLocateSpace(aimSpace, space, frame.predictedDisplayTime, &loc)) &&
+        (loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) && (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+        XrQuaternionf h = loc.pose.orientation;
+        float gx = -2 * (h.x * h.z + h.w * h.y), gy = -2 * (h.y * h.z - h.w * h.x), gz = -(1 - 2 * (h.x * h.x + h.y * h.y));
+        aimYaw = atan2f(-gx, -gz);
+        aimPitch = -asinf(fmaxf(-1, fminf(1, gy)));
+        for (int e = 0; e < 2; e++) { handInEye(matrices[e], &loc.pose, handM[e]); out[e].hand = handM[e]; }
+        aimOk = 1;
     }
     located = 1;
     return 1;

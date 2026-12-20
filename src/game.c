@@ -301,11 +301,14 @@ void fireWeapon(void) {
     shotSerial++;
     atkAnim = 1;
     int wall;
-    float aim = pitch - viewKick;                /* where the crosshair looks now, before this shot's recoil */
+    float aim = pitch - viewKick, yaw0 = playerYaw;   /* where the crosshair looks now, before this shot's recoil */
+#ifdef QUEST
+    { float ay, ap; if (xrAim(&ay, &ap)) { yaw0 = ay; aim = ap; } }       /* in the headset the shot goes where the controller points */
+#endif
     if (curWeapon == 1) {                       /* PISTOL */
         flashT = 0.06f; sfxShot(); inputRumble(0.35f, 70);
         viewKick += 0.035f; shake += 0.05f;
-        float a = playerYaw + (rndf() - 0.5f) * 0.02f, e = aim + (rndf() - 0.5f) * 0.02f;
+        float a = yaw0 + (rndf() - 0.5f) * 0.02f, e = aim + (rndf() - 0.5f) * 0.02f;
         Mon *m = rayHit(playerX, playerZ, -sinf(a), -cosf(a), tanf(e), 40, &wall);
         if (shootGrab(-sinf(a), -cosf(a), tanf(e), hypotf(rayHX - playerX, rayHZ - playerZ), 12)) m = 0, wall = 0;   /* the hand is closer */
         if (m) damageMon(m, 12);
@@ -315,7 +318,7 @@ void fireWeapon(void) {
         viewKick += 0.09f; shake += 0.22f;
         bodyPush(&playerBody, -fx * 96, -fz * 96);      /* the recoil pushes you back */
         for (int p = 0; p < 7; p++) {
-            float a = playerYaw + (rndf() - 0.5f) * 0.15f, e = aim + (rndf() - 0.5f) * 0.1f;   /* spread wider than tall */
+            float a = yaw0 + (rndf() - 0.5f) * 0.15f, e = aim + (rndf() - 0.5f) * 0.1f;   /* spread wider than tall */
             Mon *m = rayHit(playerX, playerZ, -sinf(a), -cosf(a), tanf(e), 24, &wall);
             if (shootGrab(-sinf(a), -cosf(a), tanf(e), hypotf(rayHX - playerX, rayHZ - playerZ), 8)) m = 0, wall = 0;
             if (m) damageMon(m, 8);

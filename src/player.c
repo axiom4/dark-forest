@@ -831,7 +831,8 @@ void drawViewModel(void) {
     vmScale = tv / viewTan;
     gfxMatrixMode(GL_MODELVIEW);
     gfxLoadIdentity();
-    if (eye) gfxTranslatef(-eye->x, 0, 0);
+    if (eye && eye->hand) gfxMultMatrixf(eye->hand);       /* headset: the weapon is in the hand */
+    else if (eye) gfxTranslatef(-eye->x, 0, 0);
     if (vs < 0.5f) gfxClear(GL_DEPTH_BUFFER_BIT);
     gfxEnable(GL_DEPTH_TEST);
     gfxDisable(GL_FOG);
@@ -866,7 +867,8 @@ void drawViewModel(void) {
     /* lower / draw the weapon; on the ground the weapon drops down out of view */
     float down = fmaxf(weaponDown(), fminf(1, fendK * 1.6f));
 
-    gfxTranslatef(0.16f + swayX + sprintB * 0.04f,
+    if (eye && eye->hand) gfxTranslatef(0, -down * 0.3f, kp * 0.04f);
+    else gfxTranslatef(0.16f + swayX + sprintB * 0.04f,
                  -0.115f + breathe + swayY + flinch - down * 0.3f - sprintB * 0.05f,
                  -0.40f + kp * 0.04f);
     gfxRotatef(-down * 40 - sprintB * 12 + kp * 10, 1, 0, 0);
