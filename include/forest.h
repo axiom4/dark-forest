@@ -217,7 +217,7 @@ extern float viewTan;         /* tangent of half the vertical field of view: 75Â
 /* stereo view (headset, or FOREST_STEREO on the desktop) */
 /* frustum tangents from the view axis, lateral offset of the eye (m); in the headset also the
  * full head view matrix (NULL on the desktop) and the yaw of the body under the head */
-typedef struct { float l, r, d, u, x; const float *view; float yaw; const float *hand; } Eye;   /* hand: the right controller in the eye's space, or NULL */
+typedef struct { float l, r, d, u, x; const float *view; float yaw; const float *hand, *handL; } Eye;   /* hand, handL: the right (aim) and left (grip) controller in the eye's space, or NULL */
 extern int stereo;
 extern const Eye *eye;        /* the eye being drawn, NULL on a flat screen */
 extern float jumpY;           /* height above the support, 0 = on the ground */
@@ -403,6 +403,7 @@ void xrFrameFinish(int drawn);
 void xrInput(int inMenu);                      /* controllers: presses arrive as SDL_EVENT_USER */
 void xrMove(PlayerInput *in);
 void xrRumble(float strength, int ms);
+int xrLeftSqueeze(void);                        /* the left grip is closed */
 int xrAim(float *yaw, float *down);             /* where the right controller points; 0 = not tracked */
 #endif
 float inputStick(int axis);                              /* SDL axis â†’ -1..1 with the dead zone */
@@ -525,7 +526,7 @@ typedef struct {
     int master, effects, ambience;                 /* volumes 0..10 */
     int difficulty;                                /* 0 easy, 1 normal, 2 hard */
     int god;                                       /* 0 / 1: no harm, no reloading */
-    int vrSmooth, vrComfort, vrMoveHand, vrFoveation;                      /* headset: smooth turning 0 / 1, vignette strength 0..3 */
+    int vrSmooth, vrComfort, vrMoveHand, vrFoveation, vrLeftHand;                      /* headset: smooth turning 0 / 1, vignette strength 0..3 */
     int sensitivity, invertY;                      /* mouse: 1..20 (10 = normal), 0 / 1 */
 } Settings;
 extern Settings cfg;
@@ -533,7 +534,7 @@ extern Settings cfg;
 #define NSLOTS 5            /* save slots */
 enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND,
        SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
-       SET_SENS, SET_INVERT, SET_VRTURN, SET_VRCOMFORT, SET_VRMOVE, SET_VRFOV, SET_WEATHER, SET_DIFFICULTY, SET_GOD, SET_BACKEND, SET_N,
+       SET_SENS, SET_INVERT, SET_VRTURN, SET_VRCOMFORT, SET_VRMOVE, SET_VRFOV, SET_VRLEFT, SET_WEATHER, SET_DIFFICULTY, SET_GOD, SET_BACKEND, SET_N,
        ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK, ACT_EXIT,
        ACT_SLOT, ACT_SLOT_LAST = ACT_SLOT + NSLOTS - 1,
        GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, GO_SAVE, GO_LOAD, ITEM_N };

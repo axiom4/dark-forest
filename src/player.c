@@ -415,6 +415,7 @@ static float weaponDown(void) { return wState == WS_DOWN ? ss(0, 0.22f, weaponT)
 
 /* weapon, hands and animation of the current state (shot, reload, swing):
  * the same in first person and in the reflection */
+static int leftOwn;                          /* headset: the left hand is the controller's, not the weapon's */
 static void weaponAnim(void) {
     float t = weaponT;
     if (curWeapon == 0) {
@@ -478,7 +479,7 @@ static void weaponAnim(void) {
         if (ld > 0) {
             gfxTranslatef(0.0125f - 0.06f * (1 - ld), 0.0576f - 0.24f * (1 - ld), 0.045f * (1 - ins) + 0.05f * (1 - ld));
             if (roundIn) pistolRound(0, 0, rz);
-            handLoad();
+            if (!leftOwn) handLoad();
         } else if (!armFP) {                                        /* first person: one-handed, the left shows only to reload */
             gfxTranslatef(-0.05f * sup, -0.22f * sup, 0.04f * sup);
             gripFrame();
@@ -524,7 +525,7 @@ static void weaponAnim(void) {
         gfxTranslatef(hx, hy, hz);
         if (ins > 0.3f) shell(0.02f, 0.03f, 0.02f);
         leftFree = fminf(1, fmaxf(away * 2, weaponDown() * 4));
-        arm(v3(0, 0.044f, 0), v3(0, 0, 1), v3(-0.4f, -1, 0), H_FORE, 1);   /* forend */
+        if (!leftOwn) arm(v3(0, 0.044f, 0), v3(0, 0, 1), v3(-0.4f, -1, 0), H_FORE, 1);   /* forend */
         gfxPopMatrix();
     }
 }
@@ -878,7 +879,22 @@ void drawViewModel(void) {
     memcpy(shoulderE, SHOULDER, sizeof(shoulderE));
     for (int i = 0; i < 2; i++) shoulderE[i].z -= shoulderE[i].x * sinf(gp.twist / DEG);      /* the shoulders turn with the torso */
     armFP = 1;
+#ifdef QUEST
+    leftOwn = eye && eye->handL;
+#endif
     if (fendK < 0.6f) weaponAnim();
+#ifdef QUEST
+    if (leftOwn) {
+        /* the hand at the left grip pose. Assumed frame (OpenXR grip): fingers along -Z, thumb up (+Y), the palm
+         * facing +X; so index to little finger is -Y and the back of the left hand faces -X. The wrist sits behind
+         * the palm centre. shortcut: constants not tried on a headset: adjust them there. */
+        gfxPushMatrix();
+        gfxLoadIdentity();
+        gfxMultMatrixf(eye->handL);
+        handAt(xrLeftSqueeze() ? H_FENDLF : H_FENDL, v3(0, 0, 0.07f), v3(0, -1, 0), v3(-1, 0, 0), 1);
+        gfxPopMatrix();
+    }
+#endif
     if (fendK > 0.02f) {
         gfxLoadIdentity();
         fendArms();

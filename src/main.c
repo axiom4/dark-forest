@@ -415,7 +415,7 @@ static void drawStereo(void) {
 
     float tv = tanf(cfg.fov * 5 * 3.14159f / 360), th = tv * w / h;
     for (int i = 0; i < 2; i++) {
-        Eye e = {-th, th, -tv, tv, i ? 0.032f : -0.032f, NULL, 0, NULL};
+        Eye e = {-th, th, -tv, tv, i ? 0.032f : -0.032f, NULL, 0, NULL, NULL};
         eye = &e;
         renderView(w, h);
         drawPanel(hudTex);

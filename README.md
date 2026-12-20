@@ -104,8 +104,11 @@ started on the emulator, which has no OpenXR runtime, and never on a headset.
   (`XR_FB_foveation`). It draws each eye straight into the swapchain image, so it needs bloom and water reflections
   off, and then the water has no refraction and the low-health blur is skipped (they copy the framebuffer, which
   foveation makes unreadable). If the headset lacks the extensions the game logs it and draws as usual.
+- *VR LEFT HAND* (on by default): the left hand follows the left controller (open hand, a fist when you squeeze the
+  grip). The weapon's own left hand (shotgun forend, reloading) is then not drawn. How the hand mesh sits on the
+  controller is a guess (see the `shortcut` comment in `drawViewModel`) and needs adjusting on a headset.
 - Not done: multiview (it needs the world, water, sky and uber shaders and the matrix handling of src/gfx.c
-  rewritten for `GL_OVR_multiview`), a model for the left hand, hand tracking, passthrough.
+  rewritten for `GL_OVR_multiview`, and cannot be checked without a headset), hand tracking, passthrough.
 - `tools/test_xrmath.c` checks the signs and axes of the pose maths on the desktop (`make test`). Everything else
   of the headset build is checked only by compiling it: the weapon's offset in the hand, the vignette strength and
   the frame rate need a headset.

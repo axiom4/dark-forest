@@ -19,10 +19,11 @@
 static XrInstance inst;
 static XrSystemId sys;
 static XrSession session;
-static XrSpace space, aimSpace, aimLSpace;
+static XrSpace space, aimSpace, aimLSpace, gripLSpace;
+static float handLM[2][16];
 static XrActionSet set;
 static XrPath hands[2];
-static XrAction aAim, aAimL, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
+static XrAction aGripL, aSqueezeL, aAim, aAimL, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
 static struct {
     XrSwapchain chain;
     int w, h;
@@ -79,6 +80,8 @@ static int makeActions(void) {
     aBuzz = action("rumble", XR_ACTION_TYPE_VIBRATION_OUTPUT);
     aAim = action("aim", XR_ACTION_TYPE_POSE_INPUT);
     aAimL = action("aim_left", XR_ACTION_TYPE_POSE_INPUT);
+    aGripL = action("grip_left", XR_ACTION_TYPE_POSE_INPUT);
+    aSqueezeL = action("squeeze_left", XR_ACTION_TYPE_BOOLEAN_INPUT);
     XrActionSuggestedBinding b[] = {
         {aMove, path("/user/hand/left/input/thumbstick")},
         {aTurn, path("/user/hand/right/input/thumbstick")},
@@ -91,6 +94,8 @@ static int makeActions(void) {
         {aSprint, path("/user/hand/left/input/thumbstick/click")},
         {aAim, path("/user/hand/right/input/aim/pose")},
         {aAimL, path("/user/hand/left/input/aim/pose")},
+        {aGripL, path("/user/hand/left/input/grip/pose")},
+        {aSqueezeL, path("/user/hand/left/input/squeeze/value")},
         {aBuzz, path("/user/hand/left/output/haptic")},
         {aBuzz, path("/user/hand/right/output/haptic")},
     };
@@ -110,6 +115,8 @@ static int makeActions(void) {
     CHECK(xrCreateActionSpace(session, &asi, &aimSpace));
     asi.action = aAimL;
     CHECK(xrCreateActionSpace(session, &asi, &aimLSpace));
+    asi.action = aGripL;
+    CHECK(xrCreateActionSpace(session, &asi, &gripLSpace));
     return 1;
 }
 
@@ -380,6 +387,14 @@ int xrFrameStart(Eye out[2]) {
         qYawPitch(g.x, g.y, g.z, g.w, &leftYaw, &lp);
         leftOk = 1;
     }
+    XrSpaceLocation gl = {XR_TYPE_SPACE_LOCATION};
+    if (cfg.vrLeftHand && gripLSpace && XR_SUCCEEDED(xrLocateSpace(gripLSpace, space, frame.predictedDisplayTime, &gl)) &&
+        (gl.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) && (gl.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+        XrQuaternionf g = gl.pose.orientation;
+        float gm[16], gp3[3] = {gl.pose.position.x, gl.pose.position.y, gl.pose.position.z};
+        poseMatrix(g.x, g.y, g.z, g.w, gp3, gm);
+        for (int e = 0; e < 2; e++) { mul4(matrices[e], gm, handLM[e]); out[e].handL = handLM[e]; }
+    }
     aimOk = 0;
     XrSpaceLocation loc = {XR_TYPE_SPACE_LOCATION};
     if (aimSpace && XR_SUCCEEDED(xrLocateSpace(aimSpace, space, frame.predictedDisplayTime, &loc)) &&
@@ -444,6 +459,7 @@ void xrFrameFinish(int drawn) {
 }
 
 /* ---- controllers ---- */
+int xrLeftSqueeze(void);
 static XrActionStateBoolean flag(XrAction a) {
     XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO, NULL, a, XR_NULL_PATH};
     XrActionStateBoolean s = {XR_TYPE_ACTION_STATE_BOOLEAN};
@@ -522,4 +538,5 @@ void xrRumble(float strength, int ms) {
         xrApplyHapticFeedback(session, &hi, (const XrHapticBaseHeader *)&v);
     }
 }
+int xrLeftSqueeze(void) { return flag(aSqueezeL).currentState; }
 #endif

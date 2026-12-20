@@ -18,7 +18,7 @@ void settingsScreen(int w, int h, int pw, int ph) { winMaxW = w; winMaxH = h; pi
 #if defined(MOBILE) && !defined(QUEST)          /* a phone GPU: the costly effects start off */
 Settings cfg = {.bloom = 0, .shaders = 1, .reflections = 0, .fullscreen = 1,
 #elif defined(QUEST)                            /* two eyes at 72-90 Hz: no bloom or reflections, 4x MSAA (it is cheap on this GPU) */
-Settings cfg = {.bloom = 0, .shaders = 1, .reflections = 0, .msaa = 2,
+Settings cfg = {.bloom = 0, .shaders = 1, .reflections = 0, .msaa = 2, .vrLeftHand = 1,
 #else
 Settings cfg = {.bloom = 1, .shaders = 1, .reflections = 1,
 #endif
@@ -49,6 +49,7 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [SET_VRCOMFORT] = {"vrcomfort",  "VR COMFORT VIGNETTE", &cfg.vrComfort, 0, 3},
     [SET_VRMOVE]   = {"vrmovehand",  "MOVE WITH LEFT HAND", &cfg.vrMoveHand, 0, 1},
     [SET_VRFOV]    = {"vrfoveation", "VR FOVEATION (RESTART)", &cfg.vrFoveation, 0, 3},
+    [SET_VRLEFT]   = {"vrlefthand",  "VR LEFT HAND",        &cfg.vrLeftHand,  0, 1},
     [SET_WEATHER]  = {NULL,          "WEATHER",           &weatherForce,   -1, WX_N - 1},
     [SET_DIFFICULTY] = {"difficulty", "DIFFICULTY",      &cfg.difficulty,  0, 2},
     [SET_GOD]      = {"god",         "GOD MODE",          &cfg.god,         0, 1},
@@ -93,7 +94,7 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
 #endif
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
 #ifdef QUEST
-    [PG_CONTROLS] = {7, {SET_SENS, SET_INVERT, SET_VRTURN, SET_VRCOMFORT, SET_VRMOVE, SET_VRFOV, ACT_BACK}},
+    [PG_CONTROLS] = {8, {SET_SENS, SET_INVERT, SET_VRTURN, SET_VRCOMFORT, SET_VRMOVE, SET_VRFOV, SET_VRLEFT, ACT_BACK}},
 #else
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
 #endif
