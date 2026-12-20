@@ -154,7 +154,38 @@ static void ring(float r0, float a0, float r1, float a1) {      /* radius 1 = ha
 
 void postHurt(int w, int h) {
     float k = state == ST_PLAY ? limpK(health) : 0;
-    if (k <= 0 || vrNoCopy) return;
+    if (k <= 0) return;
+    if (vrNoCopy) {                                              /* no copy of the scene to blur: a red frame that pulses instead */
+        float a = k * (0.55f + 0.25f * sinf(SDL_GetTicks() * 0.006f));
+        gfxMatrixMode(GL_PROJECTION); gfxPushMatrix(); gfxLoadIdentity(); gfxOrtho(0, 1, 0, 1, -1, 1);
+        gfxMatrixMode(GL_MODELVIEW); gfxPushMatrix(); gfxLoadIdentity();
+        gfxSaveState();
+        gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_FOG); gfxDisable(GL_LIGHTING); gfxDisable(GL_TEXTURE_2D);
+        gfxDisable(GL_CULL_FACE); gfxDisable(GL_ALPHA_TEST);
+        gfxDepthMask(GL_FALSE);
+        gfxEnable(GL_BLEND);
+        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        const float i0 = 0.30f;                                  /* the clear window: the middle stays readable to aim */
+        gfxBegin(GL_QUADS);
+        for (int s = 0; s < 4; s++) {                            /* bottom, right, top, left */
+            float x0, y0, x1, y1, x2, y2, x3, y3;
+            switch (s) {
+            case 0: x0 = 0; y0 = 0; x1 = 1; y1 = 0; x2 = 1 - i0; y2 = i0; x3 = i0; y3 = i0; break;
+            case 1: x0 = 1; y0 = 0; x1 = 1; y1 = 1; x2 = 1 - i0; y2 = 1 - i0; x3 = 1 - i0; y3 = i0; break;
+            case 2: x0 = 1; y0 = 1; x1 = 0; y1 = 1; x2 = i0; y2 = 1 - i0; x3 = 1 - i0; y3 = 1 - i0; break;
+            default: x0 = 0; y0 = 1; x1 = 0; y1 = 0; x2 = i0; y2 = i0; x3 = i0; y3 = 1 - i0; break;
+            }
+            gfxColor4f(0.6f, 0, 0, a); gfxVertex2f(x0, y0);
+            gfxColor4f(0.6f, 0, 0, a); gfxVertex2f(x1, y1);
+            gfxColor4f(0.6f, 0, 0, 0); gfxVertex2f(x2, y2);
+            gfxColor4f(0.6f, 0, 0, 0); gfxVertex2f(x3, y3);
+        }
+        gfxEnd();
+        gfxRestoreState();
+        gfxMatrixMode(GL_PROJECTION); gfxPopMatrix();
+        gfxMatrixMode(GL_MODELVIEW); gfxPopMatrix();
+        return;
+    }
     static GLuint tScene, tHalf, tSmall;
     static int sw_, sh_, hw_, hh_, qw_, qh_;
     int hw = w / 2 > 1 ? w / 2 : 1, hh = h / 2 > 1 ? h / 2 : 1, qw = w / 4 > 1 ? w / 4 : 1, qh = h / 4 > 1 ? h / 4 : 1;

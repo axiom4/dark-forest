@@ -183,7 +183,7 @@ static void renderView(int w, int h) {
 
     /* 2D */
     if (state != ST_TITLE) drawViewModel();
-    if (cfg.bloom) postBloom(w, h, 2.0f);                /* before the HUD: text stays sharp */
+    if (cfg.bloom && !vrNoCopy) postBloom(w, h, 2.0f);                /* before the HUD: text stays sharp */
     postHurt(w, h);
     drawBrightness();
 }

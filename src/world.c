@@ -763,7 +763,7 @@ static const char *WATER_VS =
     "void main() { vec4 e = u_mv * vec4(a_pos, 1.0); vP = e.xyz; vW = vec4(a_pos, 1.0).xyz;\n"
     "  vF = a_tc.xy; gl_Position = MVP(e); }\n";
 static const char *WATER_FS =
-        "uniform sampler2D hTex, rTex, bTex; uniform vec4 hMap; uniform vec3 eye, zenC, moonD; uniform vec2 scr; uniform float time, planeY, rain;\n"
+        "uniform sampler2D hTex, rTex, bTex; uniform vec4 hMap; uniform vec3 eye, zenC, moonD; uniform vec2 scr; uniform float time, planeY, rain, noBed;\n"
     "varying vec3 vP, vW; varying vec2 vF;\n"
     "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n"
     "float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n"
@@ -814,7 +814,8 @@ static const char *WATER_FS =
     /* the scene under the water, already fogged; no bend at the banks */
     "  vec2 bend = (u_nrm * (N - vec3(0.0, 1.0, 0.0))).xy * clamp(dep * 2.0, 0.0, 1.0);\n"
     "  vec3 bed = tex2D(bTex, clamp(gl_FragCoord.xy / scr + bend * 0.12, 0.002, 0.998)).rgb;\n"
-    "  gfx_FragColor = vec4(mix(bed, mix(u_fogc.rgb, col, f), a), 1.0);\n"
+    "  if (noBed > 0.5) gfx_FragColor = vec4(mix(u_fogc.rgb, col, f), clamp(a + 0.25, 0.0, 0.95));   /* no copy of the scene: blended over it */\n"
+    "  else gfx_FragColor = vec4(mix(bed, mix(u_fogc.rgb, col, f), a), 1.0);\n"
     "}\n";
 
 /* Sky: gradient, moon glow, pulsing procedural stars,
@@ -1250,6 +1251,10 @@ static void drawFlames(void) {
         float f = lanternFlick(p), y = groundH(p->x, p->z) + 2.22f;
         gfxColor4f(P->lant[0], P->lant[1], P->lant[2], 0.30f * f);
         billboardQuad(p->x, y, p->z, 2.6f, 2.6f);              /* wide halo */
+        if (cfg.bloom && vrNoCopy) {                           /* no post-process bloom here: a wider halo stands in */
+            gfxColor4f(P->lant[0], P->lant[1], P->lant[2], 0.16f * f);
+            billboardQuad(p->x, y, p->z, 6.0f, 6.0f);
+        }
         gfxColor4f(P->lant[0] * 1.2f, P->lant[1], P->lant[2] * 0.8f, 0.75f * f);
         billboardQuad(p->x, y, p->z, 0.7f, 0.7f);              /* lit glass */
         gfxColor4f(1.0f, 0.97f, 0.85f, 1.0f);
@@ -1442,7 +1447,7 @@ void drawWater(void) {
     gfxEnable(GL_BLEND);
     gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxDepthMask(GL_FALSE);
-    if (progWater && cfg.shaders && !vrNoCopy) {      /* vrNoCopy: no copy of the framebuffer, so no refraction */
+    if (progWater && cfg.shaders) {
         gfxUseProgram(progWater);
         /* refraction: copy of what is drawn so far, sampled with an offset.
          * shortcut: whatever stands in front of the water can smear into the
@@ -1452,9 +1457,12 @@ void drawWater(void) {
         GLint vp[4];
         gfxGetViewport(vp);
         gfxActiveTexture(GL_TEXTURE2);
-        texFit(&bedTex, &bw, &bh, vp[2], vp[3]);
-        gfxBindTexture(GL_TEXTURE_2D, bedTex);
-        gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+        if (vrNoCopy) gfxBindTexture(GL_TEXTURE_2D, hTexId);      /* nothing to refract: the water is blended over the scene instead */
+        else {
+            texFit(&bedTex, &bw, &bh, vp[2], vp[3]);
+            gfxBindTexture(GL_TEXTURE_2D, bedTex);
+            gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+        }
 #define UW(n) gfxUniformLoc(progWater, n)
         gfxActiveTexture(GL_TEXTURE0);
         gfxBindTexture(GL_TEXTURE_2D, hTexId);
@@ -1472,6 +1480,7 @@ void drawWater(void) {
         gfxUniform3f(UW("moonD"), MOON[0], MOON[1], MOON[2]);
         gfxUniform1f(UW("time"), wt);
         gfxUniform1f(UW("rain"), wx.rain);
+        gfxUniform1f(UW("noBed"), vrNoCopy ? 1.0f : 0.0f);
 #undef UW
     }
     gfxColor4f(P->fog[0] * 0.6f, P->fog[1] * 0.7f, P->fog[2] * 0.8f, 0.7f);   /* without shader: dark veil */
@@ -1809,6 +1818,12 @@ static void drawGlow(void) {
         Part *p = &parts[k];
         if (p->kind != FX_SOUL) continue;
         float t = p->life / p->max, s = p->size * (1.5f - t);
+        if (cfg.bloom && vrNoCopy) {                                  /* the bloom's stand-in */
+            gfxColor4f(0.3f, 1.0f, 0.8f, t * 0.22f);
+            float b = s * 2.8f, x = p->x, y = p->y, z = p->z, rx = cosf(playerYaw), rz = -sinf(playerYaw);
+            gfxTexCoord2f(0, 0); gfxVertex3f(x - rx * b, y - b, z - rz * b); gfxTexCoord2f(1, 0); gfxVertex3f(x + rx * b, y - b, z + rz * b);
+            gfxTexCoord2f(1, 1); gfxVertex3f(x + rx * b, y + b, z + rz * b); gfxTexCoord2f(0, 1); gfxVertex3f(x - rx * b, y + b, z - rz * b);
+        }
         gfxColor4f(0.4f, 1.0f, 0.85f, t * 0.8f);
         billboardQuad(p->x, p->y, p->z, s, s);
     }

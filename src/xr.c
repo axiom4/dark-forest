@@ -23,7 +23,7 @@ static XrSpace space, aimSpace, aimLSpace, gripLSpace;
 static float handLM[2][16];
 static XrActionSet set;
 static XrPath hands[2];
-static XrAction aGripL, aSqueezeL, aAim, aAimL, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
+static XrAction aPinchL, aGripL, aSqueezeL, aAim, aAimL, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
 static struct {
     XrSwapchain chain;
     int w, h;
@@ -32,6 +32,7 @@ static struct {
 } eyes[2];
 static GLuint sceneFbo, sceneDepth, sceneTex, outFbo;
 static int srgb, running, quitting;
+static int hasHands;                     /* XR_EXT_hand_interaction: aim, fire and walk with bare hands when no controller is held */
 static int hasPlus, fovOn;               /* fovOn: XR_FB_foveation asked for and available */
 static XrFoveationProfileFB fovProfile;
 static PFN_xrCreateFoveationProfileFB createFov;
@@ -85,6 +86,7 @@ static int makeActions(void) {
     aAimL = action("aim_left", XR_ACTION_TYPE_POSE_INPUT);
     aGripL = action("grip_left", XR_ACTION_TYPE_POSE_INPUT);
     aSqueezeL = action("squeeze_left", XR_ACTION_TYPE_BOOLEAN_INPUT);
+    aPinchL = action("walk_hand", XR_ACTION_TYPE_BOOLEAN_INPUT);
     XrActionSuggestedBinding b[] = {
         {aMove, path("/user/hand/left/input/thumbstick")},
         {aTurn, path("/user/hand/right/input/thumbstick")},
@@ -109,6 +111,20 @@ static int makeActions(void) {
     if (hasPlus) {                               /* same buttons on the Quest 3 controllers; not fatal if the runtime refuses */
         sb.interactionProfile = path("/interaction_profiles/meta/touch_controller_plus");
         if (XR_FAILED(xrSuggestInteractionProfileBindings(inst, &sb))) SDL_Log("xr: touch_controller_plus bindings refused");
+    }
+    if (hasHands) {                              /* bare hands: the right index pinch fires, the left pinch walks, a left grasp closes the hand */
+        XrActionSuggestedBinding hb[] = {
+            {aAim, path("/user/hand/right/input/aim/pose")},
+            {aAimL, path("/user/hand/left/input/aim/pose")},
+            {aGripL, path("/user/hand/left/input/grip/pose")},
+            {aTrigger, path("/user/hand/right/input/aim_activate_ext/value")},
+            {aPinchL, path("/user/hand/left/input/pinch_ext/value")},
+            {aSqueezeL, path("/user/hand/left/input/grasp_ext/value")},
+        };
+        XrInteractionProfileSuggestedBinding hs = {XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+        hs.interactionProfile = path("/interaction_profiles/ext/hand_interaction_ext");
+        hs.suggestedBindings = hb; hs.countSuggestedBindings = SDL_arraysize(hb);
+        if (XR_FAILED(xrSuggestInteractionProfileBindings(inst, &hs))) SDL_Log("xr: hand interaction bindings refused");
     }
     XrSessionActionSetsAttachInfo at = {XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     at.countActionSets = 1; at.actionSets = &set;
@@ -170,7 +186,7 @@ static int makeSwapchains(void) {
     if (SDL_GL_ExtensionSupported("GL_EXT_sRGB_write_control"))
         for (uint32_t i = 0; i < nf; i++) if (formats[i] == GL_SRGB8_ALPHA8) { fmt = GL_SRGB8_ALPHA8; srgb = 1; }
     mvOn = 0;
-    if (cfg.vrMultiview && !cfg.bloom && !cfg.reflections && gfxMultiviewOk() && SDL_GL_ExtensionSupported("GL_OVR_multiview2") &&
+    if (cfg.vrMultiview && !cfg.reflections && gfxMultiviewOk() && SDL_GL_ExtensionSupported("GL_OVR_multiview2") &&
         vc[0].recommendedImageRectWidth == vc[1].recommendedImageRectWidth && vc[0].recommendedImageRectHeight == vc[1].recommendedImageRectHeight) {
         eyes[0].w = eyes[1].w = (int)vc[0].recommendedImageRectWidth; eyes[0].h = eyes[1].h = (int)vc[0].recommendedImageRectHeight;
         XrSwapchainCreateInfo ci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
@@ -283,18 +299,20 @@ int xrStart(void) {
         hasRate |= !strcmp(xp[i].extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         hasPerf |= !strcmp(xp[i].extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         hasPlus |= !strcmp(xp[i].extensionName, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME);
+        hasHands |= !strcmp(xp[i].extensionName, XR_EXT_HAND_INTERACTION_EXTENSION_NAME);
         nFov += !strcmp(xp[i].extensionName, XR_FB_FOVEATION_EXTENSION_NAME) + !strcmp(xp[i].extensionName, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) +
                 !strcmp(xp[i].extensionName, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME) +
                 !strcmp(xp[i].extensionName, XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME);
     }
-    const char *ext[9] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    const char *ext[10] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
     uint32_t next = 2;
     if (hasRate) ext[next++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
     if (hasPerf) ext[next++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
     if (hasPlus) ext[next++] = XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME;
+    if (hasHands) ext[next++] = XR_EXT_HAND_INTERACTION_EXTENSION_NAME;
     /* foveation draws straight into the swapchain image, where the water's refraction, the bloom, the reflections and
      * the hurt blur cannot copy from the framebuffer: so only with those off (see vrDirect) */
-    if (cfg.vrFoveation && (cfg.bloom || cfg.reflections)) SDL_Log("xr: foveation needs bloom and reflections off");
+    if (cfg.vrFoveation && cfg.reflections) SDL_Log("xr: foveation needs water reflections off");
     else if (cfg.vrFoveation && nFov != 4) SDL_Log("xr: the headset has no foveation");
     else if (cfg.vrFoveation) {
         fovOn = 1;
@@ -590,6 +608,7 @@ void xrInput(int inMenu) {
     held.fwd = fabsf(m.y) > 0.2f ? m.y : 0;
     held.strafe = fabsf(m.x) > 0.2f ? m.x : 0;
     held.sprint = flag(aSprint).currentState;
+    if (flag(aPinchL).currentState) held.fwd = 1;         /* bare hands have no stick: the left pinch walks ahead */
     held.jump = flag(aA).currentState;
 
     static int turned, navX, navY;

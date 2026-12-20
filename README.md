@@ -101,20 +101,25 @@ started on the emulator, which has no OpenXR runtime, and never on a headset.
   (`GL_EXT_multisampled_render_to_texture`), and starts with bloom and water reflections off.
 - Menus hang in the world and follow your gaze only when you turn well away; the HUD during play stays on the view.
 - *VR FOVEATION (RESTART)* (0 = off, the default; 1-3) lowers the resolution at the edge of the view
-  (`XR_FB_foveation`). It draws each eye straight into the swapchain image, so it needs bloom and water reflections
-  off, and then the water has no refraction and the low-health blur is skipped (they copy the framebuffer, which
-  foveation makes unreadable). If the headset lacks the extensions the game logs it and draws as usual.
+  (`XR_FB_foveation`). It draws each eye straight into the swapchain image, so it needs water reflections off, and
+  nothing can copy the framebuffer (foveation makes it unreadable). What copied it has a stand-in: the water is
+  blended over the scene instead of refracting it, the low-health blur is a pulsing red frame, and the bloom is
+  replaced by wider halos on the lanterns and souls. If the headset lacks the extensions the game logs it and draws
+  as usual.
 - *VR LEFT HAND* (on by default): the left hand follows the left controller (open hand, a fist when you squeeze the
   grip). The weapon's own left hand (shotgun forend, reloading) is then not drawn. How the hand mesh sits on the
   controller is a guess (see the `shortcut` comment in `drawViewModel`) and needs adjusting on a headset.
 - *VR MULTIVIEW (RESTART)* (off by default) draws both eyes in one pass (`GL_OVR_multiview2`): one swapchain image
   with two layers, every program has a twin that projects each vertex for both views (`u_pd[gl_ViewID_OVR]`, built
   in src/gfx.c from the two eyes' fields of view and the second eye's shift from the first). Lighting is computed
-  in the first eye's space for both. Like foveation it needs bloom and water reflections off, and there is no water
-  refraction or low-health blur. Before using it the game checks the extension, that every program has its twin and
+  in the first eye's space for both. Like foveation it needs water reflections off and uses the same stand-ins for
+  refraction, the low-health blur and the bloom. Before using it the game checks the extension, that every program has its twin and
   that the driver accepts the framebuffer; if not it logs why (`adb logcat | grep xr:`) and draws two passes as usual.
   It has never run on a headset: if the picture is wrong, turn it off in the menu.
-- Not done: hand tracking, passthrough.
+- Bare hands (`XR_EXT_hand_interaction`, when the controllers are put down): the right hand aims, the right index
+  pinch fires, the left pinch walks forward, a left fist closes the left hand. The menu is not driven by hands.
+  The manifest asks for the hand tracking permission (optional).
+- Still not done: water reflections with foveation or multiview, a hand-drawn menu, passthrough.
 - `tools/test_xrmath.c` checks the signs and axes of the pose maths on the desktop (`make test`). Everything else
   of the headset build is checked only by compiling it: the weapon's offset in the hand, the vignette strength and
   the frame rate need a headset.
