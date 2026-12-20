@@ -233,8 +233,23 @@ static void flatState(void) {
     gfxColor4f(1, 1, 1, 1);
 }
 
-/* the HUD as a panel 1.5 m in front of the eye; the crosshair (center of the area above
- * the status bar) stays on the view axis */
+/* Menus and the title: the panel hangs in the world and follows your gaze only when you turn well away from it
+ * (a panel glued to the head is uncomfortable to read). Playing it stays on the view axis, because the crosshair
+ * (center of the area above the status bar) is part of it. */
+static float panelTurn;                    /* how far the panel is turned from the gaze, radians */
+#ifdef QUEST
+static void panelFollow(float gaze, float dt, int hang) {
+    static float at;                       /* where the panel hangs, in the same angle as the gaze */
+    if (!hang) { at = gaze; panelTurn = 0; return; }
+    float d = gaze - at;
+    d -= 6.2831853f * floorf(d / 6.2831853f + 0.5f);       /* the short way round */
+    if (fabsf(d) > 0.35f) at += (d - (d > 0 ? 0.35f : -0.35f)) * fminf(1, dt * 4);   /* 20 degrees of slack, then it catches up */
+    panelTurn = gaze - at;
+    panelTurn -= 6.2831853f * floorf(panelTurn / 6.2831853f + 0.5f);
+}
+#endif
+
+/* the HUD as a panel 1.5 m in front of the eye */
 static void drawPanel(GLuint tex) {
     float z = 1.5f, side = fminf(-eye->l, eye->r) * 0.9f;              /* never wider than the narrowest half of the view */
     float hw = z * fminf(0.45f * screenW / screenH, side), hh = hw * screenH / screenW, dy = -hh * HUDH / screenH;
@@ -243,6 +258,7 @@ static void drawPanel(GLuint tex) {
     gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, 100);
     gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
     gfxTranslatef(-eye->x, 0, 0);
+    gfxRotatef(-panelTurn * 180 / 3.14159f, 0, 1, 0);
     gfxSaveState();
     flatState();
     gfxEnable(GL_BLEND);
@@ -309,6 +325,7 @@ static void drawHeadset(const Eye e[2], float dt) {
     grab(&hudTex, &hw, &hh, w, ph);
     gfxClearColor(0.05f, 0.08f, 0.10f, 1);
     float vig = state == ST_PLAY && !paused ? vignette(dt) : 0;
+    panelFollow(playerYaw - e[0].yaw, dt, !(state == ST_PLAY && !paused));
     for (int i = 0; i < 2; i++) {
         xrSceneBegin(&w, &h);
         eye = &e[i];
