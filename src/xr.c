@@ -30,6 +30,7 @@ static struct {
 } eyes[2];
 static GLuint sceneFbo, sceneDepth, sceneTex, outFbo;
 static int srgb, running, quitting;
+static int hasPlus;                      /* XR_META_touch_controller_plus: the Quest 3 controllers' own profile */
 static PFN_xrRequestDisplayRefreshRateFB setRate;
 static PFN_xrEnumerateDisplayRefreshRatesFB listRates;
 static PFN_xrPerfSettingsSetPerformanceLevelEXT setPerf;
@@ -90,6 +91,10 @@ static int makeActions(void) {
     sb.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
     sb.suggestedBindings = b; sb.countSuggestedBindings = SDL_arraysize(b);
     CHECK(xrSuggestInteractionProfileBindings(inst, &sb));
+    if (hasPlus) {                               /* same buttons on the Quest 3 controllers; not fatal if the runtime refuses */
+        sb.interactionProfile = path("/interaction_profiles/meta/touch_controller_plus");
+        if (XR_FAILED(xrSuggestInteractionProfileBindings(inst, &sb))) SDL_Log("xr: touch_controller_plus bindings refused");
+    }
     XrSessionActionSetsAttachInfo at = {XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     at.countActionSets = 1; at.actionSets = &set;
     CHECK(xrAttachSessionActionSets(session, &at));
@@ -166,11 +171,13 @@ int xrStart(void) {
     for (uint32_t i = 0; i < nx; i++) {
         hasRate |= !strcmp(xp[i].extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         hasPerf |= !strcmp(xp[i].extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+        hasPlus |= !strcmp(xp[i].extensionName, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME);
     }
-    const char *ext[4] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    const char *ext[5] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
     uint32_t next = 2;
     if (hasRate) ext[next++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
     if (hasPerf) ext[next++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
+    if (hasPlus) ext[next++] = XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME;
     XrInstanceCreateInfoAndroidKHR ai = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     ai.applicationVM = vm; ai.applicationActivity = activity;
     XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
