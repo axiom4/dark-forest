@@ -1,7 +1,8 @@
 /* XR — the headset (Meta Quest) through OpenXR with OpenGL ES: session, one swapchain per eye,
  * head pose, the Touch controllers. The game renders each eye into its own framebuffer (main.c);
  * here that picture is handed to the compositor.
- * shortcut: no MSAA and the head position does not move the player's body; add when tuning on the device. */
+ * shortcut: no MSAA, foveation or multiview: the scene goes through an intermediate framebuffer that the reflection
+ * and bloom passes read, so those need it restructured and a headset to measure on. */
 #ifdef QUEST
 #include "forest.h"
 #include <jni.h>
@@ -29,6 +30,9 @@ static struct {
 } eyes[2];
 static GLuint sceneFbo, sceneDepth, sceneTex, outFbo;
 static int srgb, running, quitting;
+static PFN_xrRequestDisplayRefreshRateFB setRate;
+static PFN_xrEnumerateDisplayRefreshRatesFB listRates;
+static PFN_xrPerfSettingsSetPerformanceLevelEXT setPerf;
 static XrFrameState frame;
 static XrView views[2];
 static float matrices[2][16], handM[2][16], bodyYaw, headYaw, aimYaw, aimPitch;
@@ -146,15 +150,36 @@ int xrStart(void) {
     li.applicationVM = vm; li.applicationContext = activity;
     CHECK(initLoader((const XrLoaderInitInfoBaseHeaderKHR *)&li));
 
-    const char *ext[] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    /* optional Quest extensions: asked for only when the runtime has them */
+    uint32_t nx = 0;
+    xrEnumerateInstanceExtensionProperties(NULL, 0, &nx, NULL);
+    XrExtensionProperties xp[128];
+    if (nx > 128) nx = 128;
+    for (uint32_t i = 0; i < nx; i++) xp[i] = (XrExtensionProperties){XR_TYPE_EXTENSION_PROPERTIES};
+    xrEnumerateInstanceExtensionProperties(NULL, nx, &nx, xp);
+    int hasRate = 0, hasPerf = 0;
+    for (uint32_t i = 0; i < nx; i++) {
+        hasRate |= !strcmp(xp[i].extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
+        hasPerf |= !strcmp(xp[i].extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+    }
+    const char *ext[4] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    uint32_t next = 2;
+    if (hasRate) ext[next++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
+    if (hasPerf) ext[next++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
     XrInstanceCreateInfoAndroidKHR ai = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     ai.applicationVM = vm; ai.applicationActivity = activity;
     XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
     ci.next = &ai;
     strcpy(ci.applicationInfo.applicationName, "Dark Forest");
     ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ci.enabledExtensionCount = 2; ci.enabledExtensionNames = ext;
+    ci.enabledExtensionCount = next; ci.enabledExtensionNames = ext;
     CHECK(xrCreateInstance(&ci, &inst));
+
+    if (hasRate) {
+        xrGetInstanceProcAddr(inst, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction *)&setRate);
+        xrGetInstanceProcAddr(inst, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction *)&listRates);
+    }
+    if (hasPerf) xrGetInstanceProcAddr(inst, "xrPerfSettingsSetPerformanceLevelEXT", (PFN_xrVoidFunction *)&setPerf);
 
     XrSystemGetInfo gi = {XR_TYPE_SYSTEM_GET_INFO};
     gi.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
@@ -180,6 +205,24 @@ int xrStart(void) {
     return 1;
 }
 
+/* 90 Hz when the headset offers it (the Quest 3 default is 72; 120 would leave a third less time per frame),
+ * and the CPU and GPU clocks the headset keeps up under load */
+static void tune(void) {
+    if (setRate && listRates) {
+        float rates[8];
+        uint32_t n = 0;
+        if (XR_SUCCEEDED(listRates(session, 8, &n, rates))) {
+            float best = 0;
+            for (uint32_t i = 0; i < n; i++) if (rates[i] <= 90 && rates[i] > best) best = rates[i];
+            if (best > 0) setRate(session, best);
+        }
+    }
+    if (setPerf) {
+        setPerf(session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+        setPerf(session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+    }
+}
+
 /* session state; 0 = the runtime wants the app gone */
 int xrPoll(void) {
     XrEventDataBuffer ev = {XR_TYPE_EVENT_DATA_BUFFER};
@@ -190,6 +233,7 @@ int xrPoll(void) {
                 XrSessionBeginInfo bi = {XR_TYPE_SESSION_BEGIN_INFO};
                 bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 running = XR_SUCCEEDED(xrBeginSession(session, &bi));
+                if (running) tune();
             } else if (s == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(session);
                 running = 0;
