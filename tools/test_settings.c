@@ -35,7 +35,12 @@ static void testMenu(void) {
             assert(menuBack() && menuPage() == root);
         }
     }
-    for (int i = 0; i < SET_N; i++) assert(seen[i]);
+    for (int i = 0; i < SET_N; i++) {
+#ifndef QUEST
+        if (i == SET_VRTURN || i == SET_VRCOMFORT) continue;     /* headset rows: only in the Quest menu */
+#endif
+        assert(seen[i]);
+    }
     menuReset(PG_TITLE); assert(menuActivate() == ACT_PLAY);
 
     /* quitting asks first, BACK preselected; asking twice does not stack pages */

@@ -255,13 +255,13 @@ static void drawPanel(GLuint tex) {
 
 #ifdef QUEST
 /* comfort: the edge of the view darkens while you walk or turn (strongest on a snap turn), the usual remedy for
- * motion sickness. shortcut: fixed strength and shape, no setting; make it a menu row if players ask. */
+ * motion sickness; the strength is a setting (0 = off). */
 static float vignette(float dt) {
     static float lx, lz, lyaw, v;
     float speed = hypotf(playerX - lx, playerZ - lz) / fmaxf(dt, 0.001f), dyaw = fabsf(playerYaw - lyaw) / fmaxf(dt, 0.001f);
     lx = playerX; lz = playerZ; lyaw = playerYaw;
     if (speed > 12) speed = 0;                              /* a jump of position (load, teleport), not a walk */
-    float target = fminf(1, speed / 4) * 0.45f + fminf(1, dyaw / 1.5f) * 0.45f;
+    float target = (fminf(1, speed / 4) * 0.45f + fminf(1, dyaw / 1.5f) * 0.45f) * cfg.vrComfort / 2.0f;   /* 2 = the usual strength */
     v += (target - v) * fminf(1, dt * 8);
     return v;
 }

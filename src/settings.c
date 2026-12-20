@@ -21,7 +21,7 @@ Settings cfg = {.bloom = 0, .shaders = 1, .reflections = 0, .fullscreen = 1,
 Settings cfg = {.bloom = 1, .shaders = 1, .reflections = 1,
 #endif
                 .fog = 1, .blending = 1, .master = 10, .effects = 10,
-                .ambience = 10, .difficulty = 1, .sensitivity = 10, .brightness = 10, .fov = 15, .vsync = 1};
+                .ambience = 10, .difficulty = 1, .sensitivity = 10, .vrComfort = 2, .brightness = 10, .fov = 15, .vsync = 1};
 
 /* key NULL = not saved here (resolution has two keys, weather lasts one session) */
 static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] = {
@@ -43,6 +43,8 @@ static const struct { const char *key, *label; int *v, min, max; } ROWS[ITEM_N] 
     [SET_AMBIENCE] = {"ambience",    "MUSIC & AMBIENCE",  &cfg.ambience,    0, 10},
     [SET_SENS]     = {"sensitivity", "MOUSE SENSITIVITY", &cfg.sensitivity, 1, 20},
     [SET_INVERT]   = {"inverty",     "INVERT MOUSE Y",    &cfg.invertY,     0, 1},
+    [SET_VRTURN]   = {"vrsmooth",    "VR SMOOTH TURN",    &cfg.vrSmooth,    0, 1},
+    [SET_VRCOMFORT] = {"vrcomfort",  "VR COMFORT VIGNETTE", &cfg.vrComfort, 0, 3},
     [SET_WEATHER]  = {NULL,          "WEATHER",           &weatherForce,   -1, WX_N - 1},
     [SET_DIFFICULTY] = {"difficulty", "DIFFICULTY",      &cfg.difficulty,  0, 2},
     [SET_GOD]      = {"god",         "GOD MODE",          &cfg.god,         0, 1},
@@ -86,7 +88,11 @@ static const struct { int n, item[MAXROWS]; } PAGES[PG_N] = {
     [PG_EFFECTS]  = {8, {SET_BACKEND, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND, ACT_BACK}},
 #endif
     [PG_AUDIO]    = {4, {SET_MASTER, SET_EFFECTS, SET_AMBIENCE, ACT_BACK}},
+#ifdef QUEST
+    [PG_CONTROLS] = {5, {SET_SENS, SET_INVERT, SET_VRTURN, SET_VRCOMFORT, ACT_BACK}},
+#else
     [PG_CONTROLS] = {3, {SET_SENS, SET_INVERT, ACT_BACK}},
+#endif
     [PG_GAME]     = {4, {SET_DIFFICULTY, SET_GOD, SET_WEATHER, ACT_BACK}},
     [PG_SAVE]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},
     [PG_LOAD]     = {6, {ACT_SLOT, ACT_SLOT + 1, ACT_SLOT + 2, ACT_SLOT + 3, ACT_SLOT + 4, ACT_BACK}},

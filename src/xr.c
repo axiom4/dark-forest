@@ -415,7 +415,13 @@ void xrInput(int inMenu) {
 
     static int turned, navX, navY;
     int tx = t.x > 0.7f ? 1 : t.x < -0.7f ? -1 : turned && fabsf(t.x) > 0.4f ? turned : 0;
-    if (tx && !turned && !inMenu && !heldDog()) playerYaw -= tx * SNAP * 3.14159f / 180;
+    if (cfg.vrSmooth) {                          /* continuous: 120 degrees per second at full deflection */
+        static Uint64 last;
+        Uint64 now = SDL_GetTicks();
+        float dt = last ? fminf(0.05f, (now - last) / 1000.0f) : 0;
+        last = now;
+        if (fabsf(t.x) > 0.2f && !inMenu && !heldDog()) playerYaw -= t.x * 120.0f * dt * 3.14159f / 180;
+    } else if (tx && !turned && !inMenu && !heldDog()) playerYaw -= tx * SNAP * 3.14159f / 180;
     turned = tx;
     int nx = m.x > 0.7f ? 1 : m.x < -0.7f ? -1 : 0, ny = m.y > 0.7f ? 1 : m.y < -0.7f ? -1 : 0;
     if (inMenu) {
