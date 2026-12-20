@@ -17,6 +17,8 @@ void settingsScreen(int w, int h, int pw, int ph) { winMaxW = w; winMaxH = h; pi
 
 #if defined(MOBILE) && !defined(QUEST)          /* a phone GPU: the costly effects start off */
 Settings cfg = {.bloom = 0, .shaders = 1, .reflections = 0, .fullscreen = 1,
+#elif defined(QUEST)                            /* two eyes at 72-90 Hz: no bloom or reflections, 4x MSAA (it is cheap on this GPU) */
+Settings cfg = {.bloom = 0, .shaders = 1, .reflections = 0, .msaa = 2,
 #else
 Settings cfg = {.bloom = 1, .shaders = 1, .reflections = 1,
 #endif

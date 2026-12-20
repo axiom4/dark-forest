@@ -1,7 +1,7 @@
 /* XR — the headset (Meta Quest) through OpenXR with OpenGL ES: session, one swapchain per eye,
  * head pose, the Touch controllers. The game renders each eye into its own framebuffer (main.c);
  * here that picture is handed to the compositor.
- * shortcut: no MSAA, foveation or multiview: the scene goes through an intermediate framebuffer that the reflection
+ * shortcut: no foveation or multiview: the scene goes through an intermediate framebuffer that the reflection
  * and bloom passes read, so those need it restructured and a headset to measure on. */
 #ifdef QUEST
 #include "forest.h"
@@ -137,9 +137,22 @@ static int makeSwapchains(void) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glGenRenderbuffers(1, &sceneDepth);
     glBindRenderbuffer(GL_RENDERBUFFER, sceneDepth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+    /* MSAA the way tiled mobile GPUs do it: GL_EXT_multisampled_render_to_texture keeps the samples on the chip and
+     * resolves into the texture, so the copies the reflection and bloom passes make from it still work */
+    typedef void (*PFN_rbms)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+    typedef void (*PFN_fbms)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
+    PFN_rbms rbMs = (PFN_rbms)SDL_GL_GetProcAddress("glRenderbufferStorageMultisampleEXT");
+    PFN_fbms fbMs = (PFN_fbms)SDL_GL_GetProcAddress("glFramebufferTexture2DMultisampleEXT");
+    GLint maxS = 0;
+    int samples = cfg.msaa ? 1 << cfg.msaa : 0;
+    if (SDL_GL_ExtensionSupported("GL_EXT_multisampled_render_to_texture") && rbMs && fbMs) glGetIntegerv(0x8D57 /* GL_MAX_SAMPLES_EXT */, &maxS);
+    if (samples > maxS) samples = maxS;
+    if (samples > 1) rbMs(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
+    else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
     glBindFramebuffer(GL_FRAMEBUFFER, sceneFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTex, 0);
+    if (samples > 1) fbMs(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTex, 0, samples);
+    else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTex, 0);
+    SDL_Log("xr: scene %dx%d, %dx MSAA", w, h, samples > 1 ? samples : 1);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sceneDepth);
     int ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

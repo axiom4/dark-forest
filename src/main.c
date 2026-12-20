@@ -601,7 +601,12 @@ int main(int argc, char **argv) {
     if (backend && !gfxSelect(backend)) fprintf(stderr, "unknown FOREST_BACKEND %s: use opengl or gpu\n", backend);
     SDL_Window *win = NULL;
     /* antialiasing is fixed when the window is created; if the driver refuses it, go without */
-    for (int samples = cfg.msaa ? 1 << cfg.msaa : 0; !win; samples = 0) {
+#ifdef QUEST
+    const int winSamples = 0;                      /* the window is never shown: the headset's own framebuffer is the one with MSAA */
+#else
+    const int winSamples = cfg.msaa ? 1 << cfg.msaa : 0;
+#endif
+    for (int samples = winSamples; !win; samples = 0) {
         gfxPreWindow(samples);
         win = SDL_CreateWindow("DARK FOREST", WINRES[cfg.winRes][0], WINRES[cfg.winRes][1],
                                gfxWindowFlags() | SDL_WINDOW_RESIZABLE |
