@@ -315,6 +315,14 @@ GLuint gfxProgram(const char *name, const char *vs, const char *fs) {
 
 /* every program has its two-view twin (the game's shaders and the base one) */
 int gfxMultiviewOk(void) { return nNormal > 0 && nNormal == nTwin; }
+/* a pass that must be drawn for one view (the water's reflection, into its own texture): hold = 1 pauses multiview, 0 resumes it */
+void gfxMultiviewHold(int hold) {
+    static int saved;
+    if (hold) { saved = mvMode; mvMode = 0; } else mvMode = saved;
+    G.ver[G_MAT]++;
+    Prog *t = active ? active : uber;
+    be->use((mvMode && t->mv ? t->mv : t)->id);
+}
 /* on: until switched off, the programs draw two views from the same vertices. tan[v] = l, r, b, t tangents of view v;
  * d1 = view 1's eye space from view 0's (view 0 is the one the matrices are made for) */
 void gfxMultiview(int on, const float tan[2][4], const float *d1) {

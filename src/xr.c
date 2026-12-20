@@ -32,6 +32,9 @@ static struct {
 } eyes[2];
 static GLuint sceneFbo, sceneDepth, sceneTex, outFbo;
 static int srgb, running, quitting;
+static int hasPT, ptOk, ptWanted;          /* XR_FB_passthrough */
+static XrPassthroughFB pt;
+static XrPassthroughLayerFB ptl;
 static int hasHands;                     /* XR_EXT_hand_interaction: aim, fire and walk with bare hands when no controller is held */
 static int hasPlus, fovOn;               /* fovOn: XR_FB_foveation asked for and available */
 static XrFoveationProfileFB fovProfile;
@@ -186,7 +189,7 @@ static int makeSwapchains(void) {
     if (SDL_GL_ExtensionSupported("GL_EXT_sRGB_write_control"))
         for (uint32_t i = 0; i < nf; i++) if (formats[i] == GL_SRGB8_ALPHA8) { fmt = GL_SRGB8_ALPHA8; srgb = 1; }
     mvOn = 0;
-    if (cfg.vrMultiview && !cfg.reflections && gfxMultiviewOk() && SDL_GL_ExtensionSupported("GL_OVR_multiview2") &&
+    if (cfg.vrMultiview && gfxMultiviewOk() && SDL_GL_ExtensionSupported("GL_OVR_multiview2") &&
         vc[0].recommendedImageRectWidth == vc[1].recommendedImageRectWidth && vc[0].recommendedImageRectHeight == vc[1].recommendedImageRectHeight) {
         eyes[0].w = eyes[1].w = (int)vc[0].recommendedImageRectWidth; eyes[0].h = eyes[1].h = (int)vc[0].recommendedImageRectHeight;
         XrSwapchainCreateInfo ci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
@@ -300,20 +303,21 @@ int xrStart(void) {
         hasPerf |= !strcmp(xp[i].extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         hasPlus |= !strcmp(xp[i].extensionName, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME);
         hasHands |= !strcmp(xp[i].extensionName, XR_EXT_HAND_INTERACTION_EXTENSION_NAME);
+        hasPT |= !strcmp(xp[i].extensionName, XR_FB_PASSTHROUGH_EXTENSION_NAME);
         nFov += !strcmp(xp[i].extensionName, XR_FB_FOVEATION_EXTENSION_NAME) + !strcmp(xp[i].extensionName, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) +
                 !strcmp(xp[i].extensionName, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME) +
                 !strcmp(xp[i].extensionName, XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME);
     }
-    const char *ext[10] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
+    const char *ext[11] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME};
     uint32_t next = 2;
     if (hasRate) ext[next++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
     if (hasPerf) ext[next++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
     if (hasPlus) ext[next++] = XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME;
     if (hasHands) ext[next++] = XR_EXT_HAND_INTERACTION_EXTENSION_NAME;
+    if (hasPT && cfg.vrPassthrough) ext[next++] = XR_FB_PASSTHROUGH_EXTENSION_NAME; else hasPT = 0;
     /* foveation draws straight into the swapchain image, where the water's refraction, the bloom, the reflections and
      * the hurt blur cannot copy from the framebuffer: so only with those off (see vrDirect) */
-    if (cfg.vrFoveation && cfg.reflections) SDL_Log("xr: foveation needs water reflections off");
-    else if (cfg.vrFoveation && nFov != 4) SDL_Log("xr: the headset has no foveation");
+    if (cfg.vrFoveation && nFov != 4) SDL_Log("xr: the headset has no foveation");
     else if (cfg.vrFoveation) {
         fovOn = 1;
         ext[next++] = XR_FB_FOVEATION_EXTENSION_NAME;
@@ -368,7 +372,27 @@ int xrStart(void) {
 
 /* 90 Hz when the headset offers it (the Quest 3 default is 72; 120 would leave a third less time per frame),
  * and the CPU and GPU clocks the headset keeps up under load */
+/* the room, behind the menus */
+static void ptInit(void) {
+    PFN_xrCreatePassthroughFB create = NULL;
+    PFN_xrCreatePassthroughLayerFB createLayer = NULL;
+    PFN_xrPassthroughStartFB start = NULL;
+    xrGetInstanceProcAddr(inst, "xrCreatePassthroughFB", (PFN_xrVoidFunction *)&create);
+    xrGetInstanceProcAddr(inst, "xrCreatePassthroughLayerFB", (PFN_xrVoidFunction *)&createLayer);
+    xrGetInstanceProcAddr(inst, "xrPassthroughStartFB", (PFN_xrVoidFunction *)&start);
+    if (!create || !createLayer || !start) return;
+    XrPassthroughCreateInfoFB ci = {XR_TYPE_PASSTHROUGH_CREATE_INFO_FB};
+    if (XR_FAILED(create(session, &ci, &pt))) { SDL_Log("xr: passthrough refused"); return; }
+    XrPassthroughLayerCreateInfoFB li = {XR_TYPE_PASSTHROUGH_LAYER_CREATE_INFO_FB};
+    li.passthrough = pt; li.flags = XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB; li.purpose = XR_PASSTHROUGH_LAYER_PURPOSE_RECONSTRUCTION_FB;
+    if (XR_FAILED(createLayer(session, &li, &ptl)) || XR_FAILED(start(pt))) { SDL_Log("xr: passthrough layer refused"); return; }
+    ptOk = 1;
+}
+void xrPassthrough(int on) { ptWanted = on && ptOk; }
+int xrPassthroughOn(void) { return ptOk; }
+
 static void tune(void) {
+    if (hasPT) ptInit();
     if (setRate && listRates) {
         float rates[8];
         uint32_t n = 0;
@@ -556,7 +580,8 @@ void xrEyeEnd(int e) {
 void xrFrameFinish(int drawn) {
     XrCompositionLayerProjectionView pv[2];
     XrCompositionLayerProjection layer = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
-    const XrCompositionLayerBaseHeader *layers[1] = {(const XrCompositionLayerBaseHeader *)&layer};
+    XrCompositionLayerPassthroughFB room = {XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
+    const XrCompositionLayerBaseHeader *layers[2] = {(const XrCompositionLayerBaseHeader *)&room, (const XrCompositionLayerBaseHeader *)&layer};
     for (int e = 0; e < 2; e++) {
         pv[e] = (XrCompositionLayerProjectionView){XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
         pv[e].pose = views[e].pose; pv[e].fov = views[e].fov;
@@ -569,7 +594,11 @@ void xrFrameFinish(int drawn) {
     XrFrameEndInfo ei = {XR_TYPE_FRAME_END_INFO};
     ei.displayTime = frame.predictedDisplayTime;
     ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-    ei.layerCount = drawn && located ? 1 : 0; ei.layers = layers;
+    int roomOn = ptWanted && ptOk;
+    room.layerHandle = ptl; room.flags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    if (roomOn) layer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;       /* the scene's alpha 0 lets the room through */
+    ei.layerCount = drawn && located ? (roomOn ? 2 : 1) : 0;
+    ei.layers = roomOn ? layers : layers + 1;
     xrEndFrame(session, &ei);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }

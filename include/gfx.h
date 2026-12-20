@@ -234,5 +234,6 @@ GLuint gfxProgram(const char *name, const char *vs, const char *fs);
 extern int gfxMvWanted;                            /* before the programs are made: also build the two-view twins (the headset build) */
 int gfxMultiviewOk(void);                          /* every program has its twin */
 void gfxMultiview(int on, const float tan[2][4], const float *d1);   /* on: drawing is for two views; tan[v] = l, r, b, t tangents; d1 = eye 1's shift from eye 0 */
+void gfxMultiviewHold(int hold);                   /* 1: draw one view for a while (a pass into its own texture), 0: back to two */
 void gfxUseProgram(GLuint p);
 #endif

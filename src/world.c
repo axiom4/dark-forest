@@ -1395,7 +1395,26 @@ void drawReflection(int w, int h) {
     if (y < -1e8f || camY < y) return;
     reflY = y;
     int rw = w / 2 > 1 ? w / 2 : 1, rh = h / 2 > 1 ? h / 2 : 1;
-
+    int toTex = 0;
+#ifdef QUEST
+    GLint prevFbo = 0;
+    if (vrNoCopy) {                              /* foveation or multiview: the framebuffer cannot be copied, so the mirror is drawn straight into its texture */
+        static GLuint rf, rd;
+        static int rdw, rdh;
+        texFit(&reflTex, &tw, &th, rw, rh);
+        if (!rf) { glGenFramebuffers(1, &rf); glGenRenderbuffers(1, &rd); }
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, rf);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, reflTex, 0);
+        if (rdw != rw || rdh != rh) { glBindRenderbuffer(GL_RENDERBUFFER, rd); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, rw, rh); rdw = rw; rdh = rh; }
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rd);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { glBindFramebuffer(GL_FRAMEBUFFER, prevFbo); reflY = -1e9f; return; }
+        toTex = 1;
+        gfxMultiviewHold(1);
+        gfxViewport(0, 0, rw, rh);
+        gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
+#endif
     gfxViewport(0, 0, rw, rh);
     gfxMatrixMode(GL_MODELVIEW);
     gfxPushMatrix();
@@ -1430,13 +1449,18 @@ void drawReflection(int w, int h) {
     drawGlow();
     drawBits();
 
-    texFit(&reflTex, &tw, &th, rw, rh);
-    gfxBindTexture(GL_TEXTURE_2D, reflTex);
-    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, rw, rh);
+    if (!toTex) {
+        texFit(&reflTex, &tw, &th, rw, rh);
+        gfxBindTexture(GL_TEXTURE_2D, reflTex);
+        gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, rw, rh);
+    }
     gfxMatrixMode(GL_PROJECTION); gfxPopMatrix();
     gfxMatrixMode(GL_MODELVIEW); gfxPopMatrix();
+#ifdef QUEST
+    if (toTex) { glBindFramebuffer(GL_FRAMEBUFFER, prevFbo); gfxMultiviewHold(0); }
+#endif
     gfxViewport(0, 0, w, h);
-    gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (!toTex) gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);      /* the mirror was drawn over the scene's corner */
 }
 
 void drawWater(void) {

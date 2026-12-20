@@ -101,8 +101,8 @@ started on the emulator, which has no OpenXR runtime, and never on a headset.
   (`GL_EXT_multisampled_render_to_texture`), and starts with bloom and water reflections off.
 - Menus hang in the world and follow your gaze only when you turn well away; the HUD during play stays on the view.
 - *VR FOVEATION (RESTART)* (0 = off, the default; 1-3) lowers the resolution at the edge of the view
-  (`XR_FB_foveation`). It draws each eye straight into the swapchain image, so it needs water reflections off, and
-  nothing can copy the framebuffer (foveation makes it unreadable). What copied it has a stand-in: the water is
+  (`XR_FB_foveation`). It draws each eye straight into the swapchain image, and nothing can copy the framebuffer
+  (foveation makes it unreadable). The water's reflection is drawn straight into its own texture. What else copied it has a stand-in: the water is
   blended over the scene instead of refracting it, the low-health blur is a pulsing red frame, and the bloom is
   replaced by wider halos on the lanterns and souls. If the headset lacks the extensions the game logs it and draws
   as usual.
@@ -112,14 +112,19 @@ started on the emulator, which has no OpenXR runtime, and never on a headset.
 - *VR MULTIVIEW (RESTART)* (off by default) draws both eyes in one pass (`GL_OVR_multiview2`): one swapchain image
   with two layers, every program has a twin that projects each vertex for both views (`u_pd[gl_ViewID_OVR]`, built
   in src/gfx.c from the two eyes' fields of view and the second eye's shift from the first). Lighting is computed
-  in the first eye's space for both. Like foveation it needs water reflections off and uses the same stand-ins for
+  in the first eye's space for both. Like foveation it draws the reflection into its own texture (one view, not two) and uses the same stand-ins for
   refraction, the low-health blur and the bloom. Before using it the game checks the extension, that every program has its twin and
   that the driver accepts the framebuffer; if not it logs why (`adb logcat | grep xr:`) and draws two passes as usual.
   It has never run on a headset: if the picture is wrong, turn it off in the menu.
 - Bare hands (`XR_EXT_hand_interaction`, when the controllers are put down): the right hand aims, the right index
   pinch fires, the left pinch walks forward, a left fist closes the left hand. The menu is not driven by hands.
   The manifest asks for the hand tracking permission (optional).
-- Still not done: water reflections with foveation or multiview, a hand-drawn menu, passthrough.
+- Menus are pointed at: the right hand or controller casts a ray at the panel, the item under it is selected (a dot
+  shows where it lands) and the trigger or index pinch presses it.
+- *VR ROOM IN MENUS* (on by default, needs `XR_FB_passthrough`): in the title and pause menus the scene is not drawn
+  and the room shows behind the panel; playing, the forest is back. The manifest asks for the passthrough feature
+  as optional.
+- Still not done: nothing known; none of the headset code has run on a headset.
 - `tools/test_xrmath.c` checks the signs and axes of the pose maths on the desktop (`make test`). Everything else
   of the headset build is checked only by compiling it: the weapon's offset in the hand, the vignette strength and
   the frame rate need a headset.
