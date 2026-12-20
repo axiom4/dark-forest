@@ -10,6 +10,9 @@
  * Video and audio choices are kept in settings.cfg (user data folder).
  */
 #include "forest.h"
+#ifdef QUEST
+#include "xrmath.h"
+#endif
 #ifdef MOBILE
 #include <SDL3/SDL_main.h>           /* the activity calls SDL_main */
 #endif
@@ -319,9 +322,7 @@ static int reticleAt(void) {
     int wall;
     rayHit(playerX, playerZ, -sinf(ay), -cosf(ay), tanf(ap), 40, &wall);
     float x = rayHX - playerX, y = rayHY - camY, z = rayHZ - playerZ;
-    float c = cosf(eye->yaw), s = sinf(eye->yaw), x2 = x * c - z * s, z2 = x * s + z * c;   /* the body's turn, undone */
-    const float *m = eye->view;
-    for (int k = 0; k < 3; k++) reticle[k] = m[k] * x2 + m[4 + k] * y + m[8 + k] * z2 + m[12 + k];
+    worldToEye(eye->view, eye->yaw, x, y, z, reticle);
     return reticle[2] < -0.3f;
 }
 static void drawReticle(void) {

@@ -125,6 +125,8 @@ test: | build
 	./build/test_save
 	$(CC) $(CFLAGS) $(SAN) tools/test_single.c src/single.c -o build/test_single $(LDFLAGS) -lSDL3 $(TESTLIBS)
 	./build/test_single
+	$(CC) $(CFLAGS) -fsanitize=undefined tools/test_xrmath.c -o build/test_xrmath -lm
+	./build/test_xrmath
 
 # the WAV files of assets/audio/, rendered by the synthesizer of tools/audio_synth.c (the game only plays them)
 audio: | build

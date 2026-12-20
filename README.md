@@ -90,6 +90,22 @@ app's storage on first start. The log is in `files/stderr.log`, for example
 The mobile build has been tried on the Android 35 tablet emulator, not on a real device. The Quest build has been
 started on the emulator, which has no OpenXR runtime, and never on a headset.
 
+#### Meta Quest 3: what the headset build does
+
+- The right controller aims and holds the weapon; the crosshair is drawn where the shot lands. The shot follows the
+  controller, the view follows the head.
+- Left stick moves, right stick turns (30° steps, or smooth turning). *MOVE WITH LEFT HAND* makes the stick move
+  where the left controller points. These and *VR COMFORT VIGNETTE* (darkens the edge of the view while moving) are
+  in the Controls menu, headset only.
+- It asks for 90 Hz and the sustained CPU/GPU levels when the headset has them, draws the scene with 4x MSAA
+  (`GL_EXT_multisampled_render_to_texture`), and starts with bloom and water reflections off.
+- Menus hang in the world and follow your gaze only when you turn well away; the HUD during play stays on the view.
+- Not done: foveated rendering and multiview (the scene goes through an intermediate framebuffer that the water
+  reflection and bloom read, so both need it restructured), a model for the left hand, hand tracking, passthrough.
+- `tools/test_xrmath.c` checks the signs and axes of the pose maths on the desktop (`make test`). Everything else
+  of the headset build is checked only by compiling it: the weapon's offset in the hand, the vignette strength and
+  the frame rate need a headset.
+
 ### iPhone and iPad
 
 CMake makes an Xcode project that draws with Metal (the SDL3 GPU backend). It needs Xcode and `deps/SDL`:

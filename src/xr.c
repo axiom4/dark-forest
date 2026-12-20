@@ -5,6 +5,7 @@
  * and bloom passes read, so those need it restructured and a headset to measure on. */
 #ifdef QUEST
 #include "forest.h"
+#include "xrmath.h"
 #include <jni.h>
 #include <EGL/egl.h>
 #define XR_USE_PLATFORM_ANDROID
@@ -285,22 +286,6 @@ static void viewMatrix(const XrPosef *p, float *m) {
     m[15] = 1;
 }
 
-/* column-major eye<-tracking times tracking<-controller: the controller seen from the eye */
-static void handInEye(const float *view, const XrPosef *p, float *out) {
-    float x = p->orientation.x, y = p->orientation.y, z = p->orientation.z, w = p->orientation.w;
-    float r[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-                  2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-                  2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)};
-    float a[16] = {0};                                           /* pose of the controller, column-major */
-    for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) a[c * 4 + k] = r[k * 3 + c];
-    a[12] = p->position.x; a[13] = p->position.y; a[14] = p->position.z; a[15] = 1;
-    for (int c = 0; c < 4; c++) for (int k = 0; k < 4; k++) {
-        float v = 0;
-        for (int j = 0; j < 4; j++) v += view[j * 4 + k] * a[c * 4 + j];
-        out[c * 4 + k] = v;
-    }
-}
-
 /* where the right controller points, in game angles (world yaw, pitch down positive); 0 = not tracked */
 int xrAim(float *yaw, float *down) {
     if (!aimOk) return 0;
@@ -329,11 +314,11 @@ int xrFrameStart(Eye out[2]) {
         !(vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT)) return 0;
 
     XrQuaternionf q = views[0].pose.orientation;                     /* forward = q * (0,0,-1) */
-    float fx = -2 * (q.x * q.z + q.w * q.y), fy = -2 * (q.y * q.z - q.w * q.x), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+    float hp;
     bodyYaw = playerYaw - headYaw;               /* whatever the game did to the yaw turns the body */
-    headYaw = atan2f(-fx, -fz);
+    qYawPitch(q.x, q.y, q.z, q.w, &headYaw, &hp);
     playerYaw = bodyYaw + headYaw;
-    pitch = -asinf(fmaxf(-1, fminf(1, fy)));
+    pitch = hp;
 
     XrVector3f a = views[0].pose.position, b = views[1].pose.position;
     float half = 0.5f * sqrtf((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
@@ -348,7 +333,8 @@ int xrFrameStart(Eye out[2]) {
     if (cfg.vrMoveHand && aimLSpace && XR_SUCCEEDED(xrLocateSpace(aimLSpace, space, frame.predictedDisplayTime, &ll)) &&
         (ll.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
         XrQuaternionf g = ll.pose.orientation;
-        leftYaw = atan2f(2 * (g.x * g.z + g.w * g.y), 1 - 2 * (g.x * g.x + g.y * g.y));    /* same formula as the head's yaw */
+        float lp;
+        qYawPitch(g.x, g.y, g.z, g.w, &leftYaw, &lp);
         leftOk = 1;
     }
     aimOk = 0;
@@ -356,10 +342,10 @@ int xrFrameStart(Eye out[2]) {
     if (aimSpace && XR_SUCCEEDED(xrLocateSpace(aimSpace, space, frame.predictedDisplayTime, &loc)) &&
         (loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) && (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
         XrQuaternionf h = loc.pose.orientation;
-        float gx = -2 * (h.x * h.z + h.w * h.y), gy = -2 * (h.y * h.z - h.w * h.x), gz = -(1 - 2 * (h.x * h.x + h.y * h.y));
-        aimYaw = atan2f(-gx, -gz);
-        aimPitch = -asinf(fmaxf(-1, fminf(1, gy)));
-        for (int e = 0; e < 2; e++) { handInEye(matrices[e], &loc.pose, handM[e]); out[e].hand = handM[e]; }
+        qYawPitch(h.x, h.y, h.z, h.w, &aimYaw, &aimPitch);
+        float pm[16], pos[3] = {loc.pose.position.x, loc.pose.position.y, loc.pose.position.z};
+        poseMatrix(h.x, h.y, h.z, h.w, pos, pm);
+        for (int e = 0; e < 2; e++) { mul4(matrices[e], pm, handM[e]); out[e].hand = handM[e]; }
         aimOk = 1;
     }
     located = 1;
@@ -472,8 +458,7 @@ void xrInput(int inMenu) {
 }
 void xrMove(PlayerInput *in) {
     if (leftOk) {                                /* the stick moves you where the left controller points, not where you look */
-        float d = leftYaw - headYaw, c = cosf(d), s = sinf(d), f = held.fwd, st = held.strafe;
-        held.fwd = f * c + st * s; held.strafe = -f * s + st * c;
+        moveRelative(leftYaw - headYaw, &held.fwd, &held.strafe);
     }
     in->fwd = fmaxf(-1, fminf(1, in->fwd + held.fwd));
     in->strafe = fmaxf(-1, fminf(1, in->strafe + held.strafe));
