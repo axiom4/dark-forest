@@ -244,7 +244,7 @@ static const char *UBER_VS =
     "}\n"
     "void main() {\n"
     "  vec4 p = vec4(a_pos, 1.0), e = u_mv * p;\n"
-    "  gl_Position = u_proj * e; gl_PointSize = u_f1.w; vFz = abs(e.z);\n"
+    "  gl_Position = MVP(e); gl_PointSize = u_f1.w; vFz = abs(e.z);\n"
     "  vec4 col = a_col.a < 0.0 ? u_color : a_col;\n"
     "  vec4 tc = vec4(a_tc, 1.0);\n"
     "  if (u_f1.x > 0.5) tc = vec4(dot(p, u_planeS), dot(p, u_planeT), 0.0, 1.0);\n"
@@ -274,39 +274,96 @@ enum { U_MV, U_PROJ, U_TM, U_NRM, U_LPOS, U_LDIF, U_LAMB, U_LMAMB, U_LATT, U_LON
 static const char *UNAME[NU] = {"u_mv", "u_proj", "u_tm", "u_nrm", "u_lpos", "u_ldif", "u_lamb", "u_lmamb", "u_latt", "u_lon",
                                 "u_mamb", "u_mdif", "u_mspec", "u_memis", "u_shin", "u_fogc", "u_fog", "u_f0", "u_f1",
                                 "u_planeS", "u_planeT", "u_color", "tex"};
-typedef struct { GLuint id; GLint loc[NU]; unsigned seen[NGROUP]; } Prog;
-static Prog progs[16];
+typedef struct Prog { GLuint id; GLint loc[NU]; unsigned seen[NGROUP]; struct Prog *mv; GLint locPD, *map; } Prog;   /* mv: the twin that draws two views */
+static Prog progs[32];
 static int nprogs;
 static Prog *uber, *active;
 static GLuint activeId;
 
+int gfxMvWanted;                             /* set before the programs are made: build the two-view twins */
+static int mvMode, nNormal, nTwin;
+#define MAPN 4096                           /* the highest uniform location the translation covers */
+static float mvTan[2][4], mvD1[16];          /* per view: tangents l, r, b, t; the second eye's shift from the first */
+
 GLuint gfxProgram(const char *name, const char *vs, const char *fs) {
-    if (nprogs >= 16) return 0;
+    if (nprogs + 1 >= 32) return 0;
     GLuint p = be->program(name, vs, fs);
     if (!p) return 0;
     Prog *pr = &progs[nprogs++];
     memset(pr, 0, sizeof(*pr));
     pr->id = p;
     for (int i = 0; i < NU; i++) pr->loc[i] = be->uloc(p, UNAME[i]);
+    pr->locPD = -1;
+    nNormal++;
+    if (be->programMV && gfxMvWanted) {
+        GLint *map = malloc(sizeof(GLint) * MAPN);
+        GLuint q = map ? be->programMV(p, name, vs, fs, map, MAPN) : 0;
+        if (!q) free(map);
+        if (q) {
+            Prog *m = &progs[nprogs++];
+            memset(m, 0, sizeof(*m));
+            m->id = q;
+            for (int i = 0; i < NU; i++) m->loc[i] = be->uloc(q, UNAME[i]);
+            m->locPD = be->uloc(q, "u_pd");
+            m->map = map;
+            pr->mv = m;
+            nTwin++;
+        }
+    }
     return p;
+}
+
+/* every program has its two-view twin (the game's shaders and the base one) */
+int gfxMultiviewOk(void) { return nNormal > 0 && nNormal == nTwin; }
+/* on: until switched off, the programs draw two views from the same vertices. tan[v] = l, r, b, t tangents of view v;
+ * d1 = view 1's eye space from view 0's (view 0 is the one the matrices are made for) */
+void gfxMultiview(int on, const float tan[2][4], const float *d1) {
+    mvMode = on && uber && uber->mv;
+    if (mvMode) { memcpy(mvTan, tan, sizeof(mvTan)); memcpy(mvD1, d1, 64); }
+    G.ver[G_MAT]++;
+    Prog *t = active ? active : uber;
+    be->use((mvMode && t->mv ? t->mv : t)->id);
 }
 static Prog *progOf(GLuint id) { for (int i = 0; i < nprogs; i++) if (progs[i].id == id) return &progs[i]; return NULL; }
 
 void gfxUseProgram(GLuint p) {
     activeId = p;
     active = p ? progOf(p) : NULL;
-    be->use(p ? p : uber->id);       /* the game sets its own uniforms right after */
+    Prog *t = active ? active : uber;
+    be->use((mvMode && t->mv ? t->mv : t)->id);       /* the game sets its own uniforms right after */
 }
 GLint gfxUniformLoc(GLuint p, const char *n) { return be->uloc(p, n); }
-void gfxUniform1f(GLint l, float a) { if (l >= 0) be->uni(l, UK_F1, 1, &a); }
-void gfxUniform1i(GLint l, int a) { if (l >= 0) be->uni(l, UK_I1, 1, (const float *)&a); }
-void gfxUniform2f(GLint l, float a, float b) { float v[2] = {a, b}; if (l >= 0) be->uni(l, UK_F2, 1, v); }
-void gfxUniform3f(GLint l, float a, float b, float c) { float v[3] = {a, b, c}; if (l >= 0) be->uni(l, UK_F3, 1, v); }
-void gfxUniform4f(GLint l, float a, float b, float c, float d) { float v[4] = {a, b, c, d}; if (l >= 0) be->uni(l, UK_F4, 1, v); }
-void gfxUniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const float *m) { (void)t; if (l >= 0) be->uni(l, UK_M4, n, m); }
+/* the game's locations are the normal program's: when the two-view twin is the one in use they are translated */
+static GLint xl(GLint l) {
+    if (!mvMode || l < 0 || l >= MAPN) return l;
+    Prog *t = active ? active : uber;
+    return t->mv && t->mv->map ? t->mv->map[l] : l;
+}
+#define UX(l, kind, n, v) do { GLint x_ = xl(l); if (x_ >= 0) be->uni(x_, kind, n, v); } while (0)
+void gfxUniform1f(GLint l, float a) { UX(l, UK_F1, 1, &a); }
+void gfxUniform1i(GLint l, int a) { UX(l, UK_I1, 1, (const float *)&a); }
+void gfxUniform2f(GLint l, float a, float b) { float v[2] = {a, b}; UX(l, UK_F2, 1, v); }
+void gfxUniform3f(GLint l, float a, float b, float c) { float v[3] = {a, b, c}; UX(l, UK_F3, 1, v); }
+void gfxUniform4f(GLint l, float a, float b, float c, float d) { float v[4] = {a, b, c, d}; UX(l, UK_F4, 1, v); }
+void gfxUniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const float *m) { (void)t; UX(l, UK_M4, n, m); }
 
 /* send the groups of state that changed since this program last drew */
 #define U(loc, kind, n, p) do { if ((loc) >= 0) be->uni(loc, kind, n, p); } while (0)
+/* u_pd[v] for the two-view programs: the projection of view v (from the tangents set in gfxMultiview, the near and far of the
+ * current projection) times the shift of the eye. A projection that is not a perspective one (the 2D parts) is the same for both. */
+static void uploadPD(GLint loc) {
+    const float *P = G.pr[G.dpr];
+    float pd[32];
+    if (P[11] == -1.0f && P[15] == 0.0f) {
+        for (int v = 0; v < 2; v++) {
+            float l = mvTan[v][0], r = mvTan[v][1], b = mvTan[v][2], t = mvTan[v][3], m[16] = {0};
+            m[0] = 2 / (r - l); m[5] = 2 / (t - b); m[8] = (r + l) / (r - l); m[9] = (t + b) / (t - b);
+            m[10] = P[10]; m[11] = -1; m[14] = P[14];
+            if (v) mul(pd + 16, m, mvD1); else memcpy(pd, m, 64);
+        }
+    } else { memcpy(pd, P, 64); memcpy(pd + 16, P, 64); }
+    be->uni(loc, UK_M4, 2, pd);
+}
 static void syncUniforms(Prog *pr) {
     const GLint *L = pr->loc;
     unsigned *s = pr->seen;
@@ -320,6 +377,7 @@ static void syncUniforms(Prog *pr) {
             mul(pz, R, G.pr[G.dpr]);
             be->uni(L[U_PROJ], UK_M4, 1, pz);
         } else U(L[U_PROJ], UK_M4, 1, G.pr[G.dpr]);
+        if (pr->locPD >= 0) uploadPD(pr->locPD);
         U(L[U_TM], UK_M4, 1, G.tm[G.dtm]);
         U(L[U_NRM], UK_M3, 1, nm);
         s[G_MAT] = G.ver[G_MAT] + 1;
@@ -362,12 +420,13 @@ static void syncUniforms(Prog *pr) {
         s[G_TGEN] = G.ver[G_TGEN] + 1;
     }
     U(L[U_COLOR], UK_F4, 1, G.color);
-    if (L[U_TEX] >= 0 && pr == uber) { int zero = 0; be->uni(L[U_TEX], UK_I1, 1, (const float *)&zero); }
+    if (L[U_TEX] >= 0 && (pr == uber || pr == uber->mv)) { int zero = 0; be->uni(L[U_TEX], UK_I1, 1, (const float *)&zero); }
 }
 
 /* select the program that draws now and bring its uniforms up to date */
 static void useProg(void) {
     Prog *pr = active ? active : uber;
+    if (mvMode && pr->mv) pr = pr->mv;
     be->use(pr->id);
     syncUniforms(pr);
 }

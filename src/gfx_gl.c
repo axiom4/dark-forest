@@ -1,5 +1,6 @@
 /* GFX backend: OpenGL 3.3 core (Windows, Linux, macOS; ES 3.0 for Android would differ only in the shader header). */
 #include "gfx_int.h"
+#include <string.h>
 #include <stddef.h>
 #ifndef GL_PROGRAM_POINT_SIZE
 #define GL_PROGRAM_POINT_SIZE 0x8642
@@ -18,7 +19,13 @@
 #else
 #define GLSL_VERSION "#version 330 core\n"
 #endif
-#define VS_HEAD GLSL_VERSION "#define attribute in\n#define varying out\n#define tex2D texture\n" GLSL_COMMON "attribute vec3 a_pos, a_nrm, a_tc; attribute vec4 a_col;\n"
+#define VS_HEAD GLSL_VERSION "#define attribute in\n#define varying out\n#define tex2D texture\n" GLSL_COMMON "#define MVP(e) (u_proj * (e))\n" "attribute vec3 a_pos, a_nrm, a_tc; attribute vec4 a_col;\n"
+#if defined(GLES) && defined(QUEST)
+/* two views drawn at once: u_pd[view] = projection * the eye's shift from the first eye, set by gfx.c */
+#define VS_HEAD_MV "#version 300 es\n#extension GL_OVR_multiview2 : require\nprecision highp float; precision highp int; precision highp sampler2D;\n" \
+    "layout(num_views = 2) in;\n#define attribute in\n#define varying out\n#define tex2D texture\n" GLSL_COMMON \
+    "uniform mat4 u_pd[2];\n#define MVP(e) (u_pd[gl_ViewID_OVR] * (e))\n" "attribute vec3 a_pos, a_nrm, a_tc; attribute vec4 a_col;\n"
+#endif
 #define FS_HEAD GLSL_VERSION "#define varying in\n#define tex2D texture\nout vec4 gfx_FragColor;\n" GLSL_COMMON
 
 static SDL_Window *window;
@@ -110,6 +117,35 @@ static GLuint glProgram(const char *name, const char *vs, const char *fs) {
     }
     return p;
 }
+#if defined(GLES) && defined(QUEST)
+/* the multiview twin of a program. The drivers number the uniforms as they please and u_pd shifts them, so the game's
+ * locations (made for the normal program) are translated through `map` when the twin is the one in use */
+static GLuint glProgramMV(GLuint normal, const char *name, const char *vs, const char *fs, GLint *map, int mapN) {
+    if (!SDL_GL_ExtensionSupported("GL_OVR_multiview2")) return 0;
+    GLuint v = compile(GL_VERTEX_SHADER, VS_HEAD_MV, vs, name), f = compile(GL_FRAGMENT_SHADER, FS_HEAD, fs, name);
+    if (!v || !f) { if (v) glDeleteShader(v); if (f) glDeleteShader(f); return 0; }
+    GLuint p = glCreateProgram();
+    glAttachShader(p, v); glAttachShader(p, f);
+    glBindAttribLocation(p, 0, "a_pos"); glBindAttribLocation(p, 1, "a_nrm"); glBindAttribLocation(p, 2, "a_col"); glBindAttribLocation(p, 3, "a_tc");
+    glLinkProgram(p);
+    glDeleteShader(v); glDeleteShader(f);
+    GLint ok = 0, n = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) { glDeleteProgram(p); return 0; }
+    for (int i = 0; i < mapN; i++) map[i] = -1;
+    glGetProgramiv(normal, GL_ACTIVE_UNIFORMS, &n);
+    for (GLint i = 0; i < n; i++) {
+        char nm[96]; GLsizei len; GLint sz; GLenum ty;
+        glGetActiveUniform(normal, (GLuint)i, sizeof(nm), &len, &sz, &ty, nm);
+        char *br = strchr(nm, '[');
+        if (br) *br = 0;                                          /* an array: its first element carries the others */
+        GLint a = glGetUniformLocation(normal, nm), b = glGetUniformLocation(p, nm);
+        if (a < 0 || b < 0) continue;
+        for (GLint k = 0; k < sz; k++) if (a + k < mapN) map[a + k] = b + k;
+    }
+    return p;
+}
+#endif
 static void glUse(GLuint p) { curProg = p; glUseProgram(p); }
 static GLint glULoc(GLuint p, const char *n) { return glGetUniformLocation(p, n); }
 static void glUni(GLint l, int kind, int n, const float *v) {
@@ -219,7 +255,11 @@ static void glPixStore(GLenum p, int v) { glPixelStorei(p, v); }
 const GfxBE gfxGL = {
     .name = "opengl", .windowFlags = SDL_WINDOW_OPENGL, .preWindow = glPre, .clip01 = 0, .vsync = glVsync,
     .init = glInit, .frameBegin = glFrameBegin, .present = glPresent,
-    .program = glProgram, .use = glUse, .uloc = glULoc, .uni = glUni,
+    .program = glProgram,
+#if defined(GLES) && defined(QUEST)
+    .programMV = glProgramMV,
+#endif
+    .use = glUse, .uloc = glULoc, .uni = glUni,
     .stream = glStream, .meshBuild = glMeshBuild, .meshDraw = glMeshDraw, .meshFree = glMeshFree, .arrays = glArrays, .elements = glElements,
     .clear = glClr, .readPixels = glRead,
     .texNew = glTexNew, .activeTex = glActiveTex, .texBind = glTexBindF, .texImage = glTexImg,

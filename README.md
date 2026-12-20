@@ -107,8 +107,14 @@ started on the emulator, which has no OpenXR runtime, and never on a headset.
 - *VR LEFT HAND* (on by default): the left hand follows the left controller (open hand, a fist when you squeeze the
   grip). The weapon's own left hand (shotgun forend, reloading) is then not drawn. How the hand mesh sits on the
   controller is a guess (see the `shortcut` comment in `drawViewModel`) and needs adjusting on a headset.
-- Not done: multiview (it needs the world, water, sky and uber shaders and the matrix handling of src/gfx.c
-  rewritten for `GL_OVR_multiview`, and cannot be checked without a headset), hand tracking, passthrough.
+- *VR MULTIVIEW (RESTART)* (off by default) draws both eyes in one pass (`GL_OVR_multiview2`): one swapchain image
+  with two layers, every program has a twin that projects each vertex for both views (`u_pd[gl_ViewID_OVR]`, built
+  in src/gfx.c from the two eyes' fields of view and the second eye's shift from the first). Lighting is computed
+  in the first eye's space for both. Like foveation it needs bloom and water reflections off, and there is no water
+  refraction or low-health blur. Before using it the game checks the extension, that every program has its twin and
+  that the driver accepts the framebuffer; if not it logs why (`adb logcat | grep xr:`) and draws two passes as usual.
+  It has never run on a headset: if the picture is wrong, turn it off in the menu.
+- Not done: hand tracking, passthrough.
 - `tools/test_xrmath.c` checks the signs and axes of the pose maths on the desktop (`make test`). Everything else
   of the headset build is checked only by compiling it: the weapon's offset in the hand, the vignette strength and
   the frame rate need a headset.

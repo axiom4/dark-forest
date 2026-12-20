@@ -398,6 +398,10 @@ int xrFrameStart(Eye out[2]);                  /* head pose into playerYaw/pitch
 void xrSceneBegin(int *w, int *h);             /* bind the framebuffer the scene is drawn in */
 int xrEyeBegin(int e);                         /* bind the headset image of one eye */
 void xrEyeEnd(int e);
+int xrMultiview(void);                          /* both eyes are one array image drawn in one pass */
+int xrMvBegin(void);                            /* acquire the image and bind it as the framebuffer */
+void xrMvLayer(int e);                          /* bind one eye's layer of that image, for what is drawn over the scene */
+void xrMvEnd(void);
 void xrEyeSize(int *w, int *h);                 /* the size of an eye's image */
 void xrFrameFinish(int drawn);
 void xrInput(int inMenu);                      /* controllers: presses arrive as SDL_EVENT_USER */
@@ -446,6 +450,7 @@ void sfxPortal(void);
 /* game.c — combat and update */
 Mon *nearestMon(float x, float z, float maxd);
 void damageMon(Mon *m, int dmg);
+extern int vrNoCopy;                                     /* nothing may copy out of the framebuffer (foveation, multiview): no water refraction or hurt blur */
 extern int vrDirect;                                     /* headset: the scene is drawn straight into the swapchain image (foveation): no copies out of the framebuffer */
 extern int vrReticle;                                   /* headset: the crosshair is drawn in the world, not on the HUD */
 Mon *rayHit(float ox, float oz, float dx, float dz, float slope, float range, int *wall);   /* slope = tan(pitch) */
@@ -526,7 +531,7 @@ typedef struct {
     int master, effects, ambience;                 /* volumes 0..10 */
     int difficulty;                                /* 0 easy, 1 normal, 2 hard */
     int god;                                       /* 0 / 1: no harm, no reloading */
-    int vrSmooth, vrComfort, vrMoveHand, vrFoveation, vrLeftHand;                      /* headset: smooth turning 0 / 1, vignette strength 0..3 */
+    int vrSmooth, vrComfort, vrMoveHand, vrFoveation, vrLeftHand, vrMultiview;                      /* headset: smooth turning 0 / 1, vignette strength 0..3 */
     int sensitivity, invertY;                      /* mouse: 1..20 (10 = normal), 0 / 1 */
 } Settings;
 extern Settings cfg;
@@ -534,7 +539,7 @@ extern Settings cfg;
 #define NSLOTS 5            /* save slots */
 enum { SET_DISPLAY, SET_RES, SET_MSAA, SET_BLOOM, SET_SHADERS, SET_REFLECT, SET_FOG, SET_BLEND,
        SET_BRIGHT, SET_FOV, SET_VSYNC, SET_LIMIT, SET_SHOWFPS, SET_MASTER, SET_EFFECTS, SET_AMBIENCE,
-       SET_SENS, SET_INVERT, SET_VRTURN, SET_VRCOMFORT, SET_VRMOVE, SET_VRFOV, SET_VRLEFT, SET_WEATHER, SET_DIFFICULTY, SET_GOD, SET_BACKEND, SET_N,
+       SET_SENS, SET_INVERT, SET_VRTURN, SET_VRCOMFORT, SET_VRMOVE, SET_VRFOV, SET_VRLEFT, SET_VRMV, SET_WEATHER, SET_DIFFICULTY, SET_GOD, SET_BACKEND, SET_N,
        ACT_PLAY = SET_N, ACT_RESUME, ACT_RESTART, ACT_TITLE, ACT_QUIT, ACT_BACK, ACT_EXIT,
        ACT_SLOT, ACT_SLOT_LAST = ACT_SLOT + NSLOTS - 1,
        GO_SETTINGS, GO_VIDEO, GO_EFFECTS, GO_AUDIO, GO_CONTROLS, GO_GAME, GO_SAVE, GO_LOAD, ITEM_N };

@@ -363,7 +363,30 @@ static void drawHeadset(const Eye e[2], float dt) {
     gfxClearColor(0.05f, 0.08f, 0.10f, 1);
     float vig = state == ST_PLAY && !paused ? vignette(dt) : 0;
     panelFollow(playerYaw - e[0].yaw, dt, !(state == ST_PLAY && !paused));
-    for (int i = 0; i < 2; i++) {
+    if (xrMultiview()) {                             /* both eyes in one pass: the first eye's matrices, the second's shift in the shader */
+        Eye ue = e[0];                               /* one view that holds both: its frustum and culling cover the two */
+        ue.l = fminf(e[0].l, e[1].l); ue.r = fmaxf(e[0].r, e[1].r); ue.d = fminf(e[0].d, e[1].d); ue.u = fmaxf(e[0].u, e[1].u);
+        float inv[16], d1[16], tn[2][4] = {{e[0].l, e[0].r, e[0].d, e[0].u}, {e[1].l, e[1].r, e[1].d, e[1].u}};
+        rigidInverse(e[0].view, inv);
+        mul4(e[1].view, inv, d1);
+        if (xrMvBegin()) {
+            xrEyeSize(&w, &h);
+            eye = &ue;
+            gfxMultiview(1, tn, d1);
+            renderView(w, h);
+            gfxMultiview(0, tn, d1);
+            for (int i = 0; i < 2; i++) {
+                xrMvLayer(i);
+                gfxViewport(0, 0, w, h);
+                eye = &e[i];
+                drawPanel(hudTex);
+                if (vrReticle && reticleAt()) drawReticle();
+                drawVignette(vig);
+            }
+            eye = NULL;
+            xrMvEnd();
+        } else ok = 0;
+    } else for (int i = 0; i < 2; i++) {
         if (vrDirect) {                              /* foveation: the eye's image is the framebuffer, no copy */
             if (!xrEyeBegin(i)) { ok = 0; break; }
             xrEyeSize(&w, &h);
@@ -628,12 +651,16 @@ int main(int argc, char **argv) {
     }
     if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+#ifdef QUEST
+    gfxMvWanted = cfg.vrMultiview;                                 /* every program also gets its two-view twin */
+#endif
     if (!gfxAttach(win)) {                                         /* context or device, shaders */
         if (cfg.backend) { cfg.backend = 0; settingsSave(settingsPath); fprintf(stderr, "renderer reset to the default: start again\n"); }
         return 1;
     }
     gfxVsync(cfg.vsync);
 #ifdef QUEST
+    worldInitShaders();                                            /* before the headset: whether every program has its twin decides multiview */
     if (!xrStart()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DARK FOREST", "OpenXR headset not available", NULL);
         return 1;
@@ -650,7 +677,9 @@ int main(int argc, char **argv) {
     }
     startHandBuild();
     texPreloadAll();
+#ifndef QUEST
     worldInitShaders();
+#endif
     gfxWarmup();
     if (cfg.fullscreen) applyVideo(win); else syncSize(win);
 

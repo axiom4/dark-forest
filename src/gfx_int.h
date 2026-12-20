@@ -27,6 +27,8 @@ typedef struct GfxBE {
     void (*present)(void);                                     /* end of frame: show it */
     /* programs: sources are the GL ones; other backends load what was built from them under `name` */
     GLuint (*program)(const char *name, const char *vs, const char *fs);
+    GLuint (*programMV)(GLuint normal, const char *name, const char *vs, const char *fs, GLint *map, int mapN);   /* the same program for two views at once (GL_OVR_multiview2), or NULL.
+                                                  * map[location in the normal one] = location in this one, for the uniforms the game sets */
     void (*use)(GLuint p);
     GLint (*uloc)(GLuint p, const char *name);
     void (*uni)(GLint loc, int kind, int n, const float *v);   /* on the program selected by use() */

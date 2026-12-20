@@ -231,5 +231,8 @@ void gfxUniformMatrix4fv(GLint l, GLsizei n, GLboolean transpose, const float *m
 /* programs: source gets the standard prelude (attributes a_pos, a_nrm, a_col, a_tc and the
  * u_* uniforms below); the game state feeds the uniforms at each draw */
 GLuint gfxProgram(const char *name, const char *vs, const char *fs);
+extern int gfxMvWanted;                            /* before the programs are made: also build the two-view twins (the headset build) */
+int gfxMultiviewOk(void);                          /* every program has its twin */
+void gfxMultiview(int on, const float tan[2][4], const float *d1);   /* on: drawing is for two views; tan[v] = l, r, b, t tangents; d1 = eye 1's shift from eye 0 */
 void gfxUseProgram(GLuint p);
 #endif

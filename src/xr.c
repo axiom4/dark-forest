@@ -37,7 +37,10 @@ static XrFoveationProfileFB fovProfile;
 static PFN_xrCreateFoveationProfileFB createFov;
 static PFN_xrUpdateSwapchainFB updateChain;
 static void (*fbMsTex)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
-static int msSamples;
+static int msSamples, mvOn, mvSamples;
+static GLuint mvFbo, mvLayerFbo;
+static GLuint mvDepth;
+static uint32_t mvIndex;
 /* hasPlus: XR_META_touch_controller_plus, the Quest 3 controllers' own profile */
 static PFN_xrRequestDisplayRefreshRateFB setRate;
 static PFN_xrEnumerateDisplayRefreshRatesFB listRates;
@@ -120,6 +123,41 @@ static int makeActions(void) {
     return 1;
 }
 
+/* the array image as a framebuffer for two views: a throwaway test that the driver takes it, with the depth array */
+typedef void (*PFN_mv)(GLenum, GLenum, GLuint, GLint, GLint, GLsizei);
+typedef void (*PFN_mvms)(GLenum, GLenum, GLuint, GLint, GLsizei, GLint, GLsizei);
+static PFN_mv fbMv;
+static PFN_mvms fbMvMs;
+static int mvCheck(void) {
+    fbMv = (PFN_mv)SDL_GL_GetProcAddress("glFramebufferTextureMultiviewOVR");
+    fbMvMs = (PFN_mvms)SDL_GL_GetProcAddress("glFramebufferTextureMultisampleMultiviewOVR");
+    if (!fbMv) return 0;
+    glGenTextures(1, &mvDepth);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, mvDepth);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_DEPTH_COMPONENT24, eyes[0].w, eyes[0].h, 2);
+    int samples = cfg.msaa ? 1 << cfg.msaa : 0;
+    GLint maxS = 0;
+    if (fbMvMs && SDL_GL_ExtensionSupported("GL_OVR_multiview_multisampled_render_to_texture")) glGetIntegerv(0x8D57 /* GL_MAX_SAMPLES_EXT */, &maxS);
+    if (samples > maxS) samples = maxS;
+    mvSamples = samples > 1 ? samples : 0;
+    GLuint f = 0;
+    glGenFramebuffers(1, &f);
+    glBindFramebuffer(GL_FRAMEBUFFER, f);
+    if (mvSamples) {
+        fbMvMs(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eyes[0].img[0].image, 0, mvSamples, 0, 2);
+        fbMvMs(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mvDepth, 0, mvSamples, 0, 2);
+    } else {
+        fbMv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eyes[0].img[0].image, 0, 0, 2);
+        fbMv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mvDepth, 0, 0, 2);
+    }
+    int ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &f);
+    if (!ok) { glDeleteTextures(1, &mvDepth); mvDepth = 0; }
+    SDL_Log("xr: multiview %s, %dx%d, %dx MSAA", ok ? "on" : "refused", eyes[0].w, eyes[0].h, mvSamples > 1 ? mvSamples : 1);
+    return ok;
+}
+
 static int makeSwapchains(void) {
     XrViewConfigurationView vc[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
     uint32_t n = 0;
@@ -131,7 +169,28 @@ static int makeSwapchains(void) {
     int64_t fmt = GL_RGBA8;
     if (SDL_GL_ExtensionSupported("GL_EXT_sRGB_write_control"))
         for (uint32_t i = 0; i < nf; i++) if (formats[i] == GL_SRGB8_ALPHA8) { fmt = GL_SRGB8_ALPHA8; srgb = 1; }
-    for (int e = 0; e < 2; e++) {
+    mvOn = 0;
+    if (cfg.vrMultiview && !cfg.bloom && !cfg.reflections && gfxMultiviewOk() && SDL_GL_ExtensionSupported("GL_OVR_multiview2") &&
+        vc[0].recommendedImageRectWidth == vc[1].recommendedImageRectWidth && vc[0].recommendedImageRectHeight == vc[1].recommendedImageRectHeight) {
+        eyes[0].w = eyes[1].w = (int)vc[0].recommendedImageRectWidth; eyes[0].h = eyes[1].h = (int)vc[0].recommendedImageRectHeight;
+        XrSwapchainCreateInfo ci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        XrSwapchainCreateInfoFoveationFB fi = {XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB};
+        fi.flags = XR_SWAPCHAIN_CREATE_FOVEATION_SCALED_BIN_BIT_FB;
+        if (fovOn) ci.next = &fi;
+        ci.format = fmt; ci.sampleCount = 1; ci.faceCount = 1; ci.arraySize = 2; ci.mipCount = 1;
+        ci.width = (uint32_t)eyes[0].w; ci.height = (uint32_t)eyes[0].h;
+        uint32_t cnt = 0;
+        if (XR_SUCCEEDED(xrCreateSwapchain(session, &ci, &eyes[0].chain)) &&
+            XR_SUCCEEDED(xrEnumerateSwapchainImages(eyes[0].chain, 0, &cnt, NULL)) && cnt <= 8) {
+            eyes[0].n = cnt;
+            for (uint32_t i = 0; i < cnt; i++) eyes[0].img[i] = (XrSwapchainImageOpenGLESKHR){XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR};
+            if (XR_SUCCEEDED(xrEnumerateSwapchainImages(eyes[0].chain, cnt, &cnt, (XrSwapchainImageBaseHeader *)eyes[0].img))) mvOn = mvCheck();
+            if (!mvOn) { xrDestroySwapchain(eyes[0].chain); eyes[0].chain = XR_NULL_HANDLE; SDL_Log("xr: multiview refused, two images instead"); }
+        }
+        if (mvOn) { eyes[1] = eyes[0]; eyes[1].chain = XR_NULL_HANDLE; vrNoCopy = 1; }
+    }
+    for (int e = 0; e < 2 && !mvOn; e++) {
         eyes[e].w = (int)vc[e].recommendedImageRectWidth; eyes[e].h = (int)vc[e].recommendedImageRectHeight;
         XrSwapchainCreateInfo ci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
         ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
@@ -146,7 +205,15 @@ static int makeSwapchains(void) {
         for (uint32_t i = 0; i < eyes[e].n; i++) eyes[e].img[i] = (XrSwapchainImageOpenGLESKHR){XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR};
         CHECK(xrEnumerateSwapchainImages(eyes[e].chain, eyes[e].n, &eyes[e].n, (XrSwapchainImageBaseHeader *)eyes[e].img));
     }
-    if (fovOn) {
+    if (fovOn && mvOn) {
+        XrFoveationLevelProfileCreateInfoFB lp = {XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB};
+        lp.level = (XrFoveationLevelFB)(cfg.vrFoveation > 3 ? 3 : cfg.vrFoveation);
+        lp.dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB;
+        XrFoveationProfileCreateInfoFB pci = {XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, &lp};
+        XrSwapchainStateFoveationFB st = {XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB};
+        if (XR_FAILED(createFov(session, &pci, &fovProfile))) SDL_Log("xr: foveation profile refused");
+        else { st.profile = fovProfile; if (XR_FAILED(updateChain(eyes[0].chain, (const XrSwapchainStateBaseHeaderFB *)&st))) SDL_Log("xr: foveation not applied"); }
+    } else if (fovOn) {
         XrFoveationLevelProfileCreateInfoFB lp = {XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB};
         lp.level = (XrFoveationLevelFB)(cfg.vrFoveation > 3 ? 3 : cfg.vrFoveation);   /* 1 low .. 3 high */
         lp.dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB;
@@ -236,7 +303,7 @@ int xrStart(void) {
         ext[next++] = XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME;
         ext[next++] = XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME;
     }
-    vrDirect = fovOn;
+    vrDirect = vrNoCopy = fovOn;
     XrInstanceCreateInfoAndroidKHR ai = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     ai.applicationVM = vm; ai.applicationActivity = activity;
     XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
@@ -430,6 +497,36 @@ int xrEyeBegin(int e) {
     if (srgb) glDisable(FRAMEBUFFER_SRGB);
     return 1;
 }
+int xrMultiview(void) { return mvOn; }
+int xrMvBegin(void) {                           /* the two eyes are the two layers of one image, drawn in one pass */
+    XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(eyes[0].chain, &ai, &mvIndex))) return 0;
+    XrSwapchainImageWaitInfo wi = {XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    if (XR_FAILED(xrWaitSwapchainImage(eyes[0].chain, &wi))) return 0;
+    if (!mvFbo) glGenFramebuffers(1, &mvFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, mvFbo);
+    GLuint img = eyes[0].img[mvIndex].image;
+    if (mvSamples) {
+        fbMvMs(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, img, 0, mvSamples, 0, 2);
+        fbMvMs(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mvDepth, 0, mvSamples, 0, 2);
+    } else {
+        fbMv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, img, 0, 0, 2);
+        fbMv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mvDepth, 0, 0, 2);
+    }
+    if (srgb) glDisable(FRAMEBUFFER_SRGB);
+    return 1;
+}
+void xrMvLayer(int e) {                         /* one eye's layer alone, for what is drawn over the scene */
+    if (!mvLayerFbo) glGenFramebuffers(1, &mvLayerFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, mvLayerFbo);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, eyes[0].img[mvIndex].image, 0, e);
+}
+void xrMvEnd(void) {
+    if (srgb) glEnable(FRAMEBUFFER_SRGB);
+    XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(eyes[0].chain, &ri);
+}
 void xrEyeSize(int *w, int *h) { *w = eyes[0].w; *h = eyes[0].h; }
 void xrEyeEnd(int e) {
     if (srgb) glEnable(FRAMEBUFFER_SRGB);
@@ -445,7 +542,8 @@ void xrFrameFinish(int drawn) {
     for (int e = 0; e < 2; e++) {
         pv[e] = (XrCompositionLayerProjectionView){XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
         pv[e].pose = views[e].pose; pv[e].fov = views[e].fov;
-        pv[e].subImage.swapchain = eyes[e].chain;
+        pv[e].subImage.swapchain = eyes[mvOn ? 0 : e].chain;
+        pv[e].subImage.imageArrayIndex = mvOn ? e : 0;
         pv[e].subImage.imageRect.extent.width = eyes[e].w;
         pv[e].subImage.imageRect.extent.height = eyes[e].h;
     }

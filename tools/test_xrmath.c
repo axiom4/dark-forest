@@ -53,6 +53,18 @@ int main(void) {
     assert(NEAR(p[0], 0) && NEAR(p[2], -5));
     worldToEye(eye, PI / 2, 0, 0, -5, p);                              /* ... so world -z is now on its right */
     assert(NEAR(p[0], 5) && NEAR(p[2], 0));
+    /* two views from one: eye 1's space from eye 0's. Eyes 6 cm apart, looking ahead, the world point at the origin */
+    float v0[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.03f, 0, 0, 1}, v1[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -0.03f, 0, 0, 1}, inv[16], d1[16];
+    rigidInverse(v0, inv);
+    mul4(v1, inv, d1);
+    assert(NEAR(d1[12], -0.06f) && NEAR(d1[0], 1) && NEAR(d1[5], 1) && NEAR(d1[10], 1));
+    float turned[16];                                                  /* the same with the head turned 90 degrees: inverse times itself is identity */
+    quat(0, 1, 0, 90, q);
+    float tp[3] = {0.2f, -0.1f, 0.4f}, ri[16], idn[16];
+    poseMatrix(q[0], q[1], q[2], q[3], tp, turned);
+    rigidInverse(turned, ri);
+    mul4(turned, ri, idn);
+    for (int i = 0; i < 16; i++) assert(NEAR(idn[i], i % 5 == 0 ? 1.0f : 0.0f));
     printf("xrmath: ok\n");
     return 0;
 }

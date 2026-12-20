@@ -253,7 +253,7 @@ void drawPickups(void) {
 /* ------------------------------------------------------------------ */
 /* HUD — the 3D held weapon is in player.c                            */
 
-int vrReticle, vrDirect;
+int vrReticle, vrDirect, vrNoCopy;
 static const char *wname[3] = {"AXE", "PISTOL", "SHOTGUN"};
 
 void drawHUD(void) {

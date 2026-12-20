@@ -42,4 +42,11 @@ static inline void worldToEye(const float *view, float bodyYaw, float x, float y
     float c = cosf(bodyYaw), s = sinf(bodyYaw), x2 = x * c - z * s, z2 = x * s + z * c;
     for (int k = 0; k < 3; k++) out[k] = view[k] * x2 + view[4 + k] * y + view[8 + k] * z2 + view[12 + k];
 }
+
+/* the inverse of a rigid transform (rotation and translation only) */
+static inline void rigidInverse(const float *m, float *o) {
+    for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) o[c * 4 + r] = m[r * 4 + c];
+    for (int r = 0; r < 3; r++) o[12 + r] = -(o[r] * m[12] + o[4 + r] * m[13] + o[8 + r] * m[14]);
+    o[3] = o[7] = o[11] = 0; o[15] = 1;
+}
 #endif

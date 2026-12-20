@@ -668,7 +668,7 @@ static const char *WORLD_VS =
     "  vec4 tc = vec4(a_tc, 1.0);\n"
     "  if (texGen > 0.5) tc = vec4(dot(vec4(a_pos, 1.0), u_planeS), dot(vec4(a_pos, 1.0), u_planeT), 0.0, 1.0);\n"
     "  vTC = u_tm * tc;\n"
-    "  gl_Position = u_proj * e;\n"
+    "  gl_Position = MVP(e);\n"
     "}\n";
 /* unlit: 0 lit, 1 unlit (eyes), 2 unlit additive (halos:
  * fog fades them towards black instead of towards its color) */
@@ -761,7 +761,7 @@ static const char *WORLD_FS =
 static const char *WATER_VS =
         "varying vec3 vP, vW; varying vec2 vF;\n"
     "void main() { vec4 e = u_mv * vec4(a_pos, 1.0); vP = e.xyz; vW = vec4(a_pos, 1.0).xyz;\n"
-    "  vF = a_tc.xy; gl_Position = u_proj * e; }\n";
+    "  vF = a_tc.xy; gl_Position = MVP(e); }\n";
 static const char *WATER_FS =
         "uniform sampler2D hTex, rTex, bTex; uniform vec4 hMap; uniform vec3 eye, zenC, moonD; uniform vec2 scr; uniform float time, planeY, rain;\n"
     "varying vec3 vP, vW; varying vec2 vF;\n"
@@ -822,7 +822,7 @@ static const char *WATER_FS =
  * cloudOnly = 1: clouds only, translucent (they pass in front of the moon). */
 static const char *SKY_VS =
         "varying vec3 vD;\n"
-    "void main() { vD = vec4(a_pos, 1.0).xyz; gl_Position = u_proj * u_mv * vec4(a_pos, 1.0); }\n";
+    "void main() { vD = vec4(a_pos, 1.0).xyz; gl_Position = MVP(u_mv * vec4(a_pos, 1.0)); }\n";
 static const char *SKY_FS =
         "uniform vec3 fogC, zenC, moonD, moonC; uniform float time, flash, cloudOnly, cover; uniform vec2 cloudOff;\n"
     "varying vec3 vD;\n"
@@ -1442,7 +1442,7 @@ void drawWater(void) {
     gfxEnable(GL_BLEND);
     gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gfxDepthMask(GL_FALSE);
-    if (progWater && cfg.shaders && !vrDirect) {      /* vrDirect: no copy of the framebuffer, so no refraction */
+    if (progWater && cfg.shaders && !vrNoCopy) {      /* vrNoCopy: no copy of the framebuffer, so no refraction */
         gfxUseProgram(progWater);
         /* refraction: copy of what is drawn so far, sampled with an offset.
          * shortcut: whatever stands in front of the water can smear into the
