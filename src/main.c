@@ -254,8 +254,48 @@ static void drawPanel(GLuint tex) {
 }
 
 #ifdef QUEST
+/* comfort: the edge of the view darkens while you walk or turn (strongest on a snap turn), the usual remedy for
+ * motion sickness. shortcut: fixed strength and shape, no setting; make it a menu row if players ask. */
+static float vignette(float dt) {
+    static float lx, lz, lyaw, v;
+    float speed = hypotf(playerX - lx, playerZ - lz) / fmaxf(dt, 0.001f), dyaw = fabsf(playerYaw - lyaw) / fmaxf(dt, 0.001f);
+    lx = playerX; lz = playerZ; lyaw = playerYaw;
+    if (speed > 12) speed = 0;                              /* a jump of position (load, teleport), not a walk */
+    float target = fminf(1, speed / 4) * 0.45f + fminf(1, dyaw / 1.5f) * 0.45f;
+    v += (target - v) * fminf(1, dt * 8);
+    return v;
+}
+static void drawVignette(float v) {
+    if (v < 0.02f) return;
+    gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity(); gfxOrtho(0, 1, 0, 1, -1, 1);
+    gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+    gfxSaveState();
+    flatState();
+    gfxDisable(GL_TEXTURE_2D);
+    gfxEnable(GL_BLEND);
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const float ix = 0.22f, iy = 0.22f;                     /* the clear window in the middle */
+    const float X[5] = {0, ix, 1 - ix, 1, 0}, Y[5] = {0, iy, 1 - iy, 1, 0};
+    gfxBegin(GL_QUADS);
+    for (int side = 0; side < 4; side++) {                  /* bottom, right, top, left: outer edge dark, inner edge clear */
+        float ox0, oy0, ox1, oy1, nx0, ny0, nx1, ny1;
+        switch (side) {
+        case 0: ox0 = 0; oy0 = 0; ox1 = 1; oy1 = 0; nx0 = X[1]; ny0 = Y[1]; nx1 = X[2]; ny1 = Y[1]; break;
+        case 1: ox0 = 1; oy0 = 0; ox1 = 1; oy1 = 1; nx0 = X[2]; ny0 = Y[1]; nx1 = X[2]; ny1 = Y[2]; break;
+        case 2: ox0 = 1; oy0 = 1; ox1 = 0; oy1 = 1; nx0 = X[2]; ny0 = Y[2]; nx1 = X[1]; ny1 = Y[2]; break;
+        default: ox0 = 0; oy0 = 1; ox1 = 0; oy1 = 0; nx0 = X[1]; ny0 = Y[2]; nx1 = X[1]; ny1 = Y[1]; break;
+        }
+        gfxColor4f(0, 0, 0, v); gfxVertex2f(ox0, oy0);
+        gfxColor4f(0, 0, 0, v); gfxVertex2f(ox1, oy1);
+        gfxColor4f(0, 0, 0, 0); gfxVertex2f(nx1, ny1);
+        gfxColor4f(0, 0, 0, 0); gfxVertex2f(nx0, ny0);
+    }
+    gfxEnd();
+    gfxRestoreState();
+}
+
 /* one headset frame: the HUD once, then for each eye the scene, the panel and the copy to the compositor */
-static void drawHeadset(const Eye e[2]) {
+static void drawHeadset(const Eye e[2], float dt) {
     static GLuint hudTex, eyeTex;
     static int hw, hh, ew, eh;
     int w, h, ok = 1;
@@ -268,11 +308,13 @@ static void drawHeadset(const Eye e[2]) {
     draw2D();
     grab(&hudTex, &hw, &hh, w, ph);
     gfxClearColor(0.05f, 0.08f, 0.10f, 1);
+    float vig = state == ST_PLAY && !paused ? vignette(dt) : 0;
     for (int i = 0; i < 2; i++) {
         xrSceneBegin(&w, &h);
         eye = &e[i];
         renderView(w, h);
         drawPanel(hudTex);
+        drawVignette(vig);
         eye = NULL;
         grab(&eyeTex, &ew, &eh, w, h);
         if (!xrEyeBegin(i)) { ok = 0; break; }
@@ -715,7 +757,7 @@ int main(int argc, char **argv) {
 
 #ifdef QUEST
         gfxFrameBegin();
-        if (headDraw) drawHeadset(headEyes);
+        if (headDraw) drawHeadset(headEyes, dt);
         else xrFrameFinish(0);
         continue;                                    /* the compositor shows and paces the frame */
 #endif
