@@ -253,6 +253,7 @@ void drawPickups(void) {
 /* ------------------------------------------------------------------ */
 /* HUD — the 3D held weapon is in player.c                            */
 
+int vrReticle;
 static const char *wname[3] = {"AXE", "PISTOL", "SHOTGUN"};
 
 void drawHUD(void) {
@@ -355,10 +356,12 @@ void drawHUD(void) {
     /* crosshair */
     gfxColor3f(0.75f, 0.85f, 0.80f);
     int cx = screenW / 2, cy = (screenH - HUDH) / 2;
-    gfxRectf(cx - 1, cy - 1, cx + 1, cy + 1);
-    gfxRectf(cx - 9, cy - 1, cx - 5, cy + 1);
-    gfxRectf(cx + 5, cy - 1, cx + 9, cy + 1);
-    gfxRectf(cx - 1, cy + 5, cx + 1, cy + 9);
+    if (!vrReticle) {
+        gfxRectf(cx - 1, cy - 1, cx + 1, cy + 1);
+        gfxRectf(cx - 9, cy - 1, cx - 5, cy + 1);
+        gfxRectf(cx + 5, cy - 1, cx + 9, cy + 1);
+        gfxRectf(cx - 1, cy + 5, cx + 1, cy + 9);
+    }
 
     /* messages */
     if (msgT > 0) {

@@ -444,6 +444,7 @@ void sfxPortal(void);
 /* game.c — combat and update */
 Mon *nearestMon(float x, float z, float maxd);
 void damageMon(Mon *m, int dmg);
+extern int vrReticle;                                   /* headset: the crosshair is drawn in the world, not on the HUD */
 Mon *rayHit(float ox, float oz, float dx, float dz, float slope, float range, int *wall);   /* slope = tan(pitch) */
 void fireWeapon(void);
 void hurtPlayer(int dmg);

@@ -310,6 +310,40 @@ static void drawVignette(float v) {
     gfxRestoreState();
 }
 
+/* the crosshair where the right controller's shot would land (nearer than 40 m: the wall or monster it hits).
+ * It is drawn in the eye's space at that distance, always the same size to the eye. */
+static float reticle[3];
+static int reticleAt(void) {
+    float ay, ap;
+    if (!xrAim(&ay, &ap)) return 0;
+    int wall;
+    rayHit(playerX, playerZ, -sinf(ay), -cosf(ay), tanf(ap), 40, &wall);
+    float x = rayHX - playerX, y = rayHY - camY, z = rayHZ - playerZ;
+    float c = cosf(eye->yaw), s = sinf(eye->yaw), x2 = x * c - z * s, z2 = x * s + z * c;   /* the body's turn, undone */
+    const float *m = eye->view;
+    for (int k = 0; k < 3; k++) reticle[k] = m[k] * x2 + m[4 + k] * y + m[8 + k] * z2 + m[12 + k];
+    return reticle[2] < -0.3f;
+}
+static void drawReticle(void) {
+    float d = -reticle[2], u = d * 0.006f;              /* about 0.35 degrees per bar */
+    gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity();
+    gfxFrustum(0.1f * eye->l, 0.1f * eye->r, 0.1f * eye->d, 0.1f * eye->u, 0.1f, 100);
+    gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+    gfxSaveState();
+    flatState();
+    gfxDisable(GL_TEXTURE_2D);
+    gfxColor4f(0.75f, 0.9f, 0.8f, 1);
+    float cx = reticle[0], cy = reticle[1], z = reticle[2];
+    const float R[5][4] = {{-0.5f, -0.5f, 0.5f, 0.5f}, {-4, -0.5f, -1.5f, 0.5f}, {1.5f, -0.5f, 4, 0.5f}, {-0.5f, 1.5f, 0.5f, 4}, {-0.5f, -4, 0.5f, -1.5f}};
+    gfxBegin(GL_QUADS);
+    for (int i = 0; i < 5; i++) {
+        gfxVertex3f(cx + R[i][0] * u, cy + R[i][1] * u, z); gfxVertex3f(cx + R[i][2] * u, cy + R[i][1] * u, z);
+        gfxVertex3f(cx + R[i][2] * u, cy + R[i][3] * u, z); gfxVertex3f(cx + R[i][0] * u, cy + R[i][3] * u, z);
+    }
+    gfxEnd();
+    gfxRestoreState();
+}
+
 /* one headset frame: the HUD once, then for each eye the scene, the panel and the copy to the compositor */
 static void drawHeadset(const Eye e[2], float dt) {
     static GLuint hudTex, eyeTex;
@@ -321,6 +355,8 @@ static void drawHeadset(const Eye e[2], float dt) {
     gfxClearColor(0, 0, 0, 0);
     gfxViewport(0, 0, w, ph);
     gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    float ay, ap;
+    vrReticle = state == ST_PLAY && !paused && xrAim(&ay, &ap);       /* the controller aims: the crosshair leaves the panel */
     draw2D();
     grab(&hudTex, &hw, &hh, w, ph);
     gfxClearColor(0.05f, 0.08f, 0.10f, 1);
@@ -331,6 +367,7 @@ static void drawHeadset(const Eye e[2], float dt) {
         eye = &e[i];
         renderView(w, h);
         drawPanel(hudTex);
+        if (vrReticle) { eye = &e[i]; if (reticleAt()) drawReticle(); }
         drawVignette(vig);
         eye = NULL;
         grab(&eyeTex, &ew, &eh, w, h);
