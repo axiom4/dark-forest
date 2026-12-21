@@ -30,6 +30,8 @@ float musicTension;
 float rayHX, rayHY, rayHZ;
 float jumpY;
 static float eyeY, knee, kneeV;   /* foot height as seen by the eyes; knees: spring */
+static float landT = -1, landS;  /* a drop from a height: seconds into hero.blend's hardland, -1 when not playing; how deep 0..1 */
+float bodyLift, kneelK; int bodyDown;                  /* the camera drops 1.45 m when you are knocked down: the body does not go with it */
 static float downT, downK;        /* knocked down: seconds left; 0..1 how far down you are (camera) */
 float fendK, shoveT, shoveAmp, biteT, struggleK;
 static int held;                  /* a hand holds you by the ankle */
@@ -305,23 +307,27 @@ void fireWeapon(void) {
 #ifdef QUEST
     { float ay, ap; if (xrAim(&ay, &ap)) { yaw0 = ay; aim = ap; } }       /* in the headset the shot goes where the controller points */
 #endif
+    float steady = 1; int hard = 0;             /* two hands on the weapon: half the spread, a third more damage */
+#ifdef QUEST
+    if (xrTwoHand()) steady = 0.5f, hard = 1;
+#endif
     if (curWeapon == 1) {                       /* PISTOL */
         flashT = 0.06f; sfxShot(); inputRumble(0.35f, 70);
         viewKick += 0.035f; shake += 0.05f;
-        float a = yaw0 + (rndf() - 0.5f) * 0.02f, e = aim + (rndf() - 0.5f) * 0.02f;
+        float a = yaw0 + (rndf() - 0.5f) * 0.02f * steady, e = aim + (rndf() - 0.5f) * 0.02f * steady;
         Mon *m = rayHit(playerX, playerZ, -sinf(a), -cosf(a), tanf(e), 40, &wall);
         if (shootGrab(-sinf(a), -cosf(a), tanf(e), hypotf(rayHX - playerX, rayHZ - playerZ), 12)) m = 0, wall = 0;   /* the hand is closer */
-        if (m) damageMon(m, 12);
+        if (m) damageMon(m, hard ? 16 : 12);
         impact(m, wall);
     } else {                                    /* SHOTGUN: 7 pellets */
         flashT = 0.08f; sfxShotgun(); inputRumble(0.9f, 160);
         viewKick += 0.09f; shake += 0.22f;
         bodyPush(&playerBody, -fx * 96, -fz * 96);      /* the recoil pushes you back */
         for (int p = 0; p < 7; p++) {
-            float a = yaw0 + (rndf() - 0.5f) * 0.15f, e = aim + (rndf() - 0.5f) * 0.1f;   /* spread wider than tall */
+            float a = yaw0 + (rndf() - 0.5f) * 0.15f * steady, e = aim + (rndf() - 0.5f) * 0.1f * steady;   /* spread wider than tall */
             Mon *m = rayHit(playerX, playerZ, -sinf(a), -cosf(a), tanf(e), 24, &wall);
             if (shootGrab(-sinf(a), -cosf(a), tanf(e), hypotf(rayHX - playerX, rayHZ - playerZ), 8)) m = 0, wall = 0;
-            if (m) damageMon(m, 8);
+            if (m) damageMon(m, hard ? 11 : 8);
             if (p < 3) impact(m, wall);
         }
     }
@@ -349,7 +355,11 @@ static void updateWeapon(float dt) {
             if (m) {
                 float dx = m->x - playerX, dz = m->z - playerZ, d = sqrtf(dx * dx + dz * dz);
                 if (d < 0.01f || (dx * fx + dz * fz) / d > 0.5f) {
-                    damageMon(m, 25);
+                    int axe = 25;
+#ifdef QUEST
+                    if (xrTwoHand()) axe = 35;   /* the axe in two hands hits harder */
+#endif
+                    damageMon(m, axe);
                     sfxAxeHit(m->x, m->z);
                     shake += 0.12f; hit = 1;
                 }
@@ -870,7 +880,8 @@ static void playerMoved(float dt, float oy) {
 
     if (playerBody.land > 0) {                                       /* landing: the knees absorb the impact */
         if (playerBody.land > 1.5f) { sfxLand(fminf(1.2f, playerBody.land * 0.28f)); shake += 0.02f * playerBody.land; }
-        kneeV -= 0.3f * playerBody.land;
+        if (playerBody.land > 5.5f && downT <= 0) { landT = 0; landS = fminf(1, (playerBody.land - 4.5f) / 4); }   /* past a jump's 4.2 m/s: the legs fold under you */
+        else kneeV -= 0.3f * playerBody.land;
         playerBody.land = 0;
     }
     kneeV += (-knee * 160 - kneeV * 20) * dt;
@@ -900,21 +911,40 @@ static void playerMoved(float dt, float oy) {
     bobAmp += (fminf(1, speedNow / 5.4f) * (sprinting ? 0.085f : 0.05f) - bobAmp) * fminf(1, dt * 8);
     /* knocked down: onto your back in an instant, thud, you look up at the dog;
      * then you get up more slowly */
-    float wasK = downK;
-    downK += ((downT > 0 ? 1.0f : 0.0f) - downK) * fminf(1, dt * (downT > 0 ? 9 : 2.2f));
+    float wasK = downK, drop, tilt = 0;
+    static float fallT = -1, riseT = -1;                     /* seconds into hero.blend's knockdown / getup, -1 when not playing */
+    if (downT > 0 && wasK < 0.01f && fallT < 0) fallT = 0;
+    if (fallT >= 0) fallT = downT > 0 && fallT < 0.7f ? fallT + dt : -1;
+    if (downT <= 0 && wasK > 0.9f && riseT < 0) riseT = 0;  /* the dog let go: up from the ground */
+    if (riseT >= 0) riseT = downT > 0 ? -1 : riseT + dt;
+    if (fallT >= 0 && heroFall(0, fallT, &drop, &tilt)) downK = fminf(1.08f, fmaxf(0, drop));   /* the camera rides the head: knocked back, the knees give, onto the back */
+    else if (riseT >= 0 && heroFall(1, riseT, &drop, &tilt)) downK = fminf(1, fmaxf(0, drop));  /* sit up, a foot under you, push up */
+    else if (riseT >= 0) { riseT = -1; downK = 0; }
+    else if (landT >= 0 && downT <= 0 && heroFall(2, landT += dt, &drop, &tilt)) { downK = fmaxf(0, drop) * landS; tilt *= landS; }   /* crouched deep, head down, and up */
+    else if (landT >= 0) { landT = -1; downK = 0; }
+    else downK += ((downT > 0 ? 1.0f : 0.0f) - fminf(1, downK)) * fminf(1, dt * (downT > 0 ? 9 : 2.2f));
     if (wasK < 0.8f && downK >= 0.8f) { sfxLand(1.1f); shake += 0.35f; }
     if (downK > 0.01f) {
-        float tgt = 0.55f * downK;
+        float tgt = fallT >= 0 || riseT >= 0 || landT >= 0 ? 0.55f * tilt / 0.8f : 0.55f * fminf(1, downK);   /* falling: the head's turn back, lying it ends looking up */
         Mon *hd = heldDog();
-        if (hd) {                                            /* the dog is on top of you: the view points at its mouth */
+        if (hd && (fallT < 0 || fallT > 0.45f)) {         /* the dog is on top of you (once you are down): the view points at its mouth */
             float mo[3];
             dogMouth(hd, mo);
             float hx = mo[0] - playerX, hz = mo[2] - playerZ;
             tgt = fmaxf(atan2f(mo[1] - camY, sqrtf(hx * hx + hz * hz)), pinElev / 57.29578f) + pitch;   /* lying you look up, at the mouth (player.c brings it there): slightly below, both hands visible */
         }
-        if (hd || tgt > viewKick) viewKick += (tgt - viewKick) * fminf(1, dt * 8);
+        if (hd || fallT >= 0 || riseT >= 0 || landT >= 0 || tgt > viewKick) viewKick += (tgt - viewKick) * fminf(1, dt * 8);
     }
-    camY = eyeY + 1.8f - 1.45f * downK + knee + sinf(bobT) * sinf(bobT) * bobAmp * (1 - limpK(health)) - 0.32f * limpDip;
+#ifdef QUEST
+    kneelK = fminf(1, downK);
+    camY = eyeY + 1.8f - 0.38f * kneelK;  /* headset: the head is where it really is: knocked to your knees, not onto your back (player.c kneels the body, hero.blend's kneel), no knee or limp dip */
+    (void)knee;
+#else
+    float gm = groundH(playerX, playerZ);                    /* lying, the eye clears the ground around the head: on a slope 0.35 m above the feet sank into the bank */
+    for (int i = 0; i < 6; i++) gm = fmaxf(gm, groundH(playerX + 0.6f * cosf(i * 1.047f), playerZ + 0.6f * sinf(i * 1.047f)));
+    bodyLift = fmaxf(0, fminf(1.45f, eyeY + EYE_H - gm - 0.5f)) * downK; bodyDown = downK > 0.05f;
+    camY = eyeY + EYE_H - bodyLift + knee + sinf(bobT) * sinf(bobT) * bobAmp * (1 - limpK(health)) - 0.32f * limpDip;
+#endif
 
     /* portal open: on to the next level */
     if (portalOpen) {
@@ -999,7 +1029,7 @@ void resetPlayerMotion(void) {
     playerBody.x = playerX; playerBody.z = playerZ; playerBody.y = eyeY = groundH(playerX, playerZ);
     playerBody.mass = 80; playerBody.r = 0.35f; playerBody.h = 1.8f; playerBody.ground = 1;
     playerBody.accel = 16; playerBody.brake = 20;                  /* more than a real person (~9), or you cannot dodge */
-    jumpY = knee = kneeV = 0;
+    jumpY = knee = kneeV = 0; landT = -1;
     viewKick = viewRoll = shake = limpDip = 0; stamina = 1;
     downT = downK = 0; held = 0; grabT = 25;
     horde = 0; hordeT = 0;

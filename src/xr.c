@@ -19,7 +19,20 @@
 static XrInstance inst;
 static XrSystemId sys;
 static XrSession session;
-static XrSpace space, aimSpace, aimLSpace, gripLSpace;
+static XrSpace space, viewSpace, aimSpace, aimLSpace, gripLSpace;
+/* the interface (HUD, menus) is a layer of its own, a quad the compositor places: in the view while playing, fixed in the
+ * room in the menus. It is not part of the eye images, so it does not lag behind head turns with them. */
+static XrSwapchain uiChain;
+static XrSwapchainImageOpenGLESKHR uiImg[8];
+static uint32_t uiN, uiIdx;
+static int uiW, uiH, uiMenu;
+static float uiSizeW, uiSizeH, uiYOff;
+static float menuYaw, menuPos[3];
+static GLuint uiFbo;
+static float headPos[3], hitU, hitV;
+static int hitOk, uiDrawn;
+static void uiRay(const XrPosef *aim);
+static void uiLayerPose(XrPosef *p);
 static float handLM[2][16];
 static XrActionSet set;
 static XrPath hands[2];
@@ -52,7 +65,8 @@ static PFN_xrPerfSettingsSetPerformanceLevelEXT setPerf;
 static XrFrameState frame;
 static XrView views[2];
 static float matrices[2][16], handM[2][16], bodyYaw, headYaw, aimYaw, aimPitch;
-static int aimOk, leftOk;
+static int aimOk, leftOk, twoHand;
+static XrActionStateBoolean flag(XrAction a);
 static float leftYaw;
 static int located;
 
@@ -181,13 +195,16 @@ static int makeSwapchains(void) {
     XrViewConfigurationView vc[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
     uint32_t n = 0;
     CHECK(xrEnumerateViewConfigurationViews(inst, sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &n, vc));
-    int64_t formats[64];
     uint32_t nf = 0;
-    CHECK(xrEnumerateSwapchainFormats(session, 64, &nf, formats));
+    CHECK(xrEnumerateSwapchainFormats(session, 0, &nf, NULL));       /* the Quest lists more than 64 */
+    int64_t *formats = malloc(sizeof(int64_t) * (nf ? nf : 1));
+    if (!formats) return 0;
+    if (XR_FAILED(xrEnumerateSwapchainFormats(session, nf, &nf, formats))) { free(formats); SDL_Log("xr: swapchain formats"); return 0; }
     /* the game writes gamma-encoded colors: an sRGB image with the encoding switched off keeps them as they are */
     int64_t fmt = GL_RGBA8;
     if (SDL_GL_ExtensionSupported("GL_EXT_sRGB_write_control"))
         for (uint32_t i = 0; i < nf; i++) if (formats[i] == GL_SRGB8_ALPHA8) { fmt = GL_SRGB8_ALPHA8; srgb = 1; }
+    free(formats);
     mvOn = 0;
     if (cfg.vrMultiview && gfxMultiviewOk() && SDL_GL_ExtensionSupported("GL_OVR_multiview2") &&
         vc[0].recommendedImageRectWidth == vc[1].recommendedImageRectWidth && vc[0].recommendedImageRectHeight == vc[1].recommendedImageRectHeight) {
@@ -325,7 +342,7 @@ int xrStart(void) {
         ext[next++] = XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME;
         ext[next++] = XR_FB_SWAPCHAIN_UPDATE_STATE_OPENGL_ES_EXTENSION_NAME;
     }
-    vrDirect = vrNoCopy = fovOn;
+    vrDirect = vrNoCopy = 1;                     /* each eye is drawn straight into its swapchain image: no copy of the frame (foveation or not) */
     XrInstanceCreateInfoAndroidKHR ai = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     ai.applicationVM = vm; ai.applicationActivity = activity;
     XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
@@ -365,12 +382,14 @@ int xrStart(void) {
     sp.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;       /* origin at the head when the app starts */
     sp.poseInReferenceSpace.orientation.w = 1;
     CHECK(xrCreateReferenceSpace(session, &sp, &space));
+    sp.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+    CHECK(xrCreateReferenceSpace(session, &sp, &viewSpace));
     if (!makeActions() || !makeSwapchains()) return 0;
     SDL_GL_SetSwapInterval(0);                   /* xrWaitFrame paces the game, the window is never shown */
     return 1;
 }
 
-/* 90 Hz when the headset offers it (the Quest 3 default is 72; 120 would leave a third less time per frame),
+/* 72 Hz (the Quest 3 default: a missed 90 Hz frame stutters worse than a steady 72),
  * and the CPU and GPU clocks the headset keeps up under load */
 /* the room, behind the menus */
 static void ptInit(void) {
@@ -398,7 +417,7 @@ static void tune(void) {
         uint32_t n = 0;
         if (XR_SUCCEEDED(listRates(session, 8, &n, rates))) {
             float best = 0;
-            for (uint32_t i = 0; i < n; i++) if (rates[i] <= 90 && rates[i] > best) best = rates[i];
+            for (uint32_t i = 0; i < n; i++) if (rates[i] <= 72 && rates[i] > best) best = rates[i];
             if (best > 0) setRate(session, best);
         }
     }
@@ -504,16 +523,30 @@ int xrFrameStart(Eye out[2]) {
         poseMatrix(g.x, g.y, g.z, g.w, gp3, gm);
         for (int e = 0; e < 2; e++) { mul4(matrices[e], gm, handLM[e]); out[e].handL = handLM[e]; }
     }
-    aimOk = 0;
+    for (int k = 0; k < 3; k++) headPos[k] = 0.5f * ((&views[0].pose.position.x)[k] + (&views[1].pose.position.x)[k]);
+    aimOk = 0; hitOk = 0;
     XrSpaceLocation loc = {XR_TYPE_SPACE_LOCATION};
     if (aimSpace && XR_SUCCEEDED(xrLocateSpace(aimSpace, space, frame.predictedDisplayTime, &loc)) &&
         (loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) && (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
         XrQuaternionf h = loc.pose.orientation;
         qYawPitch(h.x, h.y, h.z, h.w, &aimYaw, &aimPitch);
+        uiRay(&loc.pose);
         float pm[16], pos[3] = {loc.pose.position.x, loc.pose.position.y, loc.pose.position.z};
         poseMatrix(h.x, h.y, h.z, h.w, pos, pm);
         for (int e = 0; e < 2; e++) { mul4(matrices[e], pm, handM[e]); out[e].hand = handM[e]; }
         aimOk = 1;
+        /* both hands on the weapon: left grip squeezed and close to the right hand. The shot then goes along the line
+         * from the left hand to the right one, which is steadier than one wrist. */
+        twoHand = 0;
+        XrSpaceLocation g2 = {XR_TYPE_SPACE_LOCATION};
+        if (gripLSpace && flag(aSqueezeL).currentState && XR_SUCCEEDED(xrLocateSpace(gripLSpace, space, frame.predictedDisplayTime, &g2)) &&
+            (g2.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+            float dx = loc.pose.position.x - g2.pose.position.x, dy = loc.pose.position.y - g2.pose.position.y, dz = loc.pose.position.z - g2.pose.position.z;
+            float hz = hypotf(dx, dz);
+            if (hz > 0.05f && sqrtf(dx * dx + dy * dy + dz * dz) < 0.55f) {
+                aimYaw = atan2f(-dx, -dz); aimPitch = -atan2f(dy, hz); twoHand = 1;
+            }
+        }
     }
     located = 1;
     return 1;
@@ -539,6 +572,95 @@ int xrEyeBegin(int e) {
     if (srgb) glDisable(FRAMEBUFFER_SRGB);
     return 1;
 }
+/* the interface image: w x h pixels, created the first time */
+int xrUiBegin(int sw, int sh, int *w, int *h) {
+    if (!uiChain) {
+        uiW = 1536; uiH = uiW * sh / sw;
+        if (uiH > 1536) { uiH = 1536; uiW = uiH * sw / sh; }
+        XrSwapchainCreateInfo ci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        ci.format = srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8; ci.sampleCount = 1; ci.faceCount = 1; ci.arraySize = 1; ci.mipCount = 1;
+        ci.width = (uint32_t)uiW; ci.height = (uint32_t)uiH;
+        if (XR_FAILED(xrCreateSwapchain(session, &ci, &uiChain))) { SDL_Log("xr: interface swapchain refused"); uiChain = XR_NULL_HANDLE; return 0; }
+        xrEnumerateSwapchainImages(uiChain, 0, &uiN, NULL);
+        if (uiN > 8) uiN = 8;
+        for (uint32_t i = 0; i < uiN; i++) uiImg[i] = (XrSwapchainImageOpenGLESKHR){XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR};
+        xrEnumerateSwapchainImages(uiChain, uiN, &uiN, (XrSwapchainImageBaseHeader *)uiImg);
+        glGenFramebuffers(1, &uiFbo);
+    }
+    XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(uiChain, &ai, &uiIdx))) return 0;
+    XrSwapchainImageWaitInfo wi = {XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    if (XR_FAILED(xrWaitSwapchainImage(uiChain, &wi))) return 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, uiFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, uiImg[uiIdx].image, 0);
+    if (srgb) glDisable(FRAMEBUFFER_SRGB);
+    *w = uiW; *h = uiH;
+    return 1;
+}
+void xrUiDone(int drawn) { uiDrawn = drawn; }
+void xrUiEnd(void) {
+    if (srgb) glEnable(FRAMEBUFFER_SRGB);
+    XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(uiChain, &ri);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+/* where the interface hangs: menu 0 = in the view (the HUD), 1 = fixed in the room in front of where you looked (the menus).
+ * width and height in meters, yOff the height of the quad's center in the view. gaze = the head's yaw, dt for the glide. */
+void xrUiPlace(int menu, float width, float height, float yOff, float gaze, float dt) {
+    static int wasMenu;
+    uiSizeW = width; uiSizeH = height; uiYOff = yOff;
+    if (menu && !wasMenu) { menuYaw = gaze; for (int k = 0; k < 3; k++) menuPos[k] = headPos[k]; }
+    else if (menu) {                             /* it stays where it is, and comes round when you turn well away from it */
+        static int coming;
+        float d = gaze - menuYaw;
+        d -= 6.2831853f * floorf(d / 6.2831853f + 0.5f);
+        if (fabsf(d) > 0.7f) coming = 1;
+        if (coming) {
+            menuYaw += d * fminf(1, dt * 4);
+            for (int k = 0; k < 3; k++) menuPos[k] = headPos[k];
+            if (fabsf(d) < 0.03f) coming = 0;
+        }
+    }
+    wasMenu = menu; uiMenu = menu;
+}
+/* where the right controller's ray meets the menu: u, v in 0..1 from the top left; 0 = it misses (or the HUD is shown) */
+int xrUiHit(float *u, float *v) { *u = hitU; *v = hitV; return hitOk; }
+static void uiLayerPose(XrPosef *p) {
+    if (!uiMenu) {
+        p->orientation = (XrQuaternionf){0, 0, 0, 1};
+        p->position = (XrVector3f){0, uiYOff, -1.5f};
+        return;
+    }
+    float s = sinf(menuYaw / 2), c = cosf(menuYaw / 2);
+    p->orientation = (XrQuaternionf){0, s, 0, c};
+    p->position = (XrVector3f){menuPos[0] - sinf(menuYaw) * 1.5f, menuPos[1] + uiYOff, menuPos[2] - cosf(menuYaw) * 1.5f};
+}
+/* the menu quad faces +z in its own frame: a ray with origin o and direction d, both in the room, meets it where? */
+static void uiRay(const XrPosef *aim) {
+    hitOk = 0;
+    if (!uiMenu) return;
+    XrPosef q;
+    uiLayerPose(&q);
+    float qx = q.orientation.x, qy = q.orientation.y, qz = q.orientation.z, qw = q.orientation.w;
+    float nx = 2 * (qx * qz + qw * qy), ny = 2 * (qy * qz - qw * qx), nz = 1 - 2 * (qx * qx + qy * qy);       /* the quad's normal */
+    float rx = 1 - 2 * (qy * qy + qz * qz), ry = 2 * (qx * qy + qw * qz), rz = 2 * (qx * qz - qw * qy);        /* its right */
+    float ux = 2 * (qx * qy - qw * qz), uy = 1 - 2 * (qx * qx + qz * qz), uz = 2 * (qy * qz + qw * qx);        /* its up */
+    float ax = aim->orientation.x, ay = aim->orientation.y, az = aim->orientation.z, aw = aim->orientation.w;
+    float dx = -2 * (ax * az + aw * ay), dy = -2 * (ay * az - aw * ax), dz = -(1 - 2 * (ax * ax + ay * ay));    /* the ray: -z of the aim pose */
+    float den = dx * nx + dy * ny + dz * nz;
+    if (fabsf(den) < 1e-4f) return;
+    float ox = aim->position.x - q.position.x, oy = aim->position.y - q.position.y, oz = aim->position.z - q.position.z;
+    float t = -(ox * nx + oy * ny + oz * nz) / den;
+    if (t <= 0) return;
+    float hx = ox + t * dx, hy = oy + t * dy, hz = oz + t * dz;
+    float lu = hx * rx + hy * ry + hz * rz, lv = hx * ux + hy * uy + hz * uz;
+    if (fabsf(lu) > uiSizeW / 2 || fabsf(lv) > uiSizeH / 2) return;
+    hitU = lu / uiSizeW + 0.5f; hitV = 0.5f - lv / uiSizeH; hitOk = 1;
+}
+
 int xrMultiview(void) { return mvOn; }
 int xrMvBegin(void) {                           /* the two eyes are the two layers of one image, drawn in one pass */
     XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -581,7 +703,8 @@ void xrFrameFinish(int drawn) {
     XrCompositionLayerProjectionView pv[2];
     XrCompositionLayerProjection layer = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     XrCompositionLayerPassthroughFB room = {XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
-    const XrCompositionLayerBaseHeader *layers[2] = {(const XrCompositionLayerBaseHeader *)&room, (const XrCompositionLayerBaseHeader *)&layer};
+    XrCompositionLayerQuad ui = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+    const XrCompositionLayerBaseHeader *layers[3] = {(const XrCompositionLayerBaseHeader *)&room, (const XrCompositionLayerBaseHeader *)&layer, (const XrCompositionLayerBaseHeader *)&ui};
     for (int e = 0; e < 2; e++) {
         pv[e] = (XrCompositionLayerProjectionView){XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
         pv[e].pose = views[e].pose; pv[e].fov = views[e].fov;
@@ -597,8 +720,18 @@ void xrFrameFinish(int drawn) {
     int roomOn = ptWanted && ptOk;
     room.layerHandle = ptl; room.flags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     if (roomOn) layer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;       /* the scene's alpha 0 lets the room through */
-    ei.layerCount = drawn && located ? (roomOn ? 2 : 1) : 0;
-    ei.layers = roomOn ? layers : layers + 1;
+    int uiOn = uiChain && uiDrawn;
+    ui.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;       /* premultiplied: the interface is drawn over transparent black */
+    ui.space = uiMenu ? space : viewSpace;
+    ui.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    ui.subImage.swapchain = uiChain;
+    ui.subImage.imageRect.extent.width = uiW; ui.subImage.imageRect.extent.height = uiH;
+    uiLayerPose(&ui.pose);
+    ui.size.width = uiSizeW; ui.size.height = uiSizeH;
+    const XrCompositionLayerBaseHeader *list[3];
+    int nl = 0;
+    if (drawn && located) { if (roomOn) list[nl++] = layers[0]; list[nl++] = layers[1]; if (uiOn) list[nl++] = layers[2]; }
+    ei.layerCount = nl; ei.layers = list;
     xrEndFrame(session, &ei);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -684,5 +817,6 @@ void xrRumble(float strength, int ms) {
         xrApplyHapticFeedback(session, &hi, (const XrHapticBaseHeader *)&v);
     }
 }
+int xrTwoHand(void) { return aimOk && twoHand; }
 int xrLeftSqueeze(void) { return flag(aSqueezeL).currentState; }
 #endif

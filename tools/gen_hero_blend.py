@@ -23,7 +23,9 @@ AXES = {"forward_axis": "NEGATIVE_Z", "up_axis": "Y"}           # the same both 
 PARTS = ["hips", "torso", "belly", "shoulders", "chest", "head", "face", "thighL", "thighR", "shinL", "shinR",
          "uparmL", "uparmR", "forearmL", "sleeveR", "handL", "handR"]
 
-CLIPS = ("idle", "walk", "run", "jump", "limp", "hurt")     # those the game plays (src/player.c)
+CLIPS = ("idle", "walk", "run", "jump", "limp", "hurt") + tuple(f"grip_{n}" for n in ("axe", "stock", "fore", "pisr", "pisl", "load", "fendr", "fendl", "fendlf", "pisf")) + \
+    tuple(f"{w}_{s}" for w in ("pistol", "axe", "shotgun") for s in ("hold", "down", "run", "walk", "limp", "jump")) + \
+    ("pistol_fire", "pistol_reload", "axe_swing", "shotgun_fire", "shotgun_reload", "dog_bite", "dog_punch", "knockdown", "getup", "hardland", "kneel")     # those the game plays (src/player.c, gen_hero_actions.py)
 # triangles kept in the skin: it is deformed on the CPU every frame
 KEEP = {"head": 0.35, "face": 0.4, "handL": 1.0}                # the left hand is small and seen close
 KEEP_ELSE = 0.45
@@ -68,6 +70,8 @@ def skin_export():
     """hero.iqm: the parts thinned out and split by colour, the blood fully open; the blend is not saved"""
     for a in bpy.data.armatures:
         a.pose_position = "POSE"
+    for o in [o for o in bpy.data.objects if o.name.startswith("ref_")]:      # the weapons, for checking only: not exported
+        bpy.data.objects.remove(o, do_unlink=True)
     for o in [o for o in bpy.data.objects if o.type == "MESH"]:
         o.modifiers.clear()
         if o.name == "blood":

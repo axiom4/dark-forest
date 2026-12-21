@@ -121,7 +121,7 @@ started on the emulator, which has no OpenXR runtime, and never on a headset.
   The manifest asks for the hand tracking permission (optional).
 - Menus are pointed at: the right hand or controller casts a ray at the panel, the item under it is selected (a dot
   shows where it lands) and the trigger or index pinch presses it.
-- *VR ROOM IN MENUS* (on by default, needs `XR_FB_passthrough`): in the title and pause menus the scene is not drawn
+- *VR ROOM IN MENUS* (off by default, so the menus show the game; needs `XR_FB_passthrough`): in the title and pause menus the scene is not drawn
   and the room shows behind the panel; playing, the forest is back. The manifest asks for the passthrough feature
   as optional.
 - Still not done: nothing known; none of the headset code has run on a headset.

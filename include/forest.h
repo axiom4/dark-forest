@@ -219,6 +219,13 @@ extern float viewTan;         /* tangent of half the vertical field of view: 75Â
  * full head view matrix (NULL on the desktop) and the yaw of the body under the head */
 typedef struct { float l, r, d, u, x; const float *view; float yaw; const float *hand, *handL; } Eye;   /* hand, handL: the right (aim) and left (grip) controller in the eye's space, or NULL */
 extern int stereo;
+#ifdef QUEST
+#define EYE_H 1.8f          /* the headset's camera: the real head */
+#else
+#define EYE_H 1.68f         /* the eyes above the feet: where hero.blend's eyes are in the body's stance (player.c draws it, gen_hero_actions.py EYE) */
+#endif
+extern float bodyLift, kneelK; extern int bodyDown;   /* knocked down: first person has no standing body to show */
+int heroFall(int up, float t, float *drop, float *tilt);   /* hero.blend's knockdown / getup / hardland: the camera rides its head (player.c) */
 extern const Eye *eye;        /* the eye being drawn, NULL on a flat screen */
 extern float jumpY;           /* height above the support, 0 = on the ground */
 
@@ -400,6 +407,11 @@ int xrEyeBegin(int e);                         /* bind the headset image of one 
 void xrEyeEnd(int e);
 void xrPassthrough(int on);                     /* show the room behind this frame: the scene is not drawn, only the panel */
 int xrPassthroughOn(void);                      /* the headset can, and the setting allows it */
+int xrUiBegin(int sw, int sh, int *w, int *h);   /* the interface's own image: bind it, draw the 2D screen into it */
+void xrUiEnd(void);
+void xrUiDone(int drawn);                       /* this frame has an interface to show */
+void xrUiPlace(int menu, float width, float height, float yOff, float gaze, float dt);
+int xrUiHit(float *u, float *v);
 int xrMultiview(void);                          /* both eyes are one array image drawn in one pass */
 int xrMvBegin(void);                            /* acquire the image and bind it as the framebuffer */
 void xrMvLayer(int e);                          /* bind one eye's layer of that image, for what is drawn over the scene */
@@ -409,6 +421,7 @@ void xrFrameFinish(int drawn);
 void xrInput(int inMenu);                      /* controllers: presses arrive as SDL_EVENT_USER */
 void xrMove(PlayerInput *in);
 void xrRumble(float strength, int ms);
+int xrTwoHand(void);                           /* both hands on the weapon: steadier aim, harder hits */
 int xrLeftSqueeze(void);                        /* the left grip is closed */
 int xrAim(float *yaw, float *down);             /* where the right controller points; 0 = not tracked */
 #endif

@@ -191,7 +191,9 @@ static void renderView(int w, int h) {
 /* HUD, menu and end screens, over whatever is on screen */
 static void draw2D(void) {
     if (state != ST_TITLE) drawHUD();
-    if (state == ST_PLAY && !paused) touchDraw();
+#ifndef QUEST
+    if (state == ST_PLAY && !paused) touchDraw();            /* the phone's buttons: not in the headset */
+#endif
     if (state == ST_TITLE || paused)
         drawMenu();
     else if (state == ST_DEAD)
@@ -236,78 +238,44 @@ static void flatState(void) {
     gfxColor4f(1, 1, 1, 1);
 }
 
-/* Menus and the title: the panel hangs in the world and follows your gaze only when you turn well away from it
- * (a panel glued to the head is uncomfortable to read). Playing it stays on the view axis, because the crosshair
- * (center of the area above the status bar) is part of it. */
-static float panelTurn;                    /* how far the panel is turned from the gaze, radians */
-static float panelHitU, panelHitV;         /* where the controller's ray meets the panel (m, from its center); panelHit = it does */
-static int panelHit;
 #ifdef QUEST
-static void panelFollow(float gaze, float dt, int hang) {
-    static float at;                       /* where the panel hangs, in the same angle as the gaze */
-    if (!hang) { at = gaze; panelTurn = 0; return; }
-    float d = gaze - at;
-    d -= 6.2831853f * floorf(d / 6.2831853f + 0.5f);       /* the short way round */
-    if (fabsf(d) > 0.35f) at += (d - (d > 0 ? 0.35f : -0.35f)) * fminf(1, dt * 4);   /* 20 degrees of slack, then it catches up */
-    panelTurn = gaze - at;
-    panelTurn -= 6.2831853f * floorf(panelTurn / 6.2831853f + 0.5f);
-}
-#endif
-
-/* the HUD as a panel 1.5 m in front of the eye */
-static void drawPanel(GLuint tex) {
-    float z = 1.5f, side = fminf(-eye->l, eye->r) * 0.9f;              /* never wider than the narrowest half of the view */
-    float hw = z * fminf(0.45f * screenW / screenH, side), hh = hw * screenH / screenW, dy = -hh * HUDH / screenH;
-    gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity();
-    float n = 0.1f;
-    gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, 100);
-    gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
-    gfxTranslatef(-eye->x, 0, 0);
-    gfxRotatef(-panelTurn * 180 / 3.14159f, 0, 1, 0);
-    gfxSaveState();
-    flatState();
-    gfxEnable(GL_BLEND);
-    gfxBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);        /* drawn over transparent black: already multiplied by alpha */
-    gfxBindTexture(GL_TEXTURE_2D, tex);
-    texQuad(-hw, dy - hh, hw, dy + hh, -z);
-    if (panelHit) {                                      /* the pointer: a small dot where the ray lands */
-        gfxDisable(GL_TEXTURE_2D);
-        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        gfxColor4f(0.75f, 1.0f, 0.85f, 0.9f);
-        float r = 0.012f;
-        gfxBegin(GL_QUADS);
-        gfxVertex3f(panelHitU - r, panelHitV - r, -z); gfxVertex3f(panelHitU + r, panelHitV - r, -z);
-        gfxVertex3f(panelHitU + r, panelHitV + r, -z); gfxVertex3f(panelHitU - r, panelHitV + r, -z);
-        gfxEnd();
-        gfxEnable(GL_TEXTURE_2D);
-    }
-    gfxRestoreState();
-    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-}
-
-/* in the menus the right hand or controller points at the panel: the item under the ray is the selected one
- * (pinching or pulling the trigger then presses it, as xrInput does for the buttons) */
-#ifdef QUEST
-static void panelPointer(const Eye *e0) {
+/* The interface (HUD, menus) is a layer of its own that the compositor places (xr.c): in the view while playing, fixed in
+ * the room in the menus. Here it is drawn into its image, and in the menus the item under the controller's ray is selected
+ * (the trigger or the index pinch then presses it, as xrInput does for the buttons). */
+static void drawInterface(const Eye *e0, float dt, int inMenus) {
+    int w, h;
+    float z = 1.5f, side = fminf(-e0->l, e0->r) * 0.9f;                 /* never wider than the narrowest half of the view */
+    float hw = z * fminf(0.45f * screenW / screenH, side), hh = hw * screenH / screenW, dy = z * e0->d * 0.4f + hh;   /* the bar sits on the quad's bottom edge, which is fixed just inside the lower edge of the view */
+    xrUiPlace(inMenus, 2 * hw, 2 * hh, inMenus ? 0 : dy, playerYaw - e0->yaw, dt);
+    if (!xrUiBegin(screenW, screenH, &w, &h)) { xrUiDone(0); return; }
+    gfxViewport(0, 0, w, h);
+    gfxClearColor(0, 0, 0, 0);
+    gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    draw2D();
+    float u, v;
     static int last = -1;
-    panelHit = 0;
-    if (!e0->hand) { last = -1; return; }
-    const float *m = e0->hand;
-    float z = 1.5f, side = fminf(-e0->l, e0->r) * 0.9f;
-    float hw = z * fminf(0.45f * screenW / screenH, side), hh = hw * screenH / screenW, dy = -hh * HUDH / screenH;
-    float a = panelTurn, c = cosf(a), s = sinf(a);
-    float ox = m[12] + e0->x, oy = m[13], oz = m[14], dx = -m[8], dyv = -m[9], dz = -m[10];    /* the panel is moved by -x of the eye, then turned */
-    float px = ox * c + oz * s, pz = -ox * s + oz * c, qx = dx * c + dz * s, qz = -dx * s + dz * c;
-    if (qz >= -1e-4f) { last = -1; return; }
-    float t = (-z - pz) / qz;
-    if (t <= 0) { last = -1; return; }
-    float u = px + t * qx, v = oy + t * dyv;
-    if (fabsf(u) > hw || v < dy - hh || v > dy + hh) { last = -1; return; }
-    panelHit = 1; panelHitU = u; panelHitV = v;
-    float sy = (dy + hh - v) / (2 * hh) * screenH;
-    for (int i = 0; i < menuCount(); i++)
-        if (sy > MENU_Y(i) - 20 && sy <= MENU_Y(i) + 20) { if (i != last) menuSelect(i); last = i; return; }
-    last = -1;
+    if (inMenus && xrUiHit(&u, &v)) {
+        float sy = v * screenH;
+        int hit = -1;
+        for (int i = 0; i < menuCount(); i++) if (sy > MENU_Y(i) - 20 && sy <= MENU_Y(i) + 20) hit = i;
+        if (hit >= 0 && hit != last) menuSelect(hit);
+        last = hit;
+        gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity(); gfxOrtho(0, screenW, screenH, 0, -1, 1);
+        gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+        gfxSaveState();
+        flatState();
+        gfxDisable(GL_TEXTURE_2D);
+        gfxEnable(GL_BLEND);
+        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gfxColor4f(0.75f, 1.0f, 0.85f, 0.9f);                           /* the pointer */
+        float px = u * screenW, py = v * screenH, r = 6;
+        gfxBegin(GL_QUADS);
+        gfxVertex2f(px - r, py - r); gfxVertex2f(px + r, py - r); gfxVertex2f(px + r, py + r); gfxVertex2f(px - r, py + r);
+        gfxEnd();
+        gfxRestoreState();
+    } else last = -1;
+    xrUiEnd();
+    xrUiDone(1);
 }
 #endif
 
@@ -365,7 +333,7 @@ static int reticleAt(void) {
     return reticle[2] < -0.3f;
 }
 static void drawReticle(void) {
-    float d = -reticle[2], u = d * 0.006f;              /* about 0.35 degrees per bar */
+    float d = -reticle[2], u = d * 0.0016f;             /* a bar is about 0.1 degrees, the whole cross under 1 degree */
     gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity();
     gfxFrustum(0.1f * eye->l, 0.1f * eye->r, 0.1f * eye->d, 0.1f * eye->u, 0.1f, 100);
     gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
@@ -386,25 +354,17 @@ static void drawReticle(void) {
 
 /* one headset frame: the HUD once, then for each eye the scene, the panel and the copy to the compositor */
 static void drawHeadset(const Eye e[2], float dt) {
-    static GLuint hudTex, eyeTex;
-    static int hw, hh, ew, eh;
+    static GLuint eyeTex;
+    static int ew, eh;
     int w, h, ok = 1;
-    xrSceneBegin(&w, &h);
-    int ph = w * screenH / screenW;
-    if (ph > h) ph = h;
-    gfxClearColor(0, 0, 0, 0);
-    gfxViewport(0, 0, w, ph);
-    gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     float ay, ap;
-    vrReticle = state == ST_PLAY && !paused && xrAim(&ay, &ap);       /* the controller aims: the crosshair leaves the panel */
-    draw2D();
-    grab(&hudTex, &hw, &hh, w, ph);
-    gfxClearColor(0.05f, 0.08f, 0.10f, 1);
-    float vig = state == ST_PLAY && !paused ? vignette(dt) : 0;
+    vrReticle = state == ST_PLAY && !paused && xrAim(&ay, &ap);       /* the controller aims: the crosshair is drawn in the world */
     int inMenus = !(state == ST_PLAY && !paused);
-    panelFollow(playerYaw - e[0].yaw, dt, inMenus);
-    if (inMenus) panelPointer(&e[0]); else panelHit = 0;
-    int room = inMenus && cfg.vrPassthrough && xrPassthroughOn();     /* the room behind the menus: only the panel is drawn */
+    xrSceneBegin(&w, &h);
+    drawInterface(&e[0], dt, inMenus);                               /* its own layer: it does not turn with the scene */
+    gfxClearColor(0.05f, 0.08f, 0.10f, 1);
+    float vig = !inMenus ? vignette(dt) : 0;
+    int room = inMenus && cfg.vrPassthrough && xrPassthroughOn();     /* the room behind the menus: only the interface is drawn */
     xrPassthrough(room);
     if (xrMultiview()) {                             /* both eyes in one pass: the first eye's matrices, the second's shift in the shader */
         Eye ue = e[0];                               /* one view that holds both: its frustum and culling cover the two */
@@ -422,7 +382,6 @@ static void drawHeadset(const Eye e[2], float dt) {
                 xrMvLayer(i);
                 gfxViewport(0, 0, w, h);
                 eye = &e[i];
-                drawPanel(hudTex);
                 if (vrReticle && reticleAt()) drawReticle();
                 drawVignette(vig);
             }
@@ -430,12 +389,11 @@ static void drawHeadset(const Eye e[2], float dt) {
             xrMvEnd();
         } else ok = 0;
     } else for (int i = 0; i < 2; i++) {
-        if (vrDirect) {                              /* foveation: the eye's image is the framebuffer, no copy */
+        if (vrDirect) {                              /* the eye's image is the framebuffer: no copy */
             if (!xrEyeBegin(i)) { ok = 0; break; }
             xrEyeSize(&w, &h);
             eye = &e[i];
             if (room) { gfxClearColor(0, 0, 0, 0); gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); } else renderView(w, h);
-            drawPanel(hudTex);
             if (vrReticle && reticleAt()) drawReticle();
             drawVignette(vig);
             eye = NULL;
@@ -445,8 +403,7 @@ static void drawHeadset(const Eye e[2], float dt) {
         xrSceneBegin(&w, &h);
         eye = &e[i];
         if (room) { gfxClearColor(0, 0, 0, 0); gfxClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); } else renderView(w, h);
-        drawPanel(hudTex);
-        if (vrReticle) { eye = &e[i]; if (reticleAt()) drawReticle(); }
+        if (vrReticle && reticleAt()) drawReticle();
         drawVignette(vig);
         eye = NULL;
         grab(&eyeTex, &ew, &eh, w, h);
@@ -464,6 +421,25 @@ static void drawHeadset(const Eye e[2], float dt) {
     xrFrameFinish(ok);
 }
 #endif
+
+/* the desktop's side-by-side view (drawStereo): the HUD as a panel 1.5 m in front of each eye. The headset has a layer of its own. */
+static void drawPanel(GLuint tex) {
+    float z = 1.5f, side = fminf(-eye->l, eye->r) * 0.9f;              /* never wider than the narrowest half of the view */
+    float hw = z * fminf(0.45f * screenW / screenH, side), hh = hw * screenH / screenW, dy = -hh * HUDH / screenH;
+    gfxMatrixMode(GL_PROJECTION); gfxLoadIdentity();
+    float n = 0.1f;
+    gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, 100);
+    gfxMatrixMode(GL_MODELVIEW); gfxLoadIdentity();
+    gfxTranslatef(-eye->x, 0, 0);
+    gfxSaveState();
+    flatState();
+    gfxEnable(GL_BLEND);
+    gfxBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);        /* drawn over transparent black: already multiplied by alpha */
+    gfxBindTexture(GL_TEXTURE_2D, tex);
+    texQuad(-hw, dy - hh, hw, dy + hh, -z);
+    gfxRestoreState();
+    gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
 
 /* side by side on the desktop; the headset will render each eye the same way into its own image */
 static void drawStereo(void) {

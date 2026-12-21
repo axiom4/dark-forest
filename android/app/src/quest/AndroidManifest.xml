@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Meta Quest: head tracking is required, and the OpenXR loader needs to find the runtime (as in Khronos hello_xr) -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
   <uses-feature android:name="oculus.software.handtracking" android:required="false" />
   <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="false" />
@@ -12,7 +12,7 @@
     <intent><action android:name="org.khronos.openxr.OpenXRRuntimeService" /></intent>
     <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
   </queries>
-  <application>
+  <application android:icon="@drawable/ic_quest" android:roundIcon="@drawable/ic_quest" tools:replace="android:icon,android:roundIcon">
     <meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s" />
     <activity android:name="org.libsdl.app.SDLActivity">
       <intent-filter>
