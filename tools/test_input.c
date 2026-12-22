@@ -50,6 +50,8 @@ int main(void) {
 #endif
     e = key(SDL_SCANCODE_3, 0);
     assert(inputAction(&e, 0) == IA_WEAPON2);
+    e.key.scancode = SDL_SCANCODE_4;
+    assert(inputAction(&e, 0) == IA_WEAPON3);
 
     e = padBtn(SDL_GAMEPAD_BUTTON_SOUTH);
     assert(inputAction(&e, 0) == IA_CONFIRM && inputAction(&e, 1) == IA_OK);

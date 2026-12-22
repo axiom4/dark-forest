@@ -8,7 +8,7 @@
 const char *saveDir = "";        /* prefix of the files (the test uses build/) */
 
 typedef struct {
-    int level, weapon, shotgun, mag1, mag2, horde, nmon;
+    int level, weapon, shotgun, mag1, mag2, defender, mag3, horde, nmon;
     float health, bullets, shells, levelTime, x, z, yaw, pitch;
     double playTime;
     struct { char c; float x, z, hp, rise, seen; } mon[MAXMON];
@@ -40,7 +40,7 @@ int saveGame(int slot, double playTime) {
     strftime(date, sizeof(date), "%d.%m %H:%M", localtime(&now));
     fprintf(f, "darkforest-save 1\nlevel %d\ndate %s\nhealth %g\ntime %.3f %g\n", level, date, health, playTime, levelTime);
     fprintf(f, "player %g %g %g %g\nammo %g %g %d %d\n", playerX, playerZ, playerYaw, pitch, bullets, shells, magAmmo[1], magAmmo[2]);
-    fprintf(f, "weapon %d %d\nhorde %d\n", curWeapon, owned[2], horde);
+    fprintf(f, "weapon %d %d\ndefender %d %d\nhorde %d\n", curWeapon, owned[2], owned[3], magAmmo[3], horde);
     for (int i = 0; i < nmon; i++) {
         const Mon *m = &mons[i];
         if (m->alive) fprintf(f, "mon %c %g %g %g %g %g\n", "EKDSRV"[m->type], m->x, m->z, m->hp, m->rise, m->seen);
@@ -68,6 +68,7 @@ static int readSnap(int slot, Snap *s) {
     if (!f) return 0;
     memset(s, 0, sizeof(*s));
     s->level = -1;
+    s->mag3 = MAG_DEFENDER;                      /* saves older than the Defender have no line for it */
     for (int i = 0; i < MAXDOOR; i++) s->door[i] = -1;
     int got = 0, end = 0, ok = fgets(line, sizeof(line), f) && !strncmp(line, "darkforest-save 1", 17);
     while (ok && !end && fgets(line, sizeof(line), f)) {
@@ -80,6 +81,7 @@ static int readSnap(int slot, Snap *s) {
         else if (sscanf(line, "player %f %f %f %f", &s->x, &s->z, &s->yaw, &s->pitch) == 4) got |= 8;
         else if (sscanf(line, "ammo %f %f %d %d", &s->bullets, &s->shells, &s->mag1, &s->mag2) == 4) got |= 16;
         else if (sscanf(line, "weapon %d %d", &s->weapon, &s->shotgun) == 2) got |= 32;
+        else if (sscanf(line, "defender %d %d", &s->defender, &s->mag3) == 2) ;
         else if (sscanf(line, "horde %d", &s->horde) == 1) got |= 64;
         else if (sscanf(line, "mon %c %f %f %f %f %f", &c, &a, &b, &hp, &rise, &seen) == 6) {
             ok = s->nmon < MAXMON && c && strchr("EKDSRV", c) && inMap(a, b) && hp > 0 && rise >= 0 && rise <= 1 && isfinite(seen);
@@ -98,8 +100,8 @@ static int readSnap(int slot, Snap *s) {
     fclose(f);
     return ok && end && got == 127 && s->level >= 0 && s->level < nlevels && s->health > 0 && s->health <= 100 &&
            inMap(s->x, s->z) && isfinite(s->yaw) && fabsf(s->pitch) <= 1.6f && s->playTime >= 0 && s->playTime < 1e9 && s->levelTime >= 0 && s->levelTime < 1e9 &&
-           s->bullets >= 0 && s->bullets <= 1e6 && s->shells >= 0 && s->shells <= 1e6 && s->mag1 >= 0 && s->mag1 <= MAG_PISTOL && s->mag2 >= 0 && s->mag2 <= MAG_SHOTGUN &&
-           s->weapon >= 0 && s->weapon <= 2 && (s->weapon < 2 || s->shotgun) && s->horde >= 0 && s->horde <= MAXWAVES;
+           s->bullets >= 0 && s->bullets <= 1e6 && s->shells >= 0 && s->shells <= 1e6 && s->mag1 >= 0 && s->mag1 <= MAG_PISTOL && s->mag2 >= 0 && s->mag2 <= MAG_SHOTGUN && s->mag3 >= 0 && s->mag3 <= MAG_DEFENDER &&
+           s->weapon >= 0 && s->weapon < NWEAPONS && (s->weapon != 2 || s->shotgun) && (s->weapon != 3 || s->defender) && s->horde >= 0 && s->horde <= MAXWAVES;
 }
 
 int loadGame(int slot, double *playTime) {
@@ -109,9 +111,9 @@ int loadGame(int slot, double *playTime) {
     resetLevel();                                /* the map as it starts, then what had changed */
     playerX = s.x; playerZ = s.z; playerYaw = s.yaw; pitch = s.pitch;
     health = s.health; bullets = s.bullets; shells = s.shells;
-    curWeapon = s.weapon; owned[2] = s.shotgun != 0;
+    curWeapon = s.weapon; owned[2] = s.shotgun != 0; owned[3] = s.defender != 0;
     resetPlayerMotion();                         /* body at the new place; clears horde and magazines */
-    magAmmo[1] = s.mag1; magAmmo[2] = s.mag2; horde = s.horde;
+    magAmmo[1] = s.mag1; magAmmo[2] = s.mag2; magAmmo[3] = s.mag3; horde = s.horde;
     levelTime = s.levelTime; *playTime = s.playTime;
     camY = groundH(playerX, playerZ) + 1.8f;
     nmon = 0;

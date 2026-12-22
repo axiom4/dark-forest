@@ -253,7 +253,7 @@ void drawPickups(void) {
 /* HUD — the 3D held weapon is in player.c                            */
 
 int vrReticle, vrDirect, vrNoCopy;
-static const char *wname[3] = {"AXE", "PISTOL", "SHOTGUN"};
+static const char *wname[NWEAPONS] = {"AXE", "PISTOL", "SHOTGUN", "DEFENDER"};
 
 void drawHUD(void) {
     gfxMatrixMode(GL_PROJECTION);
@@ -325,7 +325,7 @@ void drawHUD(void) {
 
     /* weapon selector */
     int wx = 330 + safeL;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < NWEAPONS; i++) {
         int len = (int)textW(2, wname[i]);
         if (i == curWeapon) gfxColor3f(0.30f, 0.60f, 0.45f);
         else gfxColor3f(0.16f, 0.18f, 0.17f);
@@ -346,8 +346,8 @@ void drawHUD(void) {
 
     /* total ammo on the right */
     gfxColor3f(0.70f, 0.68f, 0.60f);
-    text(screenW - safeR - 290, y, 3, "BULLETS");
-    text(screenW - safeR - 290, y + 26, 3, "SHELLS");
+    text(screenW - safeR - 170, y, 3, "BULLETS");
+    text(screenW - safeR - 170, y + 26, 3, "SHELLS");
     gfxColor3f(0.55f, 0.95f, 0.70f);
     snprintf(num, sizeof(num), "%d", (int)bullets); text(screenW - safeR - 90, y, 3, num);
     snprintf(num, sizeof(num), "%d", (int)shells);  text(screenW - safeR - 90, y + 26, 3, num);

@@ -537,8 +537,24 @@ void sfxReload(int weapon) {
         nBP(1300, 800, 3, 0.07f, 0.25f, 1.15f);
         nBP(1500, 1500, 4, 0.04f, 0.7f, 1.5f);                        /* sharp closing */
         tone(W_SINE, 180, 120, 0.06f, 0.35f, 1.5f);
+    } else if (weapon == 3) {   /* defender: one shell, 0.6s */
+        nBP(1100, 1600, 3, 0.05f, 0.18f, 0.25f);                     /* against the port */
+        nBP(1500, 900, 3, 0.09f, 0.28f, 0.34f);                      /* along the tube, on the spring */
+        nBP(3000, 3000, 7, 0.014f, 0.45f, 0.42f);                    /* the catch snaps behind it */
+        tone(W_SINE, 260, 190, 0.03f, 0.15f, 0.42f);
     }
     curTag++;                            /* later sounds do not carry the reload tag */
+    AU;
+}
+
+void sfxPump(void) {            /* the forend racked: back 0..0.12 s, forward 0.17..0.29 */
+    AL; here();
+    nBP(1500, 900, 3, 0.10f, 0.35f, 0.0f);                          /* the bars run back */
+    nBP(2300, 2300, 5, 0.03f, 0.75f, 0.11f);
+    tone(W_SINE, 210, 140, 0.05f, 0.3f, 0.11f);
+    nBP(1000, 1700, 3, 0.09f, 0.3f, 0.18f);                         /* and forward: the bolt locks */
+    nBP(2800, 2800, 5, 0.03f, 0.9f, 0.28f);
+    tone(W_SINE, 190, 120, 0.06f, 0.4f, 0.28f);
     AU;
 }
 

@@ -57,3 +57,4 @@ Exactly one start `P` is required; without a portal `x` the level cannot be fini
 | `a` | ammo |
 | `q` | pistol (gives ammo if already owned) |
 | `f` | shotgun (gives ammo if already owned) |
+| `w` | Winchester 1300 Defender (gives ammo if already owned) |

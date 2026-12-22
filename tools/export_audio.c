@@ -19,8 +19,8 @@ float groundH(float x, float z) { (void)x; (void)z; return 0; }
 int cellWall(int i, int j) { (void)i; (void)j; return 0; }
 int cellChar(int i, int j) { (void)i; (void)j; return '.'; }
 int losFree(float x0, float z0, float x1, float z1) { (void)x0; (void)z0; (void)x1; (void)z1; return 1; }
-void SDL_LockAudioDevice(SDL_AudioDeviceID d) { (void)d; }
-void SDL_UnlockAudioDevice(SDL_AudioDeviceID d) { (void)d; }
+bool SDL_LockAudioStream(SDL_AudioStream *d) { (void)d; return true; }
+bool SDL_UnlockAudioStream(SDL_AudioStream *d) { (void)d; return true; }
 
 static const char *outDir = "assets/audio";
 static int failed;
@@ -112,6 +112,8 @@ F(f_shotgun, sfxShotgun())
 F(f_dry_fire, sfxDryFire())
 F(f_reload_pistol, sfxReload(1))
 F(f_reload_shotgun, sfxReload(2))
+F(f_reload_defender, sfxReload(3))
+F(f_pump, sfxPump())
 F(f_switch, sfxSwitch())
 F(f_axe, sfxAxe())
 F(f_axe_hit, sfxAxeHit(X))
@@ -231,6 +233,7 @@ int main(int argc, char **argv) {
     loop("brook", LY_BROOK, 10, 0, setBrook);
     loop("cricket_0", LY_CRK0, 8, 0, setPlain);
     loop("cricket_1", LY_CRK1, 8, 0, setPlain);
+    SFX(reload_defender, 0.8f, 1, 0); SFX(pump, 0.6f, 1, 0);       /* last: the noise of the others stays as it was */
     printf("audio: written in %s\n", outDir);
     return failed;
 }

@@ -183,7 +183,7 @@ static void testDog(void) {
     /* no arm bone turns over between two frames of a weapon clip: in between, the weapon would spin */
     for (int c = 0; c < hq->nanim; c++) {
         const IqmAnim *an = &hq->anim[c];
-        if (strncmp(an->name, "axe_", 4) && strncmp(an->name, "pistol_", 7) && strncmp(an->name, "shotgun_", 8)) continue;
+        if (strncmp(an->name, "axe_", 4) && strncmp(an->name, "pistol_", 7) && strncmp(an->name, "shotgun_", 8) && strncmp(an->name, "defender_", 9)) continue;
         for (int f = 0; f + 1 < an->n; f++)
             for (int j = 0; j < hq->njoint; j++) {
                 const float *x = hq->frames + ((size_t)(an->first + f) * hq->njoint + j) * IQM_POSE, *y = x + hq->njoint * IQM_POSE;
@@ -209,6 +209,22 @@ static void testDog(void) {
             top = fmaxf(top, last);
         }
         if (top < part[k].min || last > 1.5f) { printf("%s %s: turns %.1f, ends at %.1f degrees\n", part[k].clip, part[k].bone, top, last); exit(1); }
+    }
+    /* the Defender's forend slides back and home, in the shot and in the reload */
+    for (int k = 0; k < 2; k++) {
+        int an = iqmAnim(hq, k ? "defender_reload" : "defender_fire"), jp = iqmJoint(hq, "w_barrels"), jw = iqmJoint(hq, "weapon");
+        assert(an >= 0);
+        float top = 0, d = 0;
+        for (int i = 0; i < hq->anim[an].n; i++) {
+            float hp[IQM_MAXJOINTS * IQM_POSE], p[3], w[3];
+            IqmMat hs[IQM_MAXJOINTS];
+            iqmSample(hq, an, i, 0, hp);
+            iqmSkin(hq, hp, hs);
+            iqmPoint(hs[jp], hq->joint[jp].head, p); iqmPoint(hs[jw], hq->joint[jw].head, w);
+            d = hypotf(hypotf(p[0] - w[0], p[1] - w[1]), p[2] - w[2]);
+            top = fmaxf(top, d);
+        }
+        if (fabsf(top - 0.075f) > 0.004f || d > 0.001f) { printf("defender forend: slides %.3f, ends at %.3f\n", top, d); exit(1); }
     }
     iqmFree(hq);
     g.pin = 0;
@@ -463,9 +479,10 @@ int main(void) {
             objFree(&o);
         }
         /* the weapons: src/player.c moves these parts by name */
-        static const char *weap[3][2] = {{"w_pistol", "frame grip cylinder hammer gate round trigger"},
-            {"w_shotgun", "receiver stock barrels forend rimL rimR shell"}, {"w_axe", "handle head"}};
-        for (int w = 0; w < 3; w++) {
+        static const char *weap[4][2] = {{"w_pistol", "frame grip cylinder hammer gate round trigger"},
+            {"w_shotgun", "receiver stock barrels forend rimL rimR shell"}, {"w_axe", "handle head"},
+            {"w_defender", "receiver trigger stock barrel forend shell"}};
+        for (int w = 0; w < 4; w++) {
             char path[96], names[96];
             snprintf(path, sizeof(path), "assets/models/weapons/%s.obj", weap[w][0]);
             snprintf(names, sizeof(names), "%s", weap[w][1]);

@@ -1,5 +1,5 @@
-"""The weapons as Blender objects: assets/models/weapons/weapons.blend and w_axe, w_pistol, w_shotgun
-(.obj + .mtl). One object per animated part: src/player.c moves them round fixed pivots, so keep the
+"""The weapons as Blender objects: assets/models/weapons/weapons.blend and w_axe, w_pistol, w_shotgun,
+w_defender (.obj + .mtl). One object per animated part: src/player.c moves them round fixed pivots, so keep the
 names ("<weapon>.<part>") and origins, and the sizes the hands are posed on.
 
 If weapons.blend exists it is only exported again, keeping what was edited by hand; --rebuild makes it
@@ -31,12 +31,13 @@ MATS = {  # base colours; rust and grain come from the gun_rust and old_wood tex
     "ccase": (0.27, 0.235, 0.21), "worn": (0.40, 0.40, 0.41), "wornwood": (0.42, 0.29, 0.18), "gilt": (0.62, 0.50, 0.30),
     # 0.5 = the colour of the texture as it is; the others are multiplied by twice the texture (gen_hd_textures.py)
     "asteel": (0.50, 0.50, 0.50), "awood": (0.30, 0.195, 0.125), "acut": (0.52, 0.37, 0.25), "aring": (0.07, 0.07, 0.08),
-    "aend": (0.62, 0.46, 0.31), "gblue": (0.082, 0.086, 0.098), "gworn": (0.25, 0.25, 0.26), "gwood": (0.27, 0.145, 0.080), "gwoodworn": (0.42, 0.24, 0.135),
+    "aend": (0.62, 0.46, 0.31), "gblue": (0.082, 0.086, 0.098), "gworn": (0.25, 0.25, 0.26), "gwood": (0.27, 0.145, 0.080), "gwoodworn": (0.42, 0.24, 0.135), "poly": (0.052, 0.053, 0.056),
 }
 WORN = {"csteel": "worn", "cblue": "worn", "cdark": "worn", "ccase": "worn", "cwood": "wornwood", "gblue": "gworn", "gwood": "gwoodworn"}   # rubbed bright
 PARTS = {"w_pistol": ["frame", "grip", "cylinder", "hammer", "gate", "round", "trigger"],
          "w_shotgun": ["receiver", "triggerF", "triggerR", "stock", "barrels", "forend", "rimL", "rimR", "shell"],
-         "w_axe": ["handle", "head"]}
+         "w_axe": ["handle", "head"],
+         "w_defender": ["receiver", "trigger", "stock", "barrel", "forend", "shell"]}
 
 
 def V(x, y, z):
@@ -55,7 +56,7 @@ def material(name):
         m.use_nodes = True
         b = m.node_tree.nodes["Principled BSDF"]
         b.inputs["Base Color"].default_value = (*MATS[name], 1)
-        wood = name in ("cwood", "wornwood", "leather", "red", "blood", "hole")
+        wood = name in ("cwood", "wornwood", "leather", "red", "blood", "hole", "poly")
         b.inputs["Metallic"].default_value = 0.0 if wood else 0.85
         b.inputs["Roughness"].default_value = 0.6 if wood else 0.4
     return m
@@ -209,7 +210,7 @@ def part(weapon, name, pieces):
         p.use_smooth = True
     out.set_sharp_from_angle(angle=math.radians(38))
     ob = bpy.data.objects.new(f"{weapon}.{name}", out)
-    ob.location.x = list(PARTS).index(weapon) * 0.4           # the three side by side in the file
+    ob.location.x = list(PARTS).index(weapon) * 0.4           # side by side in the file
     bpy.context.scene.collection.objects.link(ob)
     return ob
 
@@ -424,8 +425,7 @@ def shotgun():
     r.append(loft("gblue", guard, [(0.0058, 0.0018, 0.6)] * len(guard), 12))                       # flat guard and tang
     part("w_shotgun", "receiver", r)
     for n in "FR":                       # front and rear trigger: curved blades, pivot at the origin (the game puts them at y 0.025, z -0.002 and 0.030: a gloved finger fits between)
-        part("w_shotgun", "trigger" + n, [loft("gworn", [(0, 0.004, 0), (0, -0.009, -0.003), (0, -0.017, -0.001), (0, -0.023, 0.005)],
-                                               [(0.0022, 0.0030, 0.7), (0.0020, 0.0024, 0.7), (0.0019, 0.0022, 0.7), (0.0016, 0.0018, 0.7)], 10)])
+        part("w_shotgun", "trigger" + n, [blade(0.0022)])
 
     secs = [(0.062, 0.056, 0.026, 0.032, 0.5), (0.075, 0.053, 0.020, 0.027, 0.7), (0.10, 0.049, 0.0165, 0.0225, 0.85),
             (0.13, 0.045, 0.0175, 0.026, 0.8), (0.18, 0.036, 0.020, 0.036, 0.75), (0.26, 0.024, 0.0215, 0.046, 0.7),
@@ -486,13 +486,105 @@ def shotgun():
                             (-0.078, 0.0)], 24, (s * 0.019, 0.07, 0)),
             lathe("cdark", [(-0.0714, 0.0), (-0.0714, 0.0030), (-0.072, 0.0034), (-0.072, 0.0)], 14, (s * 0.019, 0.07, 0))])
 
-    part("w_shotgun", "shell", [                                 # 12 gauge: paper case, star crimp, brass head
+    part("w_shotgun", "shell", shell12())
+
+
+def blade(half):
+    """a trigger, pivot at the origin: hollow to the front, the tip towards the muzzle"""
+    pts = [(0.004, -0.0030, 0.0032), (-0.004, -0.0016, 0.0028), (-0.010, -0.0012, 0.0024), (-0.015, -0.0024, 0.0022), (-0.020, -0.0048, 0.0020), (-0.0235, -0.0080, 0.0015)]
+    return loft("gworn", [(0, y, z) for y, z, _ in pts], [(half * (1 - 0.06 * k), t, 0.7) for k, (_, _, t) in enumerate(pts)], 12)
+
+
+def shell12():
+    """12 gauge: paper case, star crimp, brass head"""
+    return ([
         lathe("red", [(0.0, 0.0), (0.0, 0.0105), (-0.057, 0.0105), (-0.060, 0.0092), (-0.0585, 0.0)], 28),
         bevel(lathe("brass", [(0.008, 0.0), (0.008, 0.0123), (0.0062, 0.0123), (0.0062, 0.0112), (-0.004, 0.0112),
                               (-0.004, 0.0)], 28), 0.0004, 1),
         lathe("cdark", [(0.0079, 0.0), (0.0079, 0.003), (0.0086, 0.0024), (0.0086, 0.0)], 14)]
         + [box("hole", (0.0046 * math.cos(a), 0.0046 * math.sin(a), -0.0592), (0.0006, 0.0006, 0.0005))
            for a in (k * math.tau / 6 for k in range(6))])
+
+
+# ---------------------------------------------------------------- defender ----
+
+def defender():
+    """Winchester 1300 Defender, 12 gauge pump: 18" barrel, eight-round tube nearly to the muzzle, walnut stock and
+    ribbed forend. Barrel axis y = 0.076, magazine y = 0.047. The wrist of the stock, the trigger and the butt are where the
+    double's are, so the right hand holds both alike (HELD, gen_hero_grips.py); the forend has its thickness too"""
+    yb, ym = 0.076, 0.047
+    body = plate("gblue", [(-0.122, 0.0315), (-0.030, 0.0300), (0.040, 0.0300), (0.0640, 0.0330), (0.0690, 0.0600), (0.0650, 0.0770),
+                           (0.0480, 0.0868), (0.0180, 0.0930), (-0.0050, 0.0945), (-0.116, 0.0945), (-0.122, 0.0900)], 0.0185)
+    body = bevel(body, 0.0055, 4)
+    cut(body, box("hole", (0.0165, yb + 0.001, -0.066), (0.0060, 0.0105, 0.0370)),              # ejection port, on the right
+        box("hole", (0, 0.029, -0.066), (0.0125, 0.0100, 0.0400)))                               # loading port, underneath
+    r = [body]
+    r.append(box("gworn", (0, 0.0395, -0.066), (0.0120, 0.0012, 0.0390)))                        # shell lifter
+    r.append(bevel(lathe("gworn", [(-0.100, 0.0), (-0.100, 0.0100), (-0.032, 0.0100), (-0.032, 0.0)], 28, (0.0045, yb, 0)), 0.0008))   # the bolt in its port
+    r.append(box("cdark", (0.0140, yb + 0.0035, -0.088), (0.0010, 0.0026, 0.0105)))              # extractor
+    r.append(lathe("gblue", [(-0.119, 0.0), (-0.119, 0.0150), (-0.1275, 0.0150), (-0.1290, 0.0138), (-0.1290, 0.0)], 32, (0, ym, 0)))
+    for s in (-1, 1):
+        for z, y in ((0.012, 0.0375), (0.044, 0.0375)):                                          # the pins of the trigger group
+            r.append(lathe("gworn", [(0.0, 0.0), (0.0, 0.0024), (0.0005, 0.0020), (0.0005, 0.0)], 14))
+            r[-1].data.transform(Matrix.Translation(to_bl((s * 0.0184, y, z))) @ Matrix.Rotation(-s * math.pi / 2, 4, "Z"))
+        r.append(box("gworn", (s * 0.01855, 0.066, 0.020), (0.0001, 0.0007, 0.024)))             # roll-marked name and line
+        r.append(box("gworn", (s * 0.01855, 0.0625, 0.020), (0.0001, 0.0003, 0.024)))
+    guard = [(0, 0.027, -0.020), (0, 0.010, -0.019), (0, -0.002, -0.009), (0, -0.006, 0.012), (0, -0.006, 0.030), (0, -0.002, 0.046),
+             (0, 0.010, 0.057), (0, 0.0235, 0.064), (0, 0.030, 0.070)]
+    r.append(loft("poly", guard, [(0.0066, 0.0022, 0.6)] * len(guard), 14))
+    r.append(bevel(box("poly", (0, 0.0285, 0.022), (0.0130, 0.0035, 0.044)), 0.0015))            # trigger housing
+    r.append(rod("gworn", [(-0.0120, 0.0215, -0.0135), (0.0120, 0.0215, -0.0135)], 0.0034, 14))  # cross-bolt safety
+    part("w_defender", "receiver", r)
+
+    part("w_defender", "trigger", [blade(0.0030)])
+
+    secs = [(0.045, 0.0560, 0.0165, 0.0225, 0.5), (0.0635, 0.0555, 0.0183, 0.0245, 0.5), (0.078, 0.053, 0.0185, 0.0250, 0.7), (0.10, 0.049, 0.0165, 0.0225, 0.85),
+            (0.13, 0.045, 0.0175, 0.026, 0.8), (0.18, 0.036, 0.0195, 0.036, 0.75), (0.26, 0.024, 0.0205, 0.046, 0.7),
+            (0.33, 0.014, 0.0210, 0.053, 0.65), (0.338, 0.013, 0.0210, 0.0535, 0.6)]
+    st = [loft("gwood", [(0, cy, z) for z, cy, _, _, _ in secs], [(hw, hh, e) for _, _, hw, hh, e in secs], 40)]
+    pad = [(0.322, 0.0190), (0.338, 0.0202), (0.341, 0.0202), (0.341, 0.0214), (0.346, 0.0214), (0.346, 0.0200), (0.3485, 0.0200), (0.3485, 0.0214),
+           (0.3535, 0.0214), (0.3535, 0.0200), (0.356, 0.0200), (0.356, 0.0214), (0.3600, 0.0212), (0.3625, 0.0190)]       # ventilated rubber pad
+    st.append(loft("cdark", [(0, 0.0120, z) for z, _ in pad], [(w, w + 0.0325, 0.6) for _, w in pad], 40))
+
+    def side(u, v, s):
+        """a point of the pistol grip's side: u along, v across"""
+        i = min(int(2 + u * 2), 3)
+        a = 2 + u * 2 - i
+        z, cy, hw, hh, e = [secs[i][k] + (secs[i + 1][k] - secs[i][k]) * a for k in range(5)]
+        ang = (v - 0.5) * 1.8
+        return V(s * abs(math.cos(ang)) ** e * hw, cy - math.copysign(abs(math.sin(ang)) ** e, ang) * hh, z)
+    for s in (-1, 1):
+        st.append(chequer(lambda u, v: side(u, v, s), 12, 12))
+    st.append(rod("cdark", [(0, -0.0235, 0.297), (0, -0.0330, 0.297)], 0.0035, 12))               # sling stud
+    part("w_defender", "stock", st)
+
+    b = [lathe("gblue", [(-0.115, 0.0), (-0.115, 0.0148), (-0.150, 0.0146), (-0.190, 0.0128), (-0.300, 0.0114), (-0.5870, 0.0108),
+                         (-0.5890, 0.0106), (-0.5900, 0.0098), (-0.5900, 0.0093), (-0.550, 0.0092, "hole"), (-0.550, 0.0, "hole")], 40, (0, yb, 0)),
+         lathe("gblue", [(-0.120, 0.0), (-0.120, 0.0132), (-0.546, 0.0132), (-0.546, 0.0146), (-0.566, 0.0146), (-0.570, 0.0136),
+                         (-0.572, 0.0080), (-0.572, 0.0)], 36, (0, ym, 0))]                       # magazine tube and its cap
+    for k in range(18):                                                                          # knurled cap
+        a = k * math.tau / 18
+        b.append(box("gblue", (math.cos(a) * 0.0146, ym + math.sin(a) * 0.0146, -0.556), (0.0008, 0.0008, 0.008)))
+    b.append(bevel(plate("gblue", [(-0.541, ym + 0.010), (-0.529, ym + 0.010), (-0.529, yb - 0.004), (-0.541, yb - 0.004)], 0.0065), 0.0015))   # barrel ring
+    b.append(lathe("gblue", [(-0.543, 0.0132), (-0.543, 0.0152), (-0.527, 0.0152), (-0.527, 0.0132)], 32, (0, ym, 0)))
+    b.append(lathe("brass", [(-0.0035, 0.0), (-0.0035, 0.0012), (-0.0015, 0.0021), (0.0015, 0.0021), (0.0035, 0.0012),
+                             (0.0035, 0.0)], 14, (0, yb + 0.0125, -0.578)))                       # bead
+    part("w_defender", "barrel", b)
+
+    # the forend at rest, forward; pumped it comes 7.5 cm back (gen_hero_actions.py)
+    fz, fr = [-0.375, -0.371], [(0.0195, 0.0160, 0.75), (0.0230, 0.0190, 0.75)]
+    for k in range(11):                                                                          # the ribs
+        z = -0.366 + k * 0.0137
+        fz += [z, z + 0.0085, z + 0.0095, z + 0.0120]
+        fr += [(0.0252, 0.0205, 0.72)] * 2 + [(0.0234, 0.0189, 0.72)] * 2
+    fz += [-0.214, -0.208, -0.205]
+    fr += [(0.0252, 0.0205, 0.70), (0.0245, 0.0200, 0.70), (0.0215, 0.0170, 0.70)]
+    fo = [loft("gwood", [(0, 0.0445, z) for z in fz], fr, 40)]
+    for s in (-1, 1):                                                                            # action bars, into the receiver
+        fo.append(box("gblue", (s * 0.0152, ym, -0.155), (0.0010, 0.0040, 0.060)))
+    part("w_defender", "forend", fo)
+
+    part("w_defender", "shell", shell12())
 
 
 # --------------------------------------------------------------------- axe ----
@@ -608,7 +700,7 @@ def export(weapon):
         f.write("".join("newmtl %s\nKd %.3f %.3f %.3f\n\n" % (m, *c) for m, c in MATS.items()))
 
 
-MAKE = {"w_pistol": pistol, "w_shotgun": shotgun, "w_axe": axe}
+MAKE = {"w_pistol": pistol, "w_shotgun": shotgun, "w_axe": axe, "w_defender": defender}
 only = sys.argv[sys.argv.index("--rebuild") + 1:] if "--rebuild" in sys.argv else []
 if os.path.exists(BLEND) and ("--rebuild" not in sys.argv or only):
     bpy.ops.wm.open_mainfile(filepath=BLEND)

@@ -67,3 +67,6 @@ Kd 0.270 0.145 0.080
 newmtl gwoodworn
 Kd 0.420 0.240 0.135
 
+newmtl poly
+Kd 0.052 0.053 0.056
+

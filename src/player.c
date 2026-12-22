@@ -127,7 +127,7 @@ static void limb(const char *part, P3 a, P3 b, P3 x, P3 top) {
     gfxPushMatrix();
     gfxMultMatrixf(m);
     gfxTranslatef(-top.x, -top.y, -top.z);
-    modelPart(weaponModel(3), part);
+    modelPart(weaponModel(NWEAPONS), part);
     gfxPopMatrix();
 }
 
@@ -304,6 +304,27 @@ static void shotgun(int held, int shellsIn) {
     gfxPopMatrix();
 }
 
+/* Winchester 1300 Defender. The forend slides on the bone of the double's barrels */
+static void defender(int held) {
+    Model *m = weaponModel(3);
+    oldSteel(0.16f, 18);
+    worldShaderDetail(texGet("gun_blue"), 6);
+    worldShaderEnv(0.35f);                                        /* matte */
+    modelPart(m, "receiver");
+    modelPart(m, "barrel");
+    partPush(held, WP_TRIGGER); gfxTranslatef(0, 0.025f, 0.030f);
+    modelPart(m, "trigger"); gfxPopMatrix();
+    worldShaderDetail(texGet("walnut"), 4.5f);
+    worldShaderEnv(0.25f);
+    woodAlongZ(1);
+    modelPart(m, "stock");
+    partPush(held, WP_BARRELS); modelPart(m, "forend"); gfxPopMatrix();
+    woodAlongZ(0);
+    worldShaderDetail(0, 0);
+    metalSpec();
+    worldShaderEnv(0);
+}
+
 static void axe(void) {
     Model *m = weaponModel(0);
     oldSteel(0.22f, 26);
@@ -346,6 +367,7 @@ void drawWeaponPickup(int w, float x, float y, float z, float t) {
     gfxScalef(1.5f, 1.5f, 1.5f);
     if (w == 1) { gfxTranslatef(0, 0, 0.09f); pistol(0, 0); }
     else if (w == 2) { gfxTranslatef(0, -0.05f, 0.3f); shotgun(0, 0); }
+    else if (w == 3) { gfxTranslatef(0, -0.05f, 0.1f); defender(0); }
     else { gfxTranslatef(0, -0.2f, 0.1f); axe(); }
     gfxPopMatrix();
     worldShaderEnd();
@@ -371,6 +393,10 @@ static void weaponAnim(void) {
         cartridge("round", WP_SHELLL);
         if (fired > 0) cartridge("round", WP_SPENTL);
         if (fired > 1) cartridge("round", WP_SPENTR);
+    } else if (curWeapon == 3) {
+        defender(1);
+        cartridge("shell", WP_SHELLL); cartridge("shell", WP_SPENTL);
+        flash(0, 0.076f, -0.63f, 0.14f);
     } else {
         shotgun(1, wState == WS_RELOAD && (weaponT < 0.35f || weaponT >= 1.02f) ? 2 : magAmmo[2] < 2 ? magAmmo[2] : 2);      /* the times of shotgun_reload (gen_hero_actions.py) */
         cartridge("shell", WP_SHELLL); cartridge("shell", WP_SHELLR);
@@ -416,7 +442,7 @@ static void gaitPose(void) {
     gp.lean = gp.push + 3 * fmaxf(-1, fminf(1, v)) + 6 * gp.run + gp.climb * DEG * 0.5f;
     gp.lean = fmaxf(-10, fminf(20, gp.lean)) + 3.0f * a * cosf(2 * bobT) + 0.6f * breathe;   /* step beyond the limit: downhill the torso does not lock */
     gp.roll = fmaxf(-8, fminf(8, gp.side + gp.bank * DEG * 0.3f)) - 5.0f * a * n;      /* towards the supporting leg */
-    gp.both += ((curWeapon == 2 ? (1 - gp.run) * (1 - weaponDown()) : 0) - gp.both) * k;
+    gp.both += ((curWeapon >= 2 ? (1 - gp.run) * (1 - weaponDown()) : 0) - gp.both) * k;
     gp.twist = 15 * a * c * (1 - 0.75f * gp.both);              /* both hands on an aimed gun: the shoulders stay square to it */
     gp.hipTwist = -6 * a * c;
     gp.hipRoll = gp.bank * DEG * 0.3f - 3 * a * n;
@@ -541,7 +567,7 @@ static struct {
     int upper[2], thigh[2], shin[2], foot[2];  /* upper: [0] right [1] left, as shoulderE; the legs: [0] left, as lg */
     int flags[256], arm[256];                  /* arm: 1 right, 2 left: the meshes of the arm drawn in first person */
     int fore[2], hand[2], finger[2][4][3], thumb[2][3], grip[NHANDS];
-    int weapon, wpart[NWP], wclip[3][8], mauled, punch, fall, rise, land;             /* the bone the weapon hangs on; per weapon: hold, down, fire (swing), reload, run, walk, limp, jump; the fight under the dog and the left arm's blow in it (gen_dog_fight.py), the knockdown, the getting up, the hard landing (gen_hero_actions.py) */
+    int weapon, wpart[NWP], wclip[NWEAPONS][8], mauled, punch, fall, rise, land;             /* the bone the weapon hangs on; per weapon: hold, down, fire (swing), reload, run, walk, limp, jump; the fight under the dog and the left arm's blow in it (gen_dog_fight.py), the knockdown, the getting up, the hard landing (gen_hero_actions.py) */
     float rgb[256][3];
     GLuint tex[256];                           /* 0: only the colour */
     float *pos, *nrm;
@@ -601,8 +627,8 @@ static int heroLoad(void) {
     }
     hero.weapon = iqmJoint(q, "weapon");
     for (int k = 0; k < NWP; k++) hero.wpart[k] = iqmJoint(q, WPNAME[k]);
-    static const char *wn[3] = {"axe", "pistol", "shotgun"}, *sn[8] = {"hold", "down", "fire", "reload", "run", "walk", "limp", "jump"};
-    for (int w = 0; w < 3; w++)
+    static const char *wn[NWEAPONS] = {"axe", "pistol", "shotgun", "defender"}, *sn[8] = {"hold", "down", "fire", "reload", "run", "walk", "limp", "jump"};
+    for (int w = 0; w < NWEAPONS; w++)
         for (int k = 0; k < 8; k++) {
             char n[32];
             snprintf(n, sizeof n, "%s_%s", wn[w], w == 0 && k == 2 ? "swing" : sn[k]);
@@ -859,13 +885,18 @@ int heroFall(int up, float t, float amount, float *drop, float *tilt) {
 #define ARM_DOWN 0.4f                                       /* radians: how far the arms follow the view down; further, the hands end up under the shoulders, against the chest */
 /* the weapon clip of this moment, posed (skin) */
 static int clipSkin(IqmMat *skin, float down) {
-    if (!heroLoad() || hero.weapon < 0 || curWeapon < 0 || curWeapon > 2) return 0;
+    if (!heroLoad() || hero.weapon < 0 || curWeapon < 0 || curWeapon >= NWEAPONS) return 0;
     const int *c = hero.wclip[curWeapon];
     const Iqm *q = hero.q;
     int clip = c[0];
     float frame = levelTime * 30;
     if (down > 0.001f) { clip = c[1]; frame = down * (float)(q->anim[c[1]].n - 1); }
     else if (wState == WS_FIRE || wState == WS_SWING) { clip = c[2]; frame = weaponT * 60; }   /* the fire and swing clips are keyed at 60 fps */
+    else if (wState == WS_RELOAD && curWeapon == 3) {            /* its four pieces lie one after the other in the clip */
+        clip = c[3]; frame = weaponT;
+        for (int k = 0; k < loadPart; k++) frame += LOAD_T[k];
+        frame *= 30;
+    }
     else if (wState == WS_RELOAD && c[3] >= 0) { clip = c[3]; frame = weaponT / (curWeapon == 1 ? RELOAD_PISTOL : RELOAD_SHOTGUN) * (float)(q->anim[c[3]].n - 1); }
     if (clip < 0) return 0;
     float pose[IQM_MAXJOINTS * IQM_POSE];
@@ -912,7 +943,7 @@ static int clipSkin(IqmMat *skin, float down) {
 }
 
 /* the clip's left arm is the one to draw: the axe and the Colt are one-handed, the body's own arm swings beside them */
-static int clipLeft(void) { return (curWeapon == 2 || (curWeapon == 1 && wState == WS_RELOAD)) && !leftOwn; }
+static int clipLeft(void) { return (curWeapon >= 2 || (curWeapon == 1 && wState == WS_RELOAD)) && !leftOwn; }
 
 /* 0..1 how much of it is the clip's: around a reload of the Colt and as the shotgun comes and goes it passes from the
  * body's swinging arm to the clip's and back. */
@@ -1166,7 +1197,7 @@ static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float mov
     glMat(skin[hero.hips]);
     gfxPopMatrix();
 
-    float shrug = curWeapon == 2 ? 15 * (1 - gp.run) * (1 - ss(0, 1, weaponDown())) : 0;
+    float shrug = curWeapon >= 2 ? 15 * (1 - gp.run) * (1 - ss(0, 1, weaponDown())) : 0;
     if (shrug > 0.1f) {                                         /* the shotgun shouldered: the right shoulder comes up to the stock, as a shooter's does */
         int c = q->joint[hero.upper[0]].parent;
         const float *h = q->joint[c].head;

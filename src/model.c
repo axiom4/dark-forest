@@ -339,12 +339,12 @@ static void partDraw(MPart *p) {
 }
 
 Model *weaponModel(int w) {
-    static Model wm[4];
-    static int ready[4];
-    if (w < 0 || w > 3) return 0;
+    static Model wm[NWEAPONS + 1];
+    static int ready[NWEAPONS + 1];
+    if (w < 0 || w > NWEAPONS) return 0;
     if (!ready[w]) {
         ready[w] = 1;
-        static const char *names[4] = {"weapons/w_axe", "weapons/w_pistol", "weapons/w_shotgun", "player/hero"};
+        static const char *names[NWEAPONS + 1] = {"weapons/w_axe", "weapons/w_pistol", "weapons/w_shotgun", "weapons/w_defender", "player/hero"};
         char path[160];
         snprintf(path, sizeof(path), "assets/models/%s.obj", names[w]);
         Model *m = modelParse(path, 1);
@@ -1577,7 +1577,7 @@ void modelWarm(void) {
         for (int i = 0; i < nPieces[t]; i++) if (pieceTab[t][i].shin.ntri) partBuild(&pieceTab[t][i].shin);
         monRig(t);
     }
-    for (int w = 0; w < 4; w++) {
+    for (int w = 0; w <= NWEAPONS; w++) {
         Model *md = weaponModel(w);
         for (int k = 0; md && k < md->nparts; k++) if (md->parts[k].ntri) partBuild(&md->parts[k]);
     }

@@ -642,11 +642,12 @@ void sfxReloadStop(void) {
 void sfxReload(int weapon) {
     AL; here();
     reloadTag = ++curTag;                /* in the head: the tag only serves to find them again */
-    snd(weapon == 1 ? "reload_pistol" : "reload_shotgun", 1);
+    snd(weapon == 1 ? "reload_pistol" : weapon == 2 ? "reload_shotgun" : "reload_defender", 1);
     curTag++;                            /* later sounds do not carry the reload tag */
     AU;
 }
 
+void sfxPump(void) { AL; here(); snd("pump", 1); AU; }            /* the forend racked: back, forward */
 void sfxSwitch(void) { AL; here(); snd("switch", 1); AU; }       /* drawing a weapon: cloth rustle + metal */
 void sfxAxe(void) { AL; here(); snd("axe", 1); AU; }             /* swing: rising whoosh */
 

@@ -796,12 +796,12 @@ int main(int argc, char **argv) {
             case IA_RELOAD: if (state == ST_PLAY) reloadWeapon(); else if (state == ST_DEAD || state == ST_WIN) restartRun(); break;
             case IA_CONFIRM: if (state == ST_DEAD || state == ST_WIN) restartRun(); break;
             case IA_GUIDE: if (state == ST_PLAY) showGuide = !showGuide; break;
-            case IA_WEAPON0: case IA_WEAPON1: case IA_WEAPON2: requestWeapon(ia - IA_WEAPON0); break;
+            case IA_WEAPON0: case IA_WEAPON1: case IA_WEAPON2: case IA_WEAPON3: requestWeapon(ia - IA_WEAPON0); break;
             case IA_FIRE: if (state == ST_PLAY) fireWeapon(); else if (state == ST_DEAD || state == ST_WIN) restartRun(); break;
             case IA_NEXT: case IA_PREV:
                 if (state == ST_PLAY) {
-                    int w = curWeapon, d = ia == IA_NEXT ? 1 : 2;      /* 2 = back, round 3 */
-                    do w = (w + d) % 3; while (!owned[w]);
+                    int w = curWeapon, d = ia == IA_NEXT ? 1 : NWEAPONS - 1;      /* all but one forward = one back */
+                    do w = (w + d) % NWEAPONS; while (!owned[w]);
                     requestWeapon(w);
                 }
                 break;

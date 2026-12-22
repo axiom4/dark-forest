@@ -29,6 +29,9 @@ int main(void) {
     assert(loadLevels() == files);                       /* none discarded */
     for (level = 0; level < nlevels; level++) {
         resetLevel();
+        const Pickup *w = &picks[npick - 1];            /* the Defender: on every map, last (saves), near the start, nothing on it */
+        assert(w->type == 4 && hypotf(w->x - playerX, w->z - playerZ) < 13);
+        for (int i = 0; i < nprop; i++) assert(!props[i].r || hypotf(props[i].x - w->x, props[i].z - w->z) > props[i].r + 0.5f);
         int total = soulsLeft();                        /* must not change when a horde comes out */
         for (const char *w; (w = levelWave(level, horde)); horde++) {
             for (int i = 0; i < nmon; i++) total -= mons[i].alive, mons[i].alive = 0;

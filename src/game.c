@@ -42,7 +42,10 @@ static int shootGrab(float dx, float dz, float slope, float dist, int dmg);
 
 int wState, nextWeapon, shotSerial;
 float weaponT;
-int magAmmo[3] = {0, MAG_PISTOL, MAG_SHOTGUN};
+int magAmmo[NWEAPONS] = {0, MAG_PISTOL, MAG_SHOTGUN, MAG_DEFENDER};
+int loadPart;
+const float LOAD_T[4] = {0.4f, 0.6f, 0.8f, 0.4f};
+static int loadShot;              /* trigger pressed while loading: finish this shell, then fire */
 float viewKick, viewRoll, shake, stamina = 1, speedNow, limpDip;
 int sprinting;
 
@@ -227,10 +230,10 @@ static void impact(Mon *m, int wall) {
 
 static void setW(int s) { wState = s; weaponT = 0; }
 
-int owned[3] = {1, 1, 0};
+int owned[NWEAPONS] = {1, 1};
 
 void requestWeapon(int w) {
-    if (w < 0 || w > 2 || !owned[w] || state != ST_PLAY || downT > 0) return;   /* on the ground the hands are on the dog */
+    if (w < 0 || w >= NWEAPONS || !owned[w] || state != ST_PLAY || downT > 0) return;   /* on the ground the hands are on the dog */
     /* during a switch or swing it is queued (also to go back to the current weapon) */
     if (wState == WS_DOWN || wState == WS_UP || wState == WS_SWING) { nextWeapon = w; return; }
     if (w == curWeapon) return;
@@ -238,15 +241,32 @@ void requestWeapon(int w) {
     setW(WS_DOWN);                                    /* cancels the reload too */
 }
 
-/* magazine size, reserve and reload time of the firearms (1 pistol, 2 shotgun) */
-static int capOf(int w) { return w == 1 ? MAG_PISTOL : MAG_SHOTGUN; }
+/* magazine size, reserve and reload time of the firearms (1 pistol, 2 shotgun, 3 defender) */
+static int capOf(int w) { return w == 1 ? MAG_PISTOL : w == 2 ? MAG_SHOTGUN : MAG_DEFENDER; }
 static float *resOf(int w) { return w == 1 ? &bullets : &shells; }
 
 void reloadWeapon(void) {
     if (wState != WS_READY || curWeapon == 0 || downT > 0) return;
     if (magAmmo[curWeapon] >= capOf(curWeapon) || *resOf(curWeapon) <= 0) return;
     setW(WS_RELOAD);
-    sfxReload(curWeapon);
+    if (curWeapon == 3) loadPart = loadShot = 0;     /* its sounds come shell by shell (loadShells) */
+    else sfxReload(curWeapon);
+}
+
+/* the Defender is loaded one shell at a time: each counts once it is in, and the trigger stops the loading */
+static void loadShells(float dt) {
+    if (loadPart == 2 && weaponT - dt < 0.24f && weaponT >= 0.24f) sfxPump();
+    if (weaponT < LOAD_T[loadPart]) return;
+    weaponT = 0;
+    if (loadPart == 3) {
+        setW(WS_READY);
+        if (loadShot) fireWeapon();
+        return;
+    }
+    if (loadPart == 1 && magAmmo[3] == 0) { loadPart = 2; return; }     /* empty chamber: the first shell is racked in, the tube then takes 8 more */
+    if (loadPart) { magAmmo[3]++; shells--; }
+    loadPart = magAmmo[3] == 0 || (magAmmo[3] < MAG_DEFENDER && shells >= 1 && !loadShot) ? 1 : 3;
+    if (loadPart == 1) sfxReload(3);
 }
 
 Mon *heldDog(void) {
@@ -285,6 +305,7 @@ static void shove(void) {
 
 void fireWeapon(void) {
     if (downT > 0) { shove(); return; }
+    if (wState == WS_RELOAD && curWeapon == 3) loadShot = 1;
     if (wState != WS_READY || sprinting) return;
     float fx = -sinf(playerYaw), fz = -cosf(playerYaw);
 
@@ -296,7 +317,8 @@ void fireWeapon(void) {
     if (cfg.god) magAmmo[curWeapon] = capOf(curWeapon);   /* never empties */
     if (magAmmo[curWeapon] <= 0) {                   /* dry fire: click, then reload */
         sfxDryFire();
-        setW(WS_FIRE);
+        if (curWeapon == 3) reloadWeapon();          /* its fire clip racks the forend: not on a click */
+        else setW(WS_FIRE);
         return;
     }
     magAmmo[curWeapon] -= !cfg.god;
@@ -319,7 +341,7 @@ void fireWeapon(void) {
         if (shootGrab(-sinf(a), -cosf(a), tanf(e), hypotf(rayHX - playerX, rayHZ - playerZ), 12)) m = 0, wall = 0;   /* the hand is closer */
         if (m) damageMon(m, hard ? 16 : 12);
         impact(m, wall);
-    } else {                                    /* SHOTGUN: 7 pellets */
+    } else {                                    /* SHOTGUN, DEFENDER: 7 pellets */
         flashT = 0.08f; sfxShotgun(); inputRumble(0.9f, 160);
         viewKick += 0.09f; shake += 0.22f;
         bodyPush(&playerBody, -fx * 96, -fz * 96);      /* the recoil pushes you back */
@@ -338,7 +360,8 @@ static void updateWeapon(float dt) {
     weaponT += dt;
     switch (wState) {
     case WS_FIRE: {
-        float rate = curWeapon == 1 ? 0.28f : 0.42f;
+        float rate = curWeapon == 1 ? 0.28f : curWeapon == 2 ? 0.42f : FIRE_DEFENDER;
+        if (curWeapon == 3 && weaponT - dt < 0.27f && weaponT >= 0.27f) sfxPump();
         if (weaponT >= rate) {
             setW(WS_READY);
             /* empty magazine: automatic reload if you have ammo */
@@ -381,6 +404,7 @@ static void updateWeapon(float dt) {
         if (weaponT >= SWING_TIME) setW(nextWeapon != curWeapon ? WS_DOWN : WS_READY);   /* switch requested during the swing */
         break;
     case WS_RELOAD: {
+        if (curWeapon == 3) { loadShells(dt); break; }
         float dur = curWeapon == 1 ? RELOAD_PISTOL : RELOAD_SHOTGUN;
         if (weaponT >= dur) {
             float *res = resOf(curWeapon);
@@ -746,7 +770,7 @@ void updatePickups(float dt) {
                 if (w == 1) bullets += 16; else shells += 8;
                 if (!owned[w]) {
                     owned[w] = 1;
-                    setMsg(w == 1 ? "YOU FOUND THE PISTOL" : "YOU FOUND THE SHOTGUN");
+                    setMsg(w == 1 ? "YOU FOUND THE PISTOL" : w == 2 ? "YOU FOUND THE SHOTGUN" : "YOU FOUND THE WINCHESTER DEFENDER");
                     requestWeapon(w);
                 } else setMsg(w == 1 ? "+16 BULLETS" : "+8 SHELLS");
             }
@@ -954,11 +978,12 @@ static void playerMoved(float dt, float oy) {
             if (level + 1 >= nlevels) { state = ST_WIN; sfxPortal(); }
             else {
                 float h = health, b = bullets, s = shells;
-                int m1 = magAmmo[1], m2 = magAmmo[2], w = curWeapon, o2 = owned[2];
+                int w = curWeapon, mag[NWEAPONS], own[NWEAPONS];
+                memcpy(mag, magAmmo, sizeof mag); memcpy(own, owned, sizeof own);
                 level++;
                 resetLevel();
                 health = h; bullets = b; shells = s;       /* you carry everything with you */
-                magAmmo[1] = m1; magAmmo[2] = m2; curWeapon = nextWeapon = w; owned[2] = o2;
+                memcpy(magAmmo, mag, sizeof mag); memcpy(owned, own, sizeof own); curWeapon = nextWeapon = w;
                 sfxPortal();
             }
         }
@@ -1036,6 +1061,6 @@ void resetPlayerMotion(void) {
     horde = 0; hordeT = 0;
     fendK = shoveT = shoveAmp = biteT = struggleK = 0;
     memset(grabs, 0, sizeof(grabs));
-    magAmmo[1] = MAG_PISTOL; magAmmo[2] = MAG_SHOTGUN;
+    magAmmo[1] = MAG_PISTOL; magAmmo[2] = MAG_SHOTGUN; magAmmo[3] = MAG_DEFENDER;
     wState = WS_READY; weaponT = 0; nextWeapon = curWeapon;
 }

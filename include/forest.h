@@ -141,7 +141,7 @@ typedef struct {
 #define MAXPROP 2048
 
 typedef struct {
-    int type;            /* 0 health, 1 ammo, 2 pistol, 3 shotgun */
+    int type;            /* 0 health, 1 ammo, 2 pistol, 3 shotgun, 4 defender */
     float x, z;
     int taken;
     float respawn;
@@ -233,16 +233,21 @@ extern float jumpY;           /* height above the support, 0 = on the ground */
 enum { WS_READY, WS_FIRE, WS_RELOAD, WS_DOWN, WS_UP, WS_SWING };
 extern int wState, nextWeapon, shotSerial;
 extern float weaponT;              /* time spent in the state */
-extern int magAmmo[3];            /* rounds in the magazine / in the barrels */
+#define NWEAPONS 4         /* axe, pistol, shotgun, defender */
+extern int magAmmo[NWEAPONS];            /* rounds in the magazine / in the barrels */
 #define MAG_PISTOL 6      /* Colt: 6-round cylinder */
 #define MAG_SHOTGUN 2
+#define MAG_DEFENDER 9    /* Winchester 1300: 8 in the tube + 1 in the chamber */
+#define FIRE_DEFENDER 0.85f   /* the shot and the rack of the forend */
+extern int loadPart;               /* defender: the piece of the reload being played: 0 raise, 1 shell, 2 rack, 3 back on aim */
+extern const float LOAD_T[4];      /* their seconds (defender_reload in gen_hero_actions.py) */
 #define RELOAD_PISTOL 1.9f
 #define WEAPON_LOWER 0.32f     /* weapon change: the old one down, the new one up */
 #define WEAPON_RAISE 0.40f
 #define RELOAD_SHOTGUN 1.8f
 #define SWING_TIME 0.55f
 void requestWeapon(int w);
-extern int owned[3];                     /* owned weapons */
+extern int owned[NWEAPONS];                     /* owned weapons */
 void reloadWeapon(void);
 void resetPlayerMotion(void);
 
@@ -262,7 +267,7 @@ extern float health, bullets, shells;
 /* limp on the right leg: 0 = sound (health 80 or more) .. 1 = full (35 or less) */
 static inline float limpK(float hp) { return fminf(1, fmaxf(0, (80 - hp) / 45)); }
 extern float limpDip;         /* 0..1: how far the view is dropping onto the bad leg */
-extern int curWeapon;         /* 0 axe, 1 pistol, 2 shotgun */
+extern int curWeapon;         /* 0 axe, 1 pistol, 2 shotgun, 3 defender */
 extern float atkCd;           /* current weapon cooldown */
 extern float atkAnim;         /* strike animation 0..1 */
 extern float flashT;          /* muzzle flash */
@@ -354,7 +359,7 @@ typedef struct { int nparts; MPart parts[96]; } Model;
 Model *modelGet(int type);
 void modelWarm(void);                  /* loads and builds every monster and weapon now */
 void drawMonModel(Mon *m);
-Model *weaponModel(int w);                       /* 0 axe, 1 pistol, 2 shotgun, 3 hero */
+Model *weaponModel(int w);                       /* 0 axe, 1 pistol, 2 shotgun, 3 defender, 4 hero */
 void modelPart(Model *md, const char *name);     /* draws a part by name */
 void modelSplit(Model *md, const char *name, const char *low, float y);   /* triangles below y move to the low part */
 
@@ -365,7 +370,7 @@ void textGhost(float xc, float y, int s, const char *str);        /* centered, w
 void textC(float xc, float y, int s, const char *str);
 
 /* input.c — keyboard, mouse and game controller behind one interface */
-enum { IA_NONE, IA_FIRE, IA_RELOAD, IA_GUIDE, IA_WEAPON0, IA_WEAPON1, IA_WEAPON2, IA_NEXT, IA_PREV, IA_PAUSE,
+enum { IA_NONE, IA_FIRE, IA_RELOAD, IA_GUIDE, IA_WEAPON0, IA_WEAPON1, IA_WEAPON2, IA_WEAPON3, IA_NEXT, IA_PREV, IA_PAUSE,
        IA_CONFIRM,                                  /* A on the pad: restart when dead or at the end */
        IA_UP, IA_DOWN, IA_LEFT, IA_RIGHT, IA_OK, IA_BACK,      /* menus */
        IA_FULLSCREEN, IA_RESOLUTION };
@@ -436,7 +441,8 @@ extern SDL_AudioStream *audioStream;
 void sfxShot(void);
 void sfxShotgun(void);
 void sfxDryFire(void);
-void sfxReload(int weapon);
+void sfxReload(int weapon); /* defender: one shell */
+void sfxPump(void);
 void sfxReloadStop(void);   /* silences the reload in progress */
 void sfxSwitch(void);
 void sfxAxe(void);

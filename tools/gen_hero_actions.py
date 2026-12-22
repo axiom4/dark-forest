@@ -6,8 +6,8 @@ where that hand puts it; the shotgun's butt in the shoulder pocket. Each clip is
 weapon) and baked to plain rotations of upperarm, forearm, twist, hand, fingers and weapon, both sides. The fingers come
 from the grip_* actions of gen_hero_grips.py. 30 fps; the lengths match the times of src/game.c.
 
-Usage:  blender -b --factory-startup -P tools/gen_hero_actions.py      (after gen_hero_grips.py; edits hero.blend,
-        then gen_hero_blend.py exports hero.iqm)
+Usage:  blender -b --factory-startup -P tools/gen_hero_actions.py [-- defender ...]      (after gen_hero_grips.py; edits
+        hero.blend, then gen_hero_blend.py exports hero.iqm; names: only the clips that start with them)
 """
 import math
 import os
@@ -24,6 +24,7 @@ EYE = Vector((0, -0.10, 1.786))         # the game's camera in rig space: there 
 RIGHT, UP, FWD = Vector((-1, 0, 0)), Vector((0, 0, 1)), Vector((0, -1, 0))
 BASE = (0.16, -0.115, -0.40)            # drawViewModel: the weapon in front of the eye (camera space, metres)
 SIDES = "RL"
+ONLY = tuple(sys.argv[sys.argv.index("--") + 1:]) if "--" in sys.argv else ()
 ARM = ("clavicle", "upperarm", "forearm", "twist", "hand") + tuple(f"{k}{i}" for k in ("index", "middle", "ring", "little", "thumb") for i in (1, 2, 3))
 
 
@@ -234,12 +235,14 @@ def rest_arm(side):
     G.rig.pose.bones[f"forearm.{side}"].rotation_quaternion = Quaternion(Vector((1, 0, 0)), math.radians(-12))
 
 
-ROLL = {("shotgun", "L"): (90, (0, 0, 0.07))}   # the hand that may turn about the weapon (weapons.blend axes): the forend round the bore
+ROLL = {("shotgun", "L"): (90, (0, 0, 0.07)), ("defender", "L"): (90, (0, 0, 0.047))}   # the hand that may turn about the weapon (weapons.blend axes): the forend round the bore (defender: round the magazine)
 
 
 def clip(name, n, pose, parts=lambda f: {}):
     """pose(f) -> (weapon matrix in rig space, {side: hand matrix in weapon space or None}, {bone: quaternion});
     parts(f) -> {part: its motion, a matrix in the game's weapon axes}, the others at rest"""
+    if ONLY and not name.startswith(ONLY):
+        return
     if name in bpy.data.actions:                      # its old keys would pose the rig again at the first update
         bpy.data.actions.remove(bpy.data.actions[name])
     act = bpy.data.actions.new(name)
@@ -422,6 +425,8 @@ def leg_ik(side, fy):
 
 
 def body_clip(name, keys):
+    if ONLY and not name.startswith(ONLY):
+        return
     B = ("hips", "spine", "chest", "neck", "head")
     X = Vector((1, 0, 0))                             # about the hero's left-right axis: + tips a bone pointing up forward, one pointing down back
     if name in bpy.data.actions:                      # its old keys would pose the rig again at the first update, under the new pose
@@ -726,11 +731,63 @@ def main():
         return out
     clip("shotgun_reload", 54, sreload, sreloadParts)
     HD = cam_hold(fk_hand("R", *JH)[0] @ S.inverted())   # hanging at the side, the hand round the stock's wrist
-    def sdown(f):                                       # the gun turns the short way from the shoulder to the side, the hand with it; the left lets go of the forend
+    def sdown(f, FO=FO):                                       # the gun turns the short way from the shoulder to the side, the hand with it; the left lets go of the forend
         k = ss(0, 1, f / 12)
         W = follow(gun(mix(HS @ S, HD @ S, k) @ S.inverted()), S)  # turned about the hand, not the butt: the forearm can follow
         return W, {"R": S, "L": (W.inverted() @ gun(HS) @ FO, None, ss(0, 12, f)) if f else FO}, {**F["stock"], **fade(F["fore"], {}, ss(0, 12, f))}
     clip("shotgun_down", 13, sdown)
+    # Winchester 1300 Defender: held as the double (same wrist of the stock, trigger and butt), the left hand further out on
+    # the rear of the pump forend, which slides PUMP metres back ("barrels" is its bone)
+    PUMP = 0.075
+    FD = lambda s=0.0: T(0, -0.008 - PUMP * s, 0) @ grip("fore", 1)
+    FD0 = FD()
+    clip("defender_hold", 60, lambda f: (sg(T(0, 0.004 * math.sin(f / 60 * 2 * math.pi), 0)), {"R": S, "L": FD0}, FS))
+    clip("defender_down", 13, lambda f: sdown(f, FD0))
+    slide = lambda s: T(0, 0, PUMP * s)
+    # fire (FIRE_DEFENDER 0.85 s, src/game.c), keyed at 60 fps: the recoil as the double's, then the left hand racks the
+    # forend: back 0.27..0.39 (the spent shell flies out of the port), forward 0.44..0.56 (the next one goes home)
+    rack = lambda t: ss(0.27, 0.39, t) - ss(0.44, 0.56, t)
+    def dfire(f):
+        t = f / 60
+        W, hands, fing = sfire(f)
+        s = rack(t)
+        W = W @ GAME_W.inverted() @ T(0, 0, 0.32) @ Rx(3.5 * s) @ Rz(-3 * s) @ T(0, 0, -0.32 + 0.006 * s) @ GAME_W      # the pull lifts the muzzle about the butt
+        return W, {"R": S, "L": FD(s)}, fing
+    def dfireParts(f):
+        t = f / 60
+        out = {"trigger": pivot((0, 0.025, 0.030), Rx(-20 * pull(t))), "barrels": slide(rack(t))}
+        e = t - 0.37
+        if 0 <= e < 0.45:
+            out["spentL"] = T(0.024 + 1.5 * e, 0.076 + 1.0 * e - 4.9 * e * e, -0.045 + 0.5 * e) @ Ry(-700 * e) @ Rx(300 * e)
+        return out
+    clip("defender_fire", 51, dfire, dfireParts)
+    # reload, shell by shell: four pieces played by src/player.c (LOAD_T in src/game.c, seconds): 0 raise 0.4: the gun rolls its
+    # loading port to the left, the hand goes to the pouch; 1 shell 0.6: one from the pouch up into the port, pushed
+    # forward into the tube, back to the pouch (repeated); 2 rack 0.8: only with an empty chamber, after the first shell; 3 back on aim 0.4
+    POUCH, PORT = Vector((-0.14, -0.30, 0.10)), Vector((0, -0.018, -0.034))
+    TIPS = Vector((0.033, 0.041, -0.050))              # measured: thumb and index round the middle of the shell, ahead of the guard
+    def dpath(t):
+        p = POUCH.lerp(PORT, ss(0, 0.26, t)) + Vector((0, 0.033 * ss(0.24, 0.34, t), -0.045 * ss(0.34, 0.44, t)))
+        return p.lerp(POUCH, ss(0.44, 0.6, t))
+    drack = lambda t: ss(1.24, 1.38, t) - ss(1.42, 1.56, t)
+    def dreload(f):
+        t = f / FPS
+        tip = ss(0, 0.4, t) - ss(1.8, 2.2, t)
+        s = drack(t)
+        nudge = ss(1.24, 1.32, t) - ss(1.36, 1.56, t)
+        W = sg(T(-0.08 * tip, -0.09 * tip, -0.02 * tip) @ Rx(12 * tip + 3 * nudge) @ Rz(-35 * tip))
+        k = ss(0.02, 0.4, t) - ss(1.0, 1.22, t) + ss(1.58, 1.8, t) - ss(1.8, 2.18, t)      # 0 on the forend, 1 at the shells
+        on, held = FD(s), pinch((dpath(t - 0.4) if 0.4 < t < 1.0 else POUCH) + TIPS, 0)
+        return W, {"R": S, "L": (on, held, k) if k > 1e-6 else on}, {**F["stock"], **fade(F["fore"], F["load"], k)}
+    def dreloadParts(f):
+        t = f / FPS
+        out = {"barrels": slide(drack(t))}
+        u = t - 0.4
+        if -1e-6 <= u < 0.42:                          # in the pinch, then ahead of the thumb into the tube
+            p = dpath(max(0.0, u))
+            out["shellL"] = T(p.x, p.y + 0.032 * ss(0.28, 0.36, u), p.z - 0.050 * ss(0.34, 0.42, u))
+        return out
+    clip("defender_reload", 66, dreload, dreloadParts)
     # running: one stride cycle in 20 frames (src/player.c heroPose's run), two footfalls. The weapon carried as one runs
     # with it: the shotgun at port arms across the chest, muzzle up to the left; pistol at low ready; the axe low at the side
     def stride(f):
@@ -738,6 +795,7 @@ def main():
         return T(0.012 * math.sin(p), -0.010 * abs(math.sin(p)), 0) @ Rz(2.5 * math.sin(p))
     clip("shotgun_run", 20, lambda f: (gun(stride(f) @ HSN),
                                        {"R": S, "L": FO}, FS))
+    clip("defender_run", 20, lambda f: (gun(stride(f) @ HSN), {"R": S, "L": FD0}, FS))
     clip("pistol_run", 20, lambda f: (gun(stride(f) @ HPN), {"R": P}, F["pisr"]))
     # walking: one stride cycle in 20 frames, as the run. The weapon rides the steps: dips at each footfall, sways with
     # the weight onto the standing leg, goes forward and back with the torso's turn, and yaws a little with it
@@ -774,9 +832,9 @@ def main():
         bad = max(0.0, math.cos(p)) ** 1.5
         return butt(Rx(-5 * bad + 1.5 * math.cos(2 * p)) @ Ry(4 * bad) @ Rz(4 * bad))
     for w, hold, hands, fing in (("pistol", lambda: pis(), {"R": P}, F["pisr"]), ("axe", lambda: axe(), {"R": A}, F["axe"]),
-                                 ("shotgun", lambda: sg(), {"R": S, "L": FO}, FS)):
-        walkF = (lambda f: sgWalk(f)) if w == "shotgun" else (lambda f, hold=hold: walkAt(f, hold()))
-        limpF = (lambda f: sgLimp(f)) if w == "shotgun" else (lambda f, hold=hold: limpAt(f, hold()))
+                                 ("shotgun", lambda: sg(), {"R": S, "L": FO}, FS), ("defender", lambda: sg(), {"R": S, "L": FD0}, FS)):
+        walkF = (lambda f: sgWalk(f)) if w in ("shotgun", "defender") else (lambda f, hold=hold: walkAt(f, hold()))
+        limpF = (lambda f: sgLimp(f)) if w in ("shotgun", "defender") else (lambda f, hold=hold: limpAt(f, hold()))
         clip(f"{w}_walk", 20, lambda f, walkF=walkF, hands=hands, fing=fing: (walkF(f), hands, fing))
         # limping (src/player.c by the wound): the same 20-frame stride, the step onto the bad leg a heavy drop, the weapon
         # sinking towards it and rolling, the other step a quick hitch back up

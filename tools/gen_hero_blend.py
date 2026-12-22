@@ -25,8 +25,8 @@ PARTS = ["hips", "torso", "belly", "shoulders", "chest", "head", "face", "thighL
          "uparmL", "uparmR", "forearmL", "sleeveR", "handL", "handR"]
 
 CLIPS = ("idle", "walk", "run", "jump", "limp", "hurt") + tuple(f"grip_{n}" for n in ("axe", "stock", "fore", "pisr", "pisl", "load", "fendr", "fendl", "fendlf", "pisf")) + \
-    tuple(f"{w}_{s}" for w in ("pistol", "axe", "shotgun") for s in ("hold", "down", "run", "walk", "limp", "jump")) + \
-    ("pistol_fire", "pistol_reload", "axe_swing", "shotgun_fire", "shotgun_reload", "mauled", "mauled_punch", "knockdown", "getup", "hardland", "kneel")     # those the game plays (src/player.c, gen_hero_actions.py)
+    tuple(f"{w}_{s}" for w in ("pistol", "axe", "shotgun", "defender") for s in ("hold", "down", "run", "walk", "limp", "jump")) + \
+    ("pistol_fire", "pistol_reload", "axe_swing", "shotgun_fire", "shotgun_reload", "defender_fire", "defender_reload", "mauled", "mauled_punch", "knockdown", "getup", "hardland", "kneel")     # those the game plays (src/player.c, gen_hero_actions.py)
 # triangles kept in the skin: it is deformed on the CPU every frame
 KEEP = {"head": 0.35, "face": 0.4, "handL": 1.0}                # the left hand is small and seen close
 KEEP_ELSE = 0.45

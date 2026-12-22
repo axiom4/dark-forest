@@ -112,6 +112,7 @@ int inputAction(const SDL_Event *ev, int inMenu) {
         if (k == SDL_SCANCODE_1) return IA_WEAPON0;
         if (k == SDL_SCANCODE_2) return IA_WEAPON1;
         if (k == SDL_SCANCODE_3) return IA_WEAPON2;
+        if (k == SDL_SCANCODE_4) return IA_WEAPON3;
         if (k == SDL_SCANCODE_LCTRL) return IA_FIRE;
         return IA_NONE;
     }

@@ -60,7 +60,7 @@ static int loadLevel(const char *path, LevelDef *L) {
             if (n != MAPW) { fprintf(stderr, "%s:%d: the row has %d characters, %d needed\n", path, ln, n, MAPW); ok = 0; }
             for (int i = 0; i < MAPW; i++) {
                 char c = i < n ? line[i] : '#';
-                if (!strchr("#.~CdPxTtgOLEKDSRVhaqf", c)) {
+                if (!strchr("#.~CdPxTtgOLEKDSRVhaqfw", c)) {
                     fprintf(stderr, "%s:%d: unknown character '%c'\n", path, ln, c); ok = 0; c = '.';
                 }
                 if (row == 0 || row == MAPH - 1 || i == 0 || i == MAPW - 1) c = '#';   /* border always closed */
@@ -259,6 +259,7 @@ static void spawnProps(void) {
             char c = (char)cellChar(i, j);
             float x0 = i * T, z0 = j * T;
             float jx = x0 + 0.6f + rndf() * (T - 1.2f), jz = z0 + 0.6f + rndf() * (T - 1.2f);
+            if (c == 'w') c = '.';                    /* open ground: the forest is the same with or without it */
             if (c == '#') {
                 /* thick forest at the edge: more trees near the path */
                 int ed = edgeDist(i, j);
@@ -437,6 +438,7 @@ void resetLevel(void) {
     playerX = playerZ = playerYaw = pitch = 0;
     health = 100; bullets = 50; shells = 20;
     owned[0] = owned[1] = 1; owned[2] = level > 0;   /* shortcut: restarting from level 2+ you already have the shotgun */
+    owned[3] = level > 0;                            /* and the Defender */
     curWeapon = 1; atkCd = atkAnim = flashT = hurtT = 0;
     levelTime = 0;
     portalOpen = 0;
@@ -463,6 +465,9 @@ void resetLevel(void) {
                 picks[npick].taken = 0; picks[npick].respawn = 0; npick++;
             } else if (c && strchr("EKDSRV", c)) addMon(c, cx, cz);
         }
+    for (int k = 0; k < MAPW * MAPH && npick < MAXPICK; k++)     /* after the others: saves number the pickups in this order */
+        if (levelMap[k / MAPW][k % MAPW] == 'w')
+            picks[npick++] = (Pickup){4, (k % MAPW + 0.5f) * T, (k / MAPW + 0.5f) * T, 0, 0};
     worldBuild();
     weatherReset();
     for (int i = 0; i < nmon; i++) mons[i].y = groundH(mons[i].x, mons[i].z) + monStats[mons[i].type].altitude;

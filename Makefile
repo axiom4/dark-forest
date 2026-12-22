@@ -123,6 +123,8 @@ test: | build
 	./build/test_maps
 	$(CC) $(CFLAGS) $(SAN) tools/test_save.c src/save.c src/map.c -o build/test_save -lm $(TESTLIBS)
 	./build/test_save
+	$(CC) $(CFLAGS) $(SAN) tools/test_defender.c $(filter-out src/main.c src/game.c,$(SRC)) -o build/test_defender $(LDFLAGS) $(LIBS)
+	./build/test_defender
 	$(CC) $(CFLAGS) $(SAN) tools/test_single.c src/single.c -o build/test_single $(LDFLAGS) -lSDL3 $(TESTLIBS)
 	./build/test_single
 	$(CC) $(CFLAGS) -fsanitize=undefined tools/test_xrmath.c -o build/test_xrmath -lm

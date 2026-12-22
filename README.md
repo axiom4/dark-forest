@@ -7,7 +7,7 @@ Android) or the SDL3 GPU API (Metal, Vulkan). It also runs on the Meta Quest 3 i
 - Seven levels, from the Path of Crows to the Heart of the Forest
 - Monster hordes in every level
 - Ghouls, brutes, zombie dogs, wraiths, crows and vampire bats
-- Axe, pistol and double-barrel shotgun
+- Axe, pistol, double-barrel shotgun and Winchester 1300 Defender (pump action, 8+1 shells, loaded one by one: the trigger stops the loading)
 - Keyboard and mouse, or any game controller (sticks, triggers, d-pad, rumble), hot-plugged; full screen is F11 / Alt+Enter, and Ctrl+Cmd+F on the Mac
 - Dynamic weather: fog, rain, storms and snow
 - Sounds and music are WAV files in assets/audio (made by `make audio` from the synthesizer in tools/audio_synth.c), played with spatial audio
@@ -182,7 +182,7 @@ them with a mouse.
 | `Shift` | Sprint |
 | `Space` | Jump |
 | `R` | Reload; restart after death or victory |
-| `1` `2` `3` / mouse wheel | Switch weapon |
+| `1` `2` `3` `4` / mouse wheel | Switch weapon |
 | `H` | Call / dismiss a will-o'-the-wisp that leads to the nearest monster, then to the exit |
 | `Esc` | Pause menu |
 | `F11` / `Alt`+`Enter` | Toggle fullscreen |
