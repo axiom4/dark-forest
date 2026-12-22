@@ -234,6 +234,7 @@ int main(int argc, char **argv) {
     loop("cricket_0", LY_CRK0, 8, 0, setPlain);
     loop("cricket_1", LY_CRK1, 8, 0, setPlain);
     SFX(reload_defender, 0.8f, 1, 0); SFX(pump, 0.6f, 1, 0);       /* last: the noise of the others stays as it was */
+    sound("sfx", "step_stone", 0.5f, 4, 0, 0, sfxStepStone);          /* last: the takes above are drawn from one random sequence */
     printf("audio: written in %s\n", outDir);
     return failed;
 }

@@ -804,6 +804,15 @@ void sfxLand(float hard) {
     AU;
 }
 
+void sfxStepStone(void) {       /* church floor: heel knock, sole, a scrape of grit */
+    AL; here();
+    Voice *v = nLP(420, 160, 0.045f, 0.20f, 0); v->curve = 2.5f;
+    v = nBP(1500 + urand() * 500, 1100, 2.0f, 0.02f, 0.16f, 0.002f); v->curve = 3;
+    v = nBP(900 + urand() * 300, 700, 1.5f, 0.03f, 0.07f, 0.07f); v->curve = 2;
+    crunch(2, 0.05f, 0.025f, 0.03f);
+    AU;
+}
+
 void sfxStep(void) {            /* heel + dry leaves */
     AL; here();
     Voice *v = nLP(260, 120, 0.05f, 0.14f, 0); v->curve = 2;

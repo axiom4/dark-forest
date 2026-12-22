@@ -8,6 +8,7 @@ static float slope, water;
 static Prop prop, *nearProp;
 static int wallI = -1;
 
+int indoor;
 float groundH(float x, float z) { (void)z; return slope * (x - 50); }
 float waterDepth(float x, float z) { (void)x; (void)z; return water; }
 int cellChar(int i, int j) { (void)j; return i == wallI ? 'C' : '.'; }

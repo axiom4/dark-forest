@@ -4,7 +4,7 @@ A first-person horror shooter in a haunted forest, written in C with SDL3.
 All graphics calls go through src/gfx.c, which drives one of two backends: OpenGL 3.3 core (OpenGL ES 3.0 on
 Android) or the SDL3 GPU API (Metal, Vulkan). It also runs on the Meta Quest 3 in VR. Free the souls and find the portal.
 
-- Seven levels, from the Path of Crows to the Heart of the Forest
+- Eight levels, from the Path of Crows to the Heart of the Forest and, indoors, the Hollow Church
 - Monster hordes in every level
 - Ghouls, brutes, zombie dogs, wraiths, crows and vampire bats
 - Axe, pistol, double-barrel shotgun and Winchester 1300 Defender (pump action, 8+1 shells, loaded one by one: the trigger stops the loading)

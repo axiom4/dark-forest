@@ -1,5 +1,5 @@
 """The props, as Blender objects: assets/models/props/props.blend and the .obj the game loads (+ props.mtl):
-tombstones, boulders, pebble, lantern, stump, log, mushrooms, bones, gate, menhir, mound of the buried.
+tombstones, boulders, pebble, lantern, stump, log, mushrooms, bones, gate, menhir, mound of the buried; for the church pillar, pew, altar, candelabrum, main door.
 
 If props.blend exists it is only exported again, keeping what was edited by hand; --rebuild makes it
 from scratch. The trees are in tools/gen_trees.py. The game expects the pivots and sizes used here:
@@ -554,9 +554,131 @@ def bones():
     return p
 
 
+# ---- church (src/church.c, maps with a roof) -------------------------------
+
+PALE = (0.86, 0.84, 0.80)
+
+
+def pillar():
+    """round pier with four shafts; the capital is at 4.4 m, where the aisle arches start, two shafts go on to the nave vault"""
+    p = Prop(60)
+    p.tube([V(0, -0.2, 0), V(0, 0.22, 0)], [1.0, 1.0], 8, "stone", PALE, 0.05, dirt=0.4)
+    p.tube([V(0, 0.22, 0), V(0, 0.34, 0), V(0, 0.46, 0), V(0, 0.55, 0)], [0.88, 0.92, 0.80, 0.68], 16, "stone", PALE, dirt=0.2)
+    p.tube([V(0, 0.5 + k * 0.72, 0) for k in range(6)], [0.62] * 6, 16, "stone", PALE, 0.04, caps=(False, False))
+    p.tube([V(0, 4.02, 0), V(0, 4.1, 0), V(0, 4.3, 0), V(0, 4.48, 0)], [0.66, 0.72, 0.80, 1.02], 16, "stone", PALE)
+    p.box((0, 4.56, 0), (0.86, 0.10, 0.86), "stone", PALE, 0.03, 0.01, cuts=2)
+    for k in range(4):
+        a = k * math.pi / 2
+        x, z, top = math.cos(a) * 0.62, math.sin(a) * 0.62, 8.35 if k % 2 == 0 else 4.1
+        p.tube([V(x, 0.4, z), V(x, 2.2, z), V(x, 4.2, z), V(x, top, z)], [0.15, 0.14, 0.14, 0.14], 9, "stone", PALE, 0.03)
+        if top > 5:
+            p.tube([V(x, 8.2, z), V(x, 8.35, z), V(x, 8.6, z)], [0.16, 0.18, 0.34], 9, "stone", PALE)
+        p.ball((math.cos(a + 0.785) * 0.82, 4.28, math.sin(a + 0.785) * 0.82), (0.13, 0.17, 0.13), "stone", PALE, 1, 0.02)     # leaves of the capital
+    return p
+
+
+OAK = (0.40, 0.29, 0.20)
+
+
+def pew():
+    """3.4 m long, faces +z: carved ends, seat, back, kneeler; one board of the back is gone"""
+    p = Prop(61)
+    for s in (-1, 1):
+        p.box((s * 1.66, 0.46, 0.0), (0.045, 0.50, 0.24), "wood", OAK, 0.012, dirt=0.5)
+        p.box((s * 1.66, 0.98, -0.17), (0.05, 0.10, 0.085), "wood", OAK, 0.03)
+        p.ball((s * 1.66, 1.12, -0.17), (0.07, 0.09, 0.07), "wood", OAK, 2)
+    p.box((0, 0.45, 0.02), (1.62, 0.022, 0.21), "wood", OAK, 0.006, 0.006, cuts=3)
+    tilt = Matrix.Rotation(-0.13, 3, "X")
+    p.box((0, 0.62, -0.18), (1.62, 0.075, 0.014), "wood", OAK, 0.005, 0.004, tilt, 2)
+    p.box((-0.55, 0.78, -0.20), (1.05, 0.065, 0.014), "wood", (0.36, 0.26, 0.18), 0.005, 0.004, tilt @ Matrix.Rotation(0.03, 3, "Z"), 2)
+    p.box((0, 0.94, -0.22), (1.62, 0.055, 0.025), "wood", OAK, 0.012, 0.004, tilt, 2)
+    p.box((0, 0.13, 0.30), (1.55, 0.018, 0.07), "wood", OAK, 0.006, 0.005, cuts=2)
+    p.box((0, 0.24, -0.02), (1.60, 0.05, 0.015), "wood", OAK, 0.004)
+    return p
+
+
+def altar():
+    """block of stone with a torn cloth and dead candles, and behind it (+z) a tall wooden cross leaning over"""
+    p = Prop(62)
+    p.box((0, 0.06, 0), (1.75, 0.16, 0.85), "stone", PALE, 0.03, 0.012, cuts=3)
+    p.box((0, 0.55, 0), (1.30, 0.38, 0.45), "stone", PALE, 0.03, 0.012, cuts=3)
+    p.box((0, 1.0, 0), (1.52, 0.075, 0.60), "stone", PALE, 0.025, 0.008, cuts=3)
+    for k in (-1, 0, 1):
+        p.box((k * 0.82, 0.55, -0.46), (0.30, 0.27, 0.03), "stone", (0.66, 0.64, 0.62), 0.02)
+    cloth = (0.17, 0.025, 0.03)
+    p.box((0, 1.082, 0), (0.62, 0.008, 0.615), "plain", cloth, 0.004)
+    p.poly([(-0.62, 1.09), (0.62, 1.09), (0.62, 0.62), (0.48, 0.50), (0.36, 0.66), (0.18, 0.42), (0.02, 0.58), (-0.20, 0.38), (-0.38, 0.60), (-0.62, 0.52)],
+           -0.625, -0.612, "plain", cloth, 0)
+    for x, h in ((-1.25, 0.24), (-1.08, 0.13), (1.12, 0.19), (1.30, 0.09)):
+        p.tube([V(x, 1.07, 0.1), V(x, 1.07 + h, 0.1)], [0.045, 0.04], 8, "plain", (0.74, 0.69, 0.55))
+        p.ball((x, 1.085, 0.1), (0.09, 0.015, 0.08), "plain", (0.70, 0.65, 0.52), 1)
+    p.ball((0.02, 1.20, -0.05), (0.095, 0.11, 0.12), "plain", BONE, 3)
+    for s in (-1, 1):
+        p.ball((0.02 + s * 0.038, 1.20, -0.155), (0.026, 0.028, 0.02), "plain", BONE_DARK, 1)
+    lean = Matrix.Rotation(0.09, 3, "Z")
+    p.box((0.1, 2.75, 1.15), (0.14, 2.75, 0.10), "wood", OAK, 0.02, 0.012, lean, 4)
+    p.box((-0.02, 4.15, 1.10), (1.15, 0.13, 0.09), "wood", OAK, 0.02, 0.012, lean, 3)
+    return p
+
+
+def candles():
+    """iron candelabrum: five candles, their flames where drawFlames (src/world.c) puts them"""
+    p = Prop(63)
+    iron = (0.34, 0.31, 0.29)
+    for k in range(3):
+        a = k * math.tau / 3
+        p.tube([V(0, 0.34, 0), V(math.cos(a) * 0.16, 0.20, math.sin(a) * 0.16), V(math.cos(a) * 0.30, 0.02, math.sin(a) * 0.30)],
+               [0.022, 0.022, 0.03], 6, "iron", iron)
+    p.tube([V(0, 0.28, 0), V(0, 1.0, 0), V(0, 1.95, 0)], [0.028, 0.024, 0.024], 8, "iron", iron)
+    for y in (0.7, 1.25, 1.62):
+        p.ball((0, y, 0), (0.05, 0.035, 0.05), "iron", iron, 2)
+    spots = [(0, 0, 0.0)] + [(math.cos(k * math.pi / 2) * 0.32, math.sin(k * math.pi / 2) * 0.32, 1.0) for k in range(4)]
+    for x, z, arm in spots:
+        foot = 1.80 if arm else 1.94
+        if arm:
+            p.tube([V(0, 1.55, 0), V(x * 0.55, 1.50, z * 0.55), V(x * 0.95, 1.62, z * 0.95), V(x, foot, z)], [0.016] * 4, 6, "iron", iron)
+        p.tube([V(x, foot - 0.01, z), V(x, foot + 0.02, z)], [0.045, 0.075], 10, "iron", iron)
+        top = 2.02 if arm else 2.18
+        p.tube([V(x, foot + 0.02, z), V(x, (foot + top) / 2, z), V(x, top, z)], [0.036, 0.030, 0.028], 8, "plain", (0.86, 0.80, 0.62))
+        p.ball((x + 0.02, foot + 0.05, z + 0.012), (0.03, 0.05, 0.028), "plain", (0.84, 0.78, 0.60), 1)
+    return p
+
+
+def church_door():
+    """the main door, barred from outside: two oak leaves in a pointed stone frame, iron straps; faces +z"""
+    p = Prop(64)
+
+    def arch(w, foot, tip, n=10):
+        pts = []
+        for k in range(n + 1):
+            s = 1 - k / n
+            pts.append((w * s, foot + (tip - foot) * math.sqrt(max(0, 4 - (1 + s) ** 2)) / math.sqrt(3)))
+        return pts
+    half = arch(1.25, 2.6, 4.3)
+    for s in (-1, 1):
+        for k in range(5):                                      # planks up to the arch
+            x0, x1 = 0.01 + k * 0.248, 0.24 + k * 0.248
+            y = [2.6 + 1.7 * math.sqrt(max(0, 4 - (1 + min(1, x / 1.25)) ** 2)) / math.sqrt(3) for x in (x0, x1)]
+            pts = [(s * x0, 0), (s * x1, 0), (s * x1, y[1]), (s * x0, y[0])]
+            p.poly(pts, 0.02, 0.10 + 0.012 * (k % 2), "wood", tuple(c * p.rnd.uniform(0.75, 1.1) for c in OAK), 0.008, dirt=0.5)
+        for y in (0.55, 1.6, 2.65):
+            p.box((s * 0.68, y, 0.13), (0.52, 0.045, 0.014), "iron", (0.34, 0.31, 0.29), 0.006)
+            for k in range(4):
+                p.ball((s * (0.26 + k * 0.28), y, 0.15), (0.022, 0.022, 0.018), "iron", (0.5, 0.44, 0.38), 1)
+        ring = [V(s * 0.16 + math.cos(t) * 0.085, 1.22 + math.sin(t) * 0.085, 0.17) for t in (k * math.tau / 12 for k in range(13))]
+        p.tube(ring, [0.012] * 13, 5, "iron", (0.4, 0.36, 0.32), caps=(False, False))
+        outer = arch(1.62, 2.6, 4.85)
+        for (a, b), (c, d) in zip(zip(half, half[1:]), zip(outer, outer[1:])):
+            p.poly([(s * a[0], a[1]), (s * c[0], c[1]), (s * d[0], d[1]), (s * b[0], b[1])], 0.0, 0.26, "stone", PALE, 0.0)
+        p.box((s * 1.435, 1.3, 0.13), (0.185, 1.32, 0.13), "stone", PALE, 0.02, 0.008, cuts=2, dirt=0.4)
+    p.box((0, 1.62, 0.24), (1.42, 0.10, 0.06), "wood", OAK, 0.02, 0.008, Matrix.Rotation(0.05, 3, "Z"), 3)       # the bar
+    return p
+
+
 PROPS = {"grave0": grave0, "grave1": grave1, "grave2": grave2, "rock0": lambda: rock(0), "rock1": lambda: rock(1),
          "rock2": lambda: rock(2), "pebble": pebble, "lantern": lantern, "stump": stump, "log": log,
-         "mushrooms": mushrooms, "bones": bones, "gate": gate, "menhir": menhir, "mound": mound}
+         "mushrooms": mushrooms, "bones": bones, "gate": gate, "menhir": menhir, "mound": mound,
+         "pillar": pillar, "pew": pew, "altar": altar, "candles": candles, "church_door": church_door}
 # heights the collisions in src/map.c are made for (within 0.15 m)
 TOPS = {"grave0": 1.15, "grave1": 1.45, "grave2": 1.75, "rock0": 0.5, "rock1": 0.5, "rock2": 0.5, "log": 0.85, "menhir": 2.4}
 SHARP = 38                                                      # degrees: flatter edges are shaded round
@@ -616,6 +738,11 @@ if "--rebuild" in sys.argv or not os.path.exists(BLEND):
     bpy.ops.wm.save_as_mainfile(filepath=BLEND)
 else:
     bpy.ops.wm.open_mainfile(filepath=BLEND)
+    missing = [n for n in PROPS if n not in bpy.data.objects]        # new props join the file, the rest stays as edited
+    for name in missing:
+        to_object(PROPS[name](), name, list(PROPS).index(name))
+    if missing:
+        bpy.ops.wm.save_as_mainfile(filepath=BLEND)
 for name in PROPS:
     export(name)
 with open(os.path.join(DIR, "props.mtl"), "w") as f:

@@ -1,4 +1,4 @@
-/* DARK FOREST — horror FPS in a haunted forest, 7 levels.
+/* DARK FOREST — horror FPS in a haunted forest, 8 levels.
  * SDL3 window and events, rendering through src/gfx.c; textures/models/audio in assets/.
  *
  * WASD or left stick = move | MOUSE or right stick = look | CLICK / CTRL / RT = fire

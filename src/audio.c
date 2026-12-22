@@ -424,7 +424,9 @@ static void musicEvents(float dt) {
         float r = urand();
         float ca = urand() * TAU, cd = 25 + urand() * 20;            /* far off, fixed in the forest: turning around you hear it move */
         atRaw(playerX + cosf(ca) * cd, playerZ + sinf(ca) * cd, 0);
-        if (r < 0.35f) snd("owl", 1);
+        if (indoor && r < 0.65f)                                     /* no wood around: the church bell, tolled by nobody */
+            for (int k = 0; k < 3; k++) { bell(75, 0.9f, k * 3.2f); bell(181, 0.35f, k * 3.2f); }
+        else if (r < 0.35f) snd("owl", 1);
         else if (r < 0.65f) snd(urand() < 0.5f ? "crow_call_2" : "crow_call_3", 1);
         else play("howl", 1, 0.9f, 1, 0);
         here();
@@ -504,7 +506,7 @@ void audioCB(void *u, Uint8 *stream, int len) {
             continue;
         }
         float side = (dx * cy - dz * sy) / d, pa = (side * 0.8f + 1) * PI_ / 4;
-        float g = 3.0f / (1 + d * 0.25f) * fmaxf(0, 1 - 3 * rainVol - 2 * wx.snowCover);
+        float g = 3.0f / (1 + d * 0.25f) * (indoor ? 0 : fmaxf(0, 1 - 3 * rainVol - 2 * wx.snowCover));
         crG[c][0] = cosf(pa) * g; crG[c][1] = sinf(pa) * g;
     }
     float damp = 1 - 0.45f * wx.snowCover;            /* snow absorbs the forest echo */
@@ -701,7 +703,7 @@ void sfxPain(void) { AL; here(); snd("pain", 1); AU; }           /* the player's
 void sfxJump(void) { AL; here(); snd("jump", 1); AU; }
 
 /* ground under foot: dry leaves, or snow where it has snowed */
-static const char *ground(const char *leaf, const char *snow) { return wx.snowCover > 0.5f ? snow : leaf; }
+static const char *ground(const char *leaf, const char *snow) { return indoor ? "step_stone" : wx.snowCover > 0.5f ? snow : leaf; }
 
 void sfxLand(float hard) {
     AL; here();

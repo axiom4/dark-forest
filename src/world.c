@@ -220,6 +220,14 @@ static void buildHeights(void) {
             float n = fbm2(x * 0.06f, z * 0.06f, 4, sd);
             float n2 = fbm2(x * 0.3f, z * 0.3f, 2, sd + 5);
             hgt[j][i] = b * b * 7.0f + (n - 0.5f) * 2.2f + (n2 - 0.5f) * 0.35f;
+            if (indoor) {                              /* a level floor, with the heap of what fell in under each hole */
+                const LvP *P = levelParams();
+                hgt[j][i] = 0;
+                for (int k = 0; k < P->nhole; k++) {
+                    float d = hypotf(x - P->hole[k][0], z - P->hole[k][1]) / (P->hole[k][2] * 1.3f);
+                    if (d < 1) hgt[j][i] = fmaxf(hgt[j][i], (1 - d * d) * (0.35f + 0.5f * n2));
+                }
+            }
             aoF[j][i] = 1.0f;
         }
     carveWater();
@@ -256,6 +264,7 @@ static V3 vnorm(V3 a) { float l = vlen(a); return l > 1e-6f ? vscl(a, 1 / l) : v
 /* ------------------------------------------------------------------ */
 /* MODELS (display lists built once)                                   */
 
+static GLuint L_pillar, L_pew, L_altar, L_candles;
 static GLuint L_pine[TREEVARS], L_dead[TREEVARS], L_grave[3], L_rock[3], L_lantern, L_stump,
               L_log, L_mush, L_bones, L_gate, L_menhir, L_pebble;
 static GLuint terrList, decorList, grassList, shoreList;   /* shore = mushrooms and bones near water: only these are reflected */
@@ -281,6 +290,8 @@ static void buildModels(void) {
     L_lantern = objList("props/lantern"); L_stump = objList("props/stump"); L_log = objList("props/log");
     L_mush = objList("props/mushrooms"); L_bones = objList("props/bones"); L_gate = objList("props/gate"); L_menhir = objList("props/menhir");
     L_pebble = objList("props/pebble");
+    L_pillar = objList("props/pillar"); L_pew = objList("props/pew"); L_altar = objList("props/altar"); L_candles = objList("props/candles");
+    objList("props/church_door");                      /* read now: churchBuild draws it while recording a mesh */
     modelsBuilt = 1;
 }
 
@@ -338,8 +349,9 @@ static void buildTerrain(void) {
     if (terrList) gfxMeshFree(terrList);
     terrList = gfxMeshNew();
     const LvP *P = lp();
+    GLuint groundT = texGet(indoor ? "flagstone" : "ground");
     gfxMeshBegin(terrList);
-    gfxBindTexture(GL_TEXTURE_2D, texGet("ground"));
+    gfxBindTexture(GL_TEXTURE_2D, groundT);
     for (int j = 0; j < HN - 1; j++) {
         gfxBegin(GL_TRIANGLE_STRIP);
         for (int i = 0; i < HN; i++)
@@ -449,6 +461,7 @@ static void buildPlants(void) {
                     for (int i = cx * CHUNK - 1; i < (cx + 1) * CHUNK - 1 && i <= MAPW; i++) {
                         int c = cellChar(i, j);
                         if (c == 'C' || c == 'd' || nearWater(i, j) != shore) continue;
+                        if (indoor && (c == '#' || !underHole((i + 0.5f) * T, (j + 0.5f) * T, 2))) continue;   /* the wood creeps in under the holes */
                         srand((unsigned)(hash2(i, j, 777 + level) * 16777215));
                         int ngrass = c == '#' ? 3 : 7, nbush = rndf() < (c == '#' ? 0.8f : 0.5f) ? 1 + (rndf() < 0.35f) : 0;
                         int kind = rand() % NBUSH;                       /* a cell grows one kind of bush */
@@ -482,7 +495,10 @@ static void buildDecor(void) {
         switch (p->type) {
         case PR_GRAVE:   l = L_grave[p->var]; break;
         case PR_ROCK:    l = L_rock[p->var]; break;
-        case PR_LANTERN: l = L_lantern; break;
+        case PR_LANTERN: l = indoor ? L_candles : L_lantern; break;
+        case PR_PILLAR:  l = L_pillar; break;
+        case PR_PEW:     l = L_pew; break;
+        case PR_ALTAR:   l = L_altar; break;
         case PR_STUMP:   l = L_stump; break;
         case PR_LOG:     l = L_log; break;
         default: break;
@@ -498,7 +514,9 @@ static void buildDecor(void) {
         gfxPopMatrix();
     }
 
-    /* stone ruins */
+    /* stone ruins, or the church */
+    if (indoor) churchBuild();
+    else {
     gfxBindTexture(GL_TEXTURE_2D, ruinT);
     gfxColor3f(0.70f, 0.70f, 0.68f);
     for (int j = 0; j < MAPH; j++)
@@ -510,9 +528,10 @@ static void buildDecor(void) {
             if (cellChar(i - 1, j) != 'C') ruinFace(i, j, 3);
             ruinTop(i, j);
         }
+    }
 
     /* menhirs around the portal */
-    for (int k = 0; k < 6; k++) {
+    for (int k = 0; k < 6 && !indoor; k++) {
         float a = k * 1.0472f, x = portalX + cosf(a) * 3.2f, z = portalZ + sinf(a) * 3.2f;
         gfxPushMatrix();
         place(x, z, a * 57.3f, 1.0f);
@@ -533,7 +552,7 @@ static void buildDecor(void) {
             int c = cellChar(i, j);
             if (c == 'C' || c == 'd' || nearWater(i, j) != shore) continue;
             srand((unsigned)(hash2(i, j, 4242 + level) * 16777215));   /* per cell: the two lists do not affect each other */
-            if (c == '#') continue;
+            if (c == '#' || (indoor && c != '.')) continue;
             float x = (i + 0.2f + rndf() * 0.6f) * T, z = (j + 0.2f + rndf() * 0.6f) * T;
             float r = rndf();
             if (r < 0.15f && waterDepth(x, z) > 0) continue;      /* mushrooms and bones only on dry ground */
@@ -556,7 +575,7 @@ static void uploadHeights(void);
 void worldBuild(void) {
     /* textures must be loaded BEFORE glNewList: gfxTexImage2D inside
      * a list would be recorded, not executed */
-    static const char *pre[] = {"ground", "bark", "stone", "ruin", "rock", "leaf",
+    static const char *pre[] = {"ground", "bark", "stone", "ruin", "rock", "leaf", "flagstone",
                                 "mist", "clouds", "moon", "flesh", "proj_skull"};
     for (unsigned k = 0; k < sizeof(pre) / sizeof(*pre); k++) texGet(pre[k]);
     gfxEnable(GL_NORMALIZE);
@@ -567,6 +586,7 @@ void worldBuild(void) {
     buildWater();
     buildDecor();
     buildPlants();
+    if (indoor) churchGlassBuild();
     memset(press, 0, sizeof(press));
     memset(prints, 0, sizeof(prints));            /* new level: untouched snow */
     srand(9000 + level);
@@ -592,6 +612,7 @@ static void setupLights(void) {
     gfxEnable(GL_LIGHT0);
     GLfloat amb[4] = {0.30f + P->fog[0] + flashLv * 0.4f, 0.33f + P->fog[1] + flashLv * 0.4f,
                       0.36f + P->fog[2] + flashLv * 0.45f, 1};
+    if (indoor) for (int k = 0; k < 3; k++) amb[k] *= 0.8f;
     gfxLightModelfv(GL_LIGHT_MODEL_AMBIENT, amb);
     gfxLightModelfv(GL_LIGHT_MODEL_TWO_SIDE, (const float[4]){1, 1, 1, 1});
 
@@ -960,8 +981,8 @@ int worldShaderBegin(int mode) {
     gfxUniform1f(uWorldTime, wt);
     gfxUniform1f(uWorldMist, cfg.fog ? 0.35f + 0.55f * wx.fog + 0.15f * wx.rain : 0);
     gfxUniform2f(uWorldMistOff, wx.mistX, wx.mistZ);
-    gfxUniform1f(uWorldWet, mode == 0 ? wx.wet : 0);           /* world only: monsters stay dry */
-    gfxUniform1f(uWorldSnow, mode == 0 ? wx.snowCover : 0);
+    gfxUniform1f(uWorldWet, mode == 0 && !indoor ? wx.wet : 0);           /* world only: monsters stay dry */
+    gfxUniform1f(uWorldSnow, mode == 0 && !indoor ? wx.snowCover : 0);
     gfxUniform1f(uWorldSway, 0);
     gfxUniform1f(uWorldEnv, 0);
     return 1;
@@ -1062,7 +1083,7 @@ void drawSky(void) {
         for (int r = 0; r < 4; r++) e[r] = mv[r] * m0.x + mv[4 + r] * m0.y + mv[8 + r] * m0.z + mv[12 + r];
         for (int r = 0; r < 4; r++) c[r] = pr[r] * e[0] + pr[4 + r] * e[1] + pr[8 + r] * e[2] + pr[12 + r] * e[3];
         moonVis = 0;
-        if (c[3] > 0.01f) {
+        if (c[3] > 0.01f && !indoor) {
             moonSX = 0.5f + 0.5f * c[0] / c[3];
             moonSY = 0.5f + 0.5f * c[1] / c[3];
             float ex = fmaxf(fabsf(moonSX - 0.5f) - 0.5f, 0), ey = fmaxf(fabsf(moonSY - 0.5f) - 0.5f, 0);
@@ -1258,8 +1279,11 @@ static void drawFlames(void) {
         gfxColor4f(P->lant[0] * 1.2f, P->lant[1], P->lant[2] * 0.8f, 0.75f * f);
         billboardQuad(p->x, y, p->z, 0.7f, 0.7f);              /* lit glass */
         gfxColor4f(1.0f, 0.97f, 0.85f, 1.0f);
-        billboardQuad(p->x, y, p->z, 0.22f, 0.30f * f);        /* flame */
-        billboardQuad(p->x, y, p->z, 0.12f, 0.20f * f);        /* core: saturates, drives the bloom */
+        for (int q = 0; q < (indoor ? 5 : 1); q++) {           /* five candles, or the lantern */
+            float a = q * 1.5707963f + p->rot / 57.29578f, r = q ? 0.32f : 0, s = indoor ? 0.45f : 1, fy = y + (indoor ? (q ? -0.12f : 0.04f) : 0);
+            billboardQuad(p->x + cosf(a) * r, fy, p->z - sinf(a) * r, 0.22f * s, 0.30f * f * s);        /* flame */
+            billboardQuad(p->x + cosf(a) * r, fy, p->z - sinf(a) * r, 0.12f * s, 0.20f * f * s);        /* core: saturates, drives the bloom */
+        }
     }
     gfxEnd();
     fogAdditive(0);
@@ -1359,6 +1383,7 @@ void drawWorld(void) {
 
     gfxDisable(GL_COLOR_MATERIAL);
     gfxDisable(GL_LIGHTING);
+    if (indoor) churchGlass(flashLv);
     drawFlames();
     drawPortal();
     gfxShadeModel(GL_FLAT);
@@ -1589,7 +1614,7 @@ static void printQuad(float x, float z, float fx, float fz, float w, float l) {
 
 /* darken the snow below (dst * (1 - alpha)): sole and heel, two soft patches */
 static void drawPrints(void) {
-    if (wx.snowCover < 0.05f) return;
+    if (wx.snowCover < 0.05f || indoor) return;
     gfxDisable(GL_LIGHTING);
     gfxDisable(GL_FOG);
     gfxEnable(GL_TEXTURE_2D);
@@ -1699,9 +1724,9 @@ void updateFx(float dt) {
     updatePress(dt);
     updateStream();
     weatherUpdate(dt);
-    windVol = fminf(1, wx.windS / 10);
-    rainVol = wx.rain;
-    roomVol = roomAround();
+    windVol = fminf(1, wx.windS / 10) * (indoor ? 0.5f : 1);
+    rainVol = wx.rain * (indoor ? 0.4f : 1);           /* on the roof, far above */
+    roomVol = indoor ? 1 : roomAround();
     /* lightning with storms (some far off even in rain): flickering
      * flash, thunder delayed by distance (sound travels 340 m/s) */
     strikeT -= dt * (wx.storm + wx.rain * 0.15f);
@@ -1792,7 +1817,7 @@ void updateFx(float dt) {
         float g = groundH(d[0], d[2]);
         if (d[1] > g) continue;
         float dx = d[0] - playerX, dz = d[2] - playerZ;
-        if (k % 5 == 0 && dx * dx + dz * dz < 100 && npart < MAXPART - 64)
+        if (k % 5 == 0 && dx * dx + dz * dz < 100 && (!indoor || underHole(d[0], d[2], 0)) && npart < MAXPART - 64)
             fxBurst(FX_SPLASH, d[0], g + waterDepth(d[0], d[2]) + 0.02f, d[2], 1);
         dropTop(d);
     }
@@ -1833,10 +1858,11 @@ static void drawGlow(void) {
     gfxEnable(GL_TEXTURE_2D);
     gfxEnable(GL_BLEND);
     gfxDepthMask(GL_FALSE);
-    gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
-    /* souls (additive, soft) */
     fogAdditive(1);
     gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    if (indoor) churchBeams(1 - 0.75f * fmaxf(0, wx.cover - 0.25f) + 1.5f * flashLv);
+    gfxBindTexture(GL_TEXTURE_2D, texGet("mist"));
+    /* souls (additive, soft) */
     gfxBegin(GL_QUADS);
     for (int k = 0; k < npart; k++) {
         Part *p = &parts[k];
@@ -1856,7 +1882,7 @@ static void drawGlow(void) {
     for (int k = 0; k < NFLY * hide; k++) {
         float b = 0.5f + 0.5f * sinf(fly[k][3] * 3 + k);
         b *= b;
-        gfxColor4f(0.6f, 1.0f, 0.4f, b);
+        if (indoor) gfxColor4f(0.35f, 0.7f, 1.0f, b * 0.8f); else gfxColor4f(0.6f, 1.0f, 0.4f, b);      /* will-o'-the-wisps */
         billboardQuad(fly[k][0], fly[k][1], fly[k][2], 0.12f, 0.12f);
         gfxColor4f(1.0f, 1.0f, 0.8f, b);
         billboardQuad(fly[k][0], fly[k][1], fly[k][2], 0.03f, 0.03f);
@@ -1999,7 +2025,7 @@ static void drawBits(void) {
     static const float EDGE[6][2] = {{-1, 0}, {-0.45f, -0.42f}, {0.15f, -0.48f}, {1, 0}, {0.15f, 0.48f}, {-0.45f, 0.42f}};
     static const float TONE[4][3] = {{0.34f, 0.21f, 0.08f}, {0.27f, 0.16f, 0.07f}, {0.40f, 0.29f, 0.09f}, {0.29f, 0.11f, 0.05f}};
     gfxBegin(GL_TRIANGLES);
-    for (int k = 0; k < NLEAF; k++) {
+    for (int k = 0; k < NLEAF && !indoor; k++) {
         float *l = leaf[k], a = l[3] * 3 + k, len = 0.085f + 0.008f * (k % 5);
         float ca = cosf(a), sa = sinf(a), flat = 0.25f + 0.75f * fabsf(cosf(l[3] * 4 + k * 2));
         const float *c = TONE[k % 4];
@@ -2082,6 +2108,7 @@ static void drawWeather(void) {
         gfxDisable(GL_TEXTURE_2D);
         gfxBegin(GL_LINES);
         for (int k = 0; k < nr; k++) {
+            if (indoor && !underHole(drop[k][0], drop[k][2], 0)) continue;
             float *d = drop[k], r = P->fog[0] * 2 + li, g = P->fog[1] * 2 + li, b = P->fog[2] * 2 + li + 0.05f;
             gfxColor4f(r, g, b, 0.05f);
             gfxVertex3f(d[0] - sx, d[1] + sy, d[2] - sz);
@@ -2097,6 +2124,7 @@ static void drawWeather(void) {
         gfxColor4f(0.80f * w, 0.84f * w, 0.92f * w, 0.85f);
         gfxBegin(GL_QUADS);
         for (int k = 0; k < ns; k++) {
+            if (indoor && !underHole(flake[k][0], flake[k][2], 0)) continue;
             float s = 0.05f + (k % 4) * 0.012f;
             billboardQuad(flake[k][0], flake[k][1], flake[k][2], s, s);
         }
@@ -2127,7 +2155,7 @@ void drawFx(void) {
         gfxMatrixMode(GL_MODELVIEW); gfxPushMatrix(); gfxLoadIdentity();
         gfxDisable(GL_DEPTH_TEST); gfxDisable(GL_TEXTURE_2D); gfxDisable(GL_FOG);
         gfxEnable(GL_BLEND); gfxBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        gfxColor4f(0.7f, 0.8f, 1.0f, f * 0.28f);
+        gfxColor4f(0.7f, 0.8f, 1.0f, f * (indoor ? 0.08f : 0.28f));
         gfxRectf(0, 0, 1, 1);
         gfxDisable(GL_BLEND); gfxEnable(GL_FOG); gfxEnable(GL_DEPTH_TEST); gfxEnable(GL_TEXTURE_2D);
         gfxPopMatrix(); gfxMatrixMode(GL_PROJECTION); gfxPopMatrix(); gfxMatrixMode(GL_MODELVIEW);

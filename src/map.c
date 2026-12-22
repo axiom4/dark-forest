@@ -14,6 +14,7 @@ typedef struct {
     const char *rows[MAPH];
     char wave[MAXWAVES][WAVELEN + 1];
     int nwave;
+    char wall[MAPH][MAPW];        /* indoors: 'W' or 'M' */
 } LevelDef;
 
 static LevelDef lvls[MAXLEVELS];
@@ -41,11 +42,29 @@ static int readWeather(char *s, LvP *p) {
     return p->wxMask != 0;
 }
 
+/* "vault x0 z0 x1 z1 spring crown x|z arches", in cells and meters */
+static int readVault(const char *s, LvP *p) {
+    float v[6]; char dir; int n;
+    if (p->nvault == MAXVAULT || sscanf(s, "%f %f %f %f %f %f %c %d", v, v + 1, v + 2, v + 3, v + 4, v + 5, &dir, &n) != 8) return 0;
+    for (int k = 0; k < 4; k++) if (!(v[k] >= 0 && v[k] <= MAPW)) return 0;
+    if (!(v[0] < v[2] && v[1] < v[3] && v[4] >= 2.5f && v[4] < v[5] && v[5] <= 40) || (dir != 'x' && dir != 'z') || n < 1 || n > MAPW) return 0;
+    p->vault[p->nvault++] = (Vault){v[0] * T, v[1] * T, v[2] * T, v[3] * T, v[4], v[5], dir == 'z', n};
+    return 1;
+}
+
+static int readHole(const char *s, LvP *p) {
+    float *h = p->hole[p->nhole];
+    if (p->nhole == MAXHOLE || sscanf(s, "%f %f %f", h, h + 1, h + 2) != 3 || !(h[0] >= 0 && h[0] <= MAPW && h[1] >= 0 && h[1] <= MAPH && h[2] > 0 && h[2] <= 8)) return 0;
+    h[0] *= T; h[1] *= T;
+    p->nhole++;
+    return 1;
+}
+
 static int loadLevel(const char *path, LevelDef *L) {
     FILE *f = fopen(path, "r");
     if (!f) return 0;
     static const LvP def = {{0.10f, 0.14f, 0.17f}, 46, {0.01f, 0.02f, 0.05f}, {0.80f, 0.86f, 0.80f},
-                            {1.00f, 0.55f, 0.22f}, {0.50f, 0.62f, 0.82f}, 0, 0};
+                            {1.00f, 0.55f, 0.22f}, {0.50f, 0.62f, 0.82f}, .wxMask = 0};
     memset(L, 0, sizeof(*L));
     L->par = def;
     snprintf(L->name, sizeof(L->name), "%s", path);
@@ -60,7 +79,7 @@ static int loadLevel(const char *path, LevelDef *L) {
             if (n != MAPW) { fprintf(stderr, "%s:%d: the row has %d characters, %d needed\n", path, ln, n, MAPW); ok = 0; }
             for (int i = 0; i < MAPW; i++) {
                 char c = i < n ? line[i] : '#';
-                if (!strchr("#.~CdPxTtgOLEKDSRVhaqfw", c)) {
+                if (!strchr("#.~CdPxTtgOLEKDSRVhaqfwIbAWM", c)) {
                     fprintf(stderr, "%s:%d: unknown character '%c'\n", path, ln, c); ok = 0; c = '.';
                 }
                 if (row == 0 || row == MAPH - 1 || i == 0 || i == MAPW - 1) c = '#';   /* border always closed */
@@ -82,6 +101,9 @@ static int loadLevel(const char *path, LevelDef *L) {
         else if (!strcmp(line, "lantern")) good = readVec(v, L->par.lant, 3, 0, 2);
         else if (!strcmp(line, "moon")) good = readVec(v, L->par.moon, 3, 0, 2);
         else if (!strcmp(line, "weather")) good = readWeather(v, &L->par);
+        else if (!strcmp(line, "roof")) good = readVec(v, &L->par.roof, 1, 2.5f, 40);
+        else if (!strcmp(line, "vault")) good = readVault(v, &L->par);
+        else if (!strcmp(line, "hole")) good = readHole(v, &L->par);
         else if (!strcmp(line, "wave")) {
             size_t n = strlen(v);
             good = L->nwave < MAXWAVES && n > 0 && n <= WAVELEN && strspn(v, "EKDSRV") == n;
@@ -94,7 +116,14 @@ static int loadLevel(const char *path, LevelDef *L) {
     fclose(f);
     if (row < MAPH) { fprintf(stderr, "%s: the map has %d rows, %d needed\n", path, row < 0 ? 0 : row, MAPH); ok = 0; }
     if (start != 1) { fprintf(stderr, "%s: exactly one start 'P' is required (found %d)\n", path, start); ok = 0; }
-    for (int j = 0; j < MAPH; j++) L->rows[j] = L->grid[j];
+    for (int j = 0; j < MAPH; j++) {
+        L->rows[j] = L->grid[j];
+        for (int i = 0; i < MAPW; i++) {
+            char *c = &L->grid[j][i];
+            if (*c == 'W' || *c == 'M') { L->wall[j][i] = *c; *c = 'C'; }
+            if (*c == '#' && L->par.roof > 0) *c = 'C';       /* no forest indoors: solid stone up to the border */
+        }
+    }
     return ok ? 1 : -1;
 }
 
@@ -118,14 +147,16 @@ const char *levelWave(int l, int k) {
 }
 const LvP *levelParams(void) { return &lvls[nlevels ? level % nlevels : 0].par; }
 
+int wallKind(int i, int j) { return i < 0 || j < 0 || i >= MAPW || j >= MAPH || !nlevels ? 0 : lvls[level % nlevels].wall[j][i]; }
+
 const char **levelMap;
-int level;
+int level, indoor;
 Prop props[MAXPROP]; int nprop;
 float portalX, portalZ;
 int portalOpen;
 
 /* spatial index: colliding props per cell */
-#define CELLPROPS 8
+#define CELLPROPS 12
 static short cellProp[MAPH][MAPW][CELLPROPS];
 static unsigned char cellNP[MAPH][MAPW];
 
@@ -191,14 +222,14 @@ int surfaceStone(float x, float z) {
     int i = (int)(x / T), j = (int)(z / T);
     char c = (char)cellChar(i, j);
     if (c == 'C' || c == 'd') return 1;
-    float best = 1e9f; int stone = 0;
+    float best = 1e9f; int stone = indoor;
     for (int jj = j - 1; jj <= j + 1; jj++)
         for (int ii = i - 1; ii <= i + 1; ii++) {
             if (ii < 0 || jj < 0 || ii >= MAPW || jj >= MAPH) continue;
             for (int k = 0; k < cellNP[jj][ii]; k++) {
                 Prop *p = &props[cellProp[jj][ii][k]];
                 float dx = x - p->x, dz = z - p->z, d = dx * dx + dz * dz;
-                if (d < best) { best = d; stone = p->type == PR_GRAVE || p->type == PR_ROCK; }
+                if (d < best) { best = d; stone = p->type == PR_GRAVE || p->type == PR_ROCK || p->type == PR_PILLAR || p->type == PR_ALTAR; }
             }
         }
     return stone;
@@ -261,6 +292,7 @@ static void spawnProps(void) {
             float jx = x0 + 0.6f + rndf() * (T - 1.2f), jz = z0 + 0.6f + rndf() * (T - 1.2f);
             if (c == 'w') c = '.';                    /* open ground: the forest is the same with or without it */
             if (c == '#') {
+                if (indoor) continue;
                 /* thick forest at the edge: more trees near the path */
                 int ed = edgeDist(i, j);
                 if (ed > 3) continue;
@@ -283,8 +315,26 @@ static void spawnProps(void) {
             case 'O': addProp(PR_ROCK, jx, jz, 1.1f, 0.8f + rndf() * 0.5f); break;
             case 'L': addProp(PR_LANTERN, jx, jz, 0.25f, 1.0f); break;
             case 'x': portalX = x0 + T / 2; portalZ = z0 + T / 2; break;
+            case 'I': { Prop *p = addProp(PR_PILLAR, x0 + T / 2, z0 + T / 2, 0.8f, 1.0f); if (p) p->rot = 0; break; }
+            case 'A': {
+                Prop *p = addProp(PR_ALTAR, x0 + T / 2, z0 + T / 2, 0, 1.0f);
+                if (p) p->rot = 0;
+                for (int k = -1; k <= 1; k++) if ((p = addProp(PR_COLL, x0 + T / 2 + k * 0.9f, z0 + T / 2, 0.7f, 1.0f))) p->h = 1.05f;
+                break;
+            }
+            case 'b':                                 /* two pews, facing the altar (+z); some knocked askew */
+                for (int q = -1; q <= 1; q += 2) {
+                    float turn = rndf() < 0.2f ? 40.0f : 8.0f, a = (rndf() - 0.5f) * turn;
+                    Prop *p = addProp(PR_PEW, x0 + T / 2 + (rndf() - 0.5f) * 0.3f, z0 + T / 2 + q, 0, 1.0f);
+                    if (!p) break;
+                    p->rot = a;
+                    for (int k = -2; k <= 2; k++)      /* close together: feet caught in the dips between them */
+                        addProp(PR_COLL, p->x + cosf(a / 57.29578f) * k * 0.65f, p->z - sinf(a / 57.29578f) * k * 0.65f, 0.38f, 1.0f);
+                }
+                break;
             default: break;
             }
+            if (indoor) continue;
             /* decorations that also serve as cover: stumps and fallen logs */
             if (c == '.' && rndf() < 0.06f) {
                 addProp(PR_STUMP, jx, jz, 0.4f, 0.8f + rndf() * 0.5f);
@@ -434,6 +484,7 @@ void spawnHorde(const char *w) {
 void resetLevel(void) {
     srand(1000 + level * 77);           /* same forest at every attempt */
     levelMap = lvls[level % nlevels].rows;
+    indoor = levelParams()->roof > 0;
     nmon = npick = ndoor = nproj = 0;
     playerX = playerZ = playerYaw = pitch = 0;
     health = 100; bullets = 50; shells = 20;

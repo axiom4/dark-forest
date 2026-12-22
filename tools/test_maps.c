@@ -8,7 +8,7 @@
 #include "stubs.h"
 
 /* checked on macOS (clang) and Linux (gcc); a map edited on purpose changes its value: take the new one from the line printed below */
-static const unsigned FOREST[] = {0x9528e73d, 0xd76d787b, 0xaf6cccbe, 0x2cb91c41, 0x1b307a2e, 0x5e18e4b4, 0x8964cf8a};
+static const unsigned FOREST[] = {0x9528e73d, 0xd76d787b, 0xaf6cccbe, 0x2cb91c41, 0x1b307a2e, 0x5e18e4b4, 0x8964cf8a, 0xf0af3038};
 
 /* the forest is drawn with the game's own random numbers: it must come out the same with every compiler and on every
    platform (Windows once gave a 15-bit rand() and a different, clumped forest). Positions to 10 cm. */
@@ -32,6 +32,23 @@ int main(void) {
         const Pickup *w = &picks[npick - 1];            /* the Defender: on every map, last (saves), near the start, nothing on it */
         assert(w->type == 4 && hypotf(w->x - playerX, w->z - playerZ) < 13);
         for (int i = 0; i < nprop; i++) assert(!props[i].r || hypotf(props[i].x - w->x, props[i].z - w->z) > props[i].r + 0.5f);
+        if (indoor) {                                   /* closed: no way out to the edge, every cell reachable on foot, the vaults on the half-cell grid */
+            const LvP *P = levelParams();
+            static char seen[MAPH][MAPW];
+            static int q[MAPW * MAPH];
+            int n = 1, open = 0;
+            memset(seen, 0, sizeof(seen));
+            q[0] = (int)(playerZ / T) * MAPW + (int)(playerX / T); seen[q[0] / MAPW][q[0] % MAPW] = 1;
+            for (int h = 0; h < n; h++)
+                for (int d = 0; d < 4; d++) {
+                    int i = q[h] % MAPW + (d == 0) - (d == 1), j = q[h] / MAPW + (d == 2) - (d == 3), c = cellChar(i, j);
+                    assert(c != '#');
+                    if (c != 'C' && !seen[j][i]) { seen[j][i] = 1; q[n++] = j * MAPW + i; }
+                }
+            for (int j = 0; j < MAPH; j++) for (int i = 0; i < MAPW; i++) open += cellChar(i, j) != 'C';
+            assert(open == n);
+            for (int k = 0; k < P->nvault; k++) assert(fmodf(P->vault[k].x0, 2) == 0 && fmodf(P->vault[k].z0, 2) == 0 && fmodf(P->vault[k].x1, 2) == 0 && fmodf(P->vault[k].z1, 2) == 0);
+        }
         int total = soulsLeft();                        /* must not change when a horde comes out */
         for (const char *w; (w = levelWave(level, horde)); horde++) {
             for (int i = 0; i < nmon; i++) total -= mons[i].alive, mons[i].alive = 0;

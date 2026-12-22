@@ -470,11 +470,12 @@ static float wadeSlow(float depth) { return 1 - 0.45f * fminf(1, depth / 0.6f); 
 
 /* wanted velocity towards (dx,dz): if there is an obstacle ahead, try to go around it */
 static void steer(Mon *m, float dx, float dz, float sp) {
-    static const float tries[5] = {0, 0.7f, -0.7f, 1.4f, -1.4f};
-    for (int k = 0; k < 5; k++) {
-        float c = cosf(tries[k]), s = sinf(tries[k]);
+    static const float tries[7] = {0, 0.7f, -0.7f, 1.4f, -1.4f, 2.1f, -2.1f};
+    float side = indoor && sinf(m->phase * 0.5f) < 0 ? -1 : 1;       /* rows of pews: a while to one side, then to the other, until it is out */
+    for (int k = 0; k < (indoor ? 7 : 5); k++) {
+        float c = cosf(tries[k]), s = sinf(tries[k]) * side;
         float ddx = dx * c - dz * s, ddz = dx * s + dz * c;
-        if (m->mode == BODY_WALK && !cellFree(m->x + ddx * LOOK, m->z + ddz * LOOK)) continue;
+        if ((m->mode == BODY_WALK || (indoor && m->mode == BODY_FLY)) && !cellFree(m->x + ddx * LOOK, m->z + ddz * LOOK)) continue;
         m->wx = ddx * sp; m->wz = ddz * sp;
         return;
     }

@@ -27,6 +27,20 @@ wave     EEEDDV                      a horde, one letter per monster (E K D S R 
 map
 ```
 
+### Indoors
+
+With `roof` the level is inside a building (see `08.map`): no forest, wind or rain, and every `#` becomes solid stone.
+Coordinates are in cells, column then row from 0, halves allowed; heights in meters.
+
+```
+roof     4.5                         height of the ceiling where no vault covers it (2.5..40)
+vault    12 4.5 13.5 14.5 4.5 8 z 5  rectangle x0 z0 x1 z1, height of the feet and of the tip of the arches,
+                                     direction they follow one another in (x or z), how many. One arch is a
+                                     barrel vault, more are groin vaults. The last one that covers a spot wins,
+                                     at most 24. Walls close the step between ceilings of different height
+hole     14.6 8.5 0.65               fallen vault: x z radius; the moon and the rain come in. At most 6
+```
+
 The grid is exactly 32 rows of 32 characters. Each cell is 4 m.
 The outer border is always impassable forest (it is forced to `#`).
 Exactly one start `P` is required; without a portal `x` the level cannot be finished.
@@ -57,4 +71,9 @@ Exactly one start `P` is required; without a portal `x` the level cannot be fini
 | `a` | ammo |
 | `q` | pistol (gives ammo if already owned) |
 | `f` | shotgun (gives ammo if already owned) |
+| `I` | pillar (indoors; its capital is at 4.5 m and the vault over it gets a rib) |
+| `b` | two pews facing the bottom of the map (cover; you can jump on them) |
+| `A` | altar with a cross behind it |
+| `W` | indoors: wall with a stained-glass window |
+| `M` | indoors: wall with the main door, and a rose window if it is high enough |
 | `w` | Winchester 1300 Defender (gives ammo if already owned) |

@@ -306,6 +306,25 @@ def ruin():
     png("ruin", level(c * relief(h, 2.0)[..., None], 80))
 
 
+def flagstone():
+    """church floor: worn square slabs in staggered rows, dust and dirt in the joints, a few cracked"""
+    rnd = np.random.default_rng(171)
+    c, h = rocky(171, (138, 132, 122), (88, 84, 78), 3)
+    grey = c.mean(axis=2, keepdims=True)
+    c = grey * np.array((1.03, 1.0, 0.95)) * 0.85 + c * 0.15                        # indoors: no green
+    n = 4
+    row = np.floor(V * n).astype(int) % n
+    x = (U * n + (row % 2) * 0.5) % n
+    k, fx, fy = np.floor(x).astype(int) % n, x % 1, (V * n) % 1
+    edge = np.minimum(np.minimum(fx, 1 - fx), np.minimum(fy, 1 - fy)) / n
+    tone = rnd.random((n, n))[row, k]
+    slab = sstep(0.002, 0.009, edge + (fbm(40, 40, 175, 3) - 0.5) * 0.007)
+    c = c * (0.72 + 0.5 * tone)[..., None]
+    c = mix(mix((22, 20, 18), (52, 47, 40), noise(300, 300, 176)), c, slab)
+    c = mix(c, (74, 66, 54), sstep(0.5, 0.75, fbm(5, 5, 177, 6)) * 0.45)            # dust
+    png("flagstone", level(c * relief(0.35 * h + 0.5 * slab * (0.85 + 0.3 * tone), 1.8)[..., None], 84))
+
+
 # ------------------------------------------------------------- foliage ----
 # Cut-outs: row 0 is where the sprig grows from, the last row its tip.
 
@@ -722,7 +741,7 @@ def walnut():
     detail("walnut", can.c * relief(can.h, 1.8, 0.75, 1.25)[..., None], 120)
 
 
-ALL = [ground, bark, birch, stone, rock, ruin, fir, pine, willow, leaf,
+ALL = [ground, bark, birch, stone, rock, ruin, flagstone, fir, pine, willow, leaf,
        gun_rust, steel, old_wood, skin, flesh, fur, feathers,
        axe_head, axe_handle, gun_blue, walnut]
 

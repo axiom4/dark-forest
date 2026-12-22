@@ -130,7 +130,8 @@ void sfxShove(int hit, float x, float z);
 
 /* forest objects: trees, tombstones, boulders, lanterns... */
 enum { PR_PINE, PR_DEAD, PR_GRAVE, PR_ROCK, PR_LANTERN, PR_STUMP, PR_LOG,
-       PR_COLL };        /* PR_COLL = collision only (invisible) */
+       PR_COLL,          /* collision only (invisible) */
+       PR_PILLAR, PR_PEW, PR_ALTAR };          /* church */
 #define TREEVARS 6      /* models per kind of tree (tools/gen_trees.py) */
 typedef struct {
     int type, var;       /* var = model variant */
@@ -183,6 +184,9 @@ extern const char **levelMap;
 extern int level;             /* current level 0..nlevels-1 */
 extern int nlevels;           /* maps loaded from assets/maps/ */
 #define MAXLEVELS 99
+typedef struct { float x0, z0, x1, z1, spring, crown; int alongZ, n; } Vault;   /* n pointed arches side by side along z (or x), swept across the rectangle; meters */
+#define MAXVAULT 24
+#define MAXHOLE 6
 typedef struct {              /* level atmosphere (from the .map file) */
     float fog[3], fogEnd;
     float zen[3];                 /* sky at the zenith */
@@ -191,6 +195,9 @@ typedef struct {              /* level atmosphere (from the .map file) */
     float moon[3];                /* moonlight */
     unsigned wxMask;              /* allowed weather: WX_* bits, 0 = all */
     int wxFirst;                  /* starting weather + 1, 0 = random among the allowed */
+    float roof;                   /* > 0: indoors, height of the ceiling where there is no vault */
+    Vault vault[MAXVAULT]; int nvault;
+    float hole[MAXHOLE][3]; int nhole;       /* fallen vault: x, z, radius */
 } LvP;
 
 /* weather.c — changing weather: clear, fog, rain, storm, snow */
@@ -295,7 +302,9 @@ int cellFree(float x, float z);
 int cellFreeH(float x, float z, float footH);
 int surfaceStone(float x, float z);   /* 1 stone/iron, 0 wood/earth */
 int cellWall(int i, int j);            /* solid cell: forest, ruin, closed gate */
-#define NEARPROPS 72                   /* 9 cells of 8 */
+extern int indoor;                     /* the level has a roof: no trees, wind or rain, except under the holes */
+int wallKind(int i, int j);            /* indoors: 'W' stained glass, 'M' main door, 0 bare wall */
+#define NEARPROPS 108                  /* 9 cells of 12 */
 int propsNear(float x, float z, Prop **out);   /* solid props in the 9 surrounding cells */
 int losFree(float x0, float z0, float x1, float z1);
 void setMsg(const char *m);
@@ -488,6 +497,12 @@ void updateMotion(float dt);           /* after updatePlayer and updateMons: mov
 
 /* world.c — terrain, sky, objects, lights, particles, lightning */
 void worldBuild(void);
+/* church.c — the inside of a level with a roof */
+void churchBuild(void);                /* walls, vaults and ribs: into the mesh being recorded */
+void churchGlassBuild(void);           /* the lit panes, in a mesh of their own */
+void churchGlass(float flash);
+void churchBeams(float k);             /* moonlight through the windows and the holes (additive) */
+int underHole(float x, float z, float grow);   /* open sky above */
 void worldInitShaders(void);  /* compile the world, sky and water programs now, not at the first frame */
 void drawSky(void);
 void drawWorld(void);

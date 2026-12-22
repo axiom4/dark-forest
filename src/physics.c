@@ -115,6 +115,7 @@ static void bodyStep(Body *b, float h) {
         if (b->z < lo) { b->z = lo; b->vz = 0; }
         if (b->x > hx) { b->x = hx; b->vx = 0; }
         if (b->z > hz) { b->z = hz; b->vz = 0; }
+        if (indoor && b->mode == BODY_FLY) collideWorld(b, h);      /* under a roof nobody flies over the walls */
         float g = groundH(b->x, b->z);
         if (b->mode == BODY_GHOST) { b->y = g; b->vy = 0; }
         else if (b->y < g) { b->y = g; b->vy = fmaxf(0, b->vy); }   /* feet on the ground: perchers get there */
