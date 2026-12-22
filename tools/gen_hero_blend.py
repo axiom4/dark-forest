@@ -1,7 +1,8 @@
 """The hero as a Blender object: assets/models/player/hero.blend, one object per part, rigged and
 animated (gen_hero_rig.py).
 
-Without hero.blend (or with --rebuild) it is made from hero.obj, as written by gen_hero_model.py.
+Without hero.blend (or with --rebuild) it is made from hero.obj, as written by gen_hero_model.py: the old plain body,
+without the actions; the textured one is put on that skeleton by gen_hero_human.py.
 With it, hero.obj, hero.mtl and hero.iqm are exported from it, keeping what was edited by hand:
 the game reads those (the .obj for the weapon arms, the .iqm, skinned, for the body). Keep the
 object, bone and action names and the pivots (see gen_hero_model.py).
@@ -25,7 +26,7 @@ PARTS = ["hips", "torso", "belly", "shoulders", "chest", "head", "face", "thighL
 
 CLIPS = ("idle", "walk", "run", "jump", "limp", "hurt") + tuple(f"grip_{n}" for n in ("axe", "stock", "fore", "pisr", "pisl", "load", "fendr", "fendl", "fendlf", "pisf")) + \
     tuple(f"{w}_{s}" for w in ("pistol", "axe", "shotgun") for s in ("hold", "down", "run", "walk", "limp", "jump")) + \
-    ("pistol_fire", "pistol_reload", "axe_swing", "shotgun_fire", "shotgun_reload", "dog_bite", "dog_punch", "knockdown", "getup", "hardland", "kneel")     # those the game plays (src/player.c, gen_hero_actions.py)
+    ("pistol_fire", "pistol_reload", "axe_swing", "shotgun_fire", "shotgun_reload", "mauled", "mauled_punch", "knockdown", "getup", "hardland", "kneel")     # those the game plays (src/player.c, gen_hero_actions.py)
 # triangles kept in the skin: it is deformed on the CPU every frame
 KEEP = {"head": 0.35, "face": 0.4, "handL": 1.0}                # the left hand is small and seen close
 KEEP_ELSE = 0.45
@@ -61,9 +62,11 @@ def colours():
 
 
 def named(ob, part):
-    """the game reads part and colour from the mesh name"""
+    """the game reads part, colour and texture from the mesh name"""
     mat = ob.data.materials[ob.data.polygons[0].material_index]
     ob.name = part + ":" + (colours().get(mat.name) or "".join("%02x" % round(c * 255) for c in mat.diffuse_color[:3]))
+    if mat.get("tex"):
+        ob.name += ":" + mat["tex"]
 
 
 def skin_export():
@@ -79,9 +82,10 @@ def skin_export():
         o.data.transform(o.matrix_world)
         o.matrix_world.identity()
         only(o)
-        m = o.modifiers.new("thin", "DECIMATE")
-        m.ratio = KEEP.get(o.name, KEEP_ELSE)
-        bpy.ops.object.modifier_apply(modifier=m.name)
+        if not o.data.uv_layers:                                 # the human mesh is already light, and textured
+            m = o.modifiers.new("thin", "DECIMATE")
+            m.ratio = KEEP.get(o.name, KEEP_ELSE)
+            bpy.ops.object.modifier_apply(modifier=m.name)
         part = o.name
         o.name = "_" + part
         for i, piece in enumerate(separate(o, "MATERIAL")):

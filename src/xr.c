@@ -33,7 +33,6 @@ static float headPos[3], hitU, hitV;
 static int hitOk, uiDrawn;
 static void uiRay(const XrPosef *aim);
 static void uiLayerPose(XrPosef *p);
-static float handLM[2][16];
 static XrActionSet set;
 static XrPath hands[2];
 static XrAction aPinchL, aGripL, aSqueezeL, aAim, aAimL, aMove, aTurn, aTrigger, aA, aB, aX, aY, aMenu, aSprint, aBuzz;
@@ -64,7 +63,7 @@ static PFN_xrEnumerateDisplayRefreshRatesFB listRates;
 static PFN_xrPerfSettingsSetPerformanceLevelEXT setPerf;
 static XrFrameState frame;
 static XrView views[2];
-static float matrices[2][16], handM[2][16], bodyYaw, headYaw, aimYaw, aimPitch;
+static float matrices[2][16], bodyYaw, headYaw, aimYaw, aimPitch;
 static int aimOk, leftOk, twoHand;
 static XrActionStateBoolean flag(XrAction a);
 static float leftYaw;
@@ -466,6 +465,7 @@ static void viewMatrix(const XrPosef *p, float *m) {
 
 /* where the right controller points, in game angles (world yaw, pitch down positive); 0 = not tracked */
 int xrAim(float *yaw, float *down) {
+    return 0;                                    /* the weapon is held as on desktop: it shoots where you look */
     if (!aimOk) return 0;
     *yaw = bodyYaw + aimYaw; *down = aimPitch;
     return 1;
@@ -521,7 +521,7 @@ int xrFrameStart(Eye out[2]) {
         XrQuaternionf g = gl.pose.orientation;
         float gm[16], gp3[3] = {gl.pose.position.x, gl.pose.position.y, gl.pose.position.z};
         poseMatrix(g.x, g.y, g.z, g.w, gp3, gm);
-        for (int e = 0; e < 2; e++) { mul4(matrices[e], gm, handLM[e]); out[e].handL = handLM[e]; }
+        (void)gm;                                       /* the arms are the game's, as on desktop: the controllers do not place them */
     }
     for (int k = 0; k < 3; k++) headPos[k] = 0.5f * ((&views[0].pose.position.x)[k] + (&views[1].pose.position.x)[k]);
     aimOk = 0; hitOk = 0;
@@ -533,7 +533,7 @@ int xrFrameStart(Eye out[2]) {
         uiRay(&loc.pose);
         float pm[16], pos[3] = {loc.pose.position.x, loc.pose.position.y, loc.pose.position.z};
         poseMatrix(h.x, h.y, h.z, h.w, pos, pm);
-        for (int e = 0; e < 2; e++) { mul4(matrices[e], pm, handM[e]); out[e].hand = handM[e]; }
+        (void)pm;
         aimOk = 1;
         /* both hands on the weapon: left grip squeezed and close to the right hand. The shot then goes along the line
          * from the left hand to the right one, which is steadier than one wrist. */
@@ -817,6 +817,6 @@ void xrRumble(float strength, int ms) {
         xrApplyHapticFeedback(session, &hi, (const XrHapticBaseHeader *)&v);
     }
 }
-int xrTwoHand(void) { return aimOk && twoHand; }
+int xrTwoHand(void) { return 0; }                 /* the arms are not the controllers' (xrAim) */
 int xrLeftSqueeze(void) { return flag(aSqueezeL).currentState; }
 #endif

@@ -139,9 +139,9 @@ void postBloom(int w, int h, float strength) {
 }
 
 /* ---- hurt vision ----
- * Below 80 health the sight blurs and closes in: the scene at 1/4
+ * Below 80 health the sight blurs, doubles and closes in: the scene at 1/4
  * resolution is laid back over itself, more towards the edges, then the
- * edges go dark, throbbing like the heart. Same scale as the limp. */
+ * edges go darker, throbbing like the heart. Same scale as the limp. */
 static void ring(float r0, float a0, float r1, float a1) {      /* radius 1 = half screen */
     gfxBegin(GL_QUAD_STRIP);
     for (int i = 0; i <= 32; i++) {
@@ -155,7 +155,7 @@ static void ring(float r0, float a0, float r1, float a1) {      /* radius 1 = ha
 void postHurt(int w, int h) {
     float k = state == ST_PLAY ? limpK(health) : 0;
     if (k <= 0) return;
-    if (vrNoCopy) {                                              /* no copy of the scene to blur: a red frame that pulses instead */
+    if (vrNoCopy) {                                              /* no copy of the scene to blur: a red frame and a veil that pulse instead */
         float a = k * (0.55f + 0.25f * sinf(SDL_GetTicks() * 0.006f));
         gfxMatrixMode(GL_PROJECTION); gfxPushMatrix(); gfxLoadIdentity(); gfxOrtho(0, 1, 0, 1, -1, 1);
         gfxMatrixMode(GL_MODELVIEW); gfxPushMatrix(); gfxLoadIdentity();
@@ -165,6 +165,9 @@ void postHurt(int w, int h) {
         gfxDepthMask(GL_FALSE);
         gfxEnable(GL_BLEND);
         gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        float mist = k * (0.16f + 0.09f * sinf(SDL_GetTicks() * 0.0021f));      /* and the sight clouds over: a grey veil that comes and goes */
+        gfxColor4f(0.30f, 0.32f, 0.34f, mist);
+        gfxBegin(GL_QUADS); gfxVertex2f(0, 0); gfxVertex2f(1, 0); gfxVertex2f(1, 1); gfxVertex2f(0, 1); gfxEnd();
         const float i0 = 0.30f;                                  /* the clear window: the middle stays readable to aim */
         gfxBegin(GL_QUADS);
         for (int s = 0; s < 4; s++) {                            /* bottom, right, top, left */
@@ -214,30 +217,37 @@ void postHurt(int w, int h) {
     quad(0, 0);
     gfxBindTexture(GL_TEXTURE_2D, tSmall);
     gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, qw, qh);
-    for (int i = 0; i < 4; i++) {                               /* running average of 4 shifted copies */
-        gfxColor4f(1, 1, 1, 1.0f / (i + 1));
-        gfxEnable(GL_BLEND);
-        gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        quad((i & 1 ? 1.5f : -1.5f) / qw, (i & 2 ? 1.5f : -1.5f) / qh);
+    for (int pass = 0; pass < 3; pass++) {
+        float o = (pass + 0.5f) * (0.4f + 0.6f * k);
+        for (int i = 0; i < 4; i++) {                           /* running average of 4 shifted copies, wider at every pass */
+            gfxColor4f(1, 1, 1, 1.0f / (i + 1));
+            gfxEnable(GL_BLEND);
+            gfxBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            quad((i & 1 ? o : -o) / qw, (i & 2 ? o : -o) / qh);
+        }
+        gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, qw, qh);
     }
-    gfxCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, qw, qh);
 
     gfxViewport(0, 0, w, h);
     gfxDisable(GL_BLEND);
     gfxColor3f(1, 1, 1);
     gfxBindTexture(GL_TEXTURE_2D, tScene);
     quad(0, 0);
-    gfxEnable(GL_BLEND);                                          /* blur: the center stays readable enough to aim */
+    gfxEnable(GL_BLEND);
+    /* the eyes do not hold: every 3 s the focus slips and the sight doubles, then you blink it back enough to aim */
+    float slip = 0.5f + 0.5f * sinf(levelTime * 2.1f), mid = k * (0.45f + 0.40f * slip);
+    gfxColor4f(1, 1, 1, k * (0.20f + 0.25f * slip));
+    quad(k * (0.006f + 0.014f * slip), k * 0.005f * sinf(levelTime * 1.3f));
     gfxBindTexture(GL_TEXTURE_2D, tSmall);
-    ring(0, 0.45f * k, 0.4f, 0.6f * k);
-    ring(0.4f, 0.6f * k, 0.8f, k);
-    ring(0.8f, k, 1.5f, k);
+    ring(0, mid, 0.35f, fmaxf(mid, 0.70f * k));
+    ring(0.35f, fmaxf(mid, 0.70f * k), 0.7f, k);
+    ring(0.7f, k, 1.5f, k);
 
     gfxDisable(GL_TEXTURE_2D);                                    /* tunnel vision */
     gfxBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
     float beat = 0.5f + 0.5f * sinf(levelTime * 7), edge = 0.75f - 0.25f * k - 0.05f * k * beat;
-    ring(edge - 0.2f, 0, edge + 0.3f, 0.75f * k);
-    ring(edge + 0.3f, 0.75f * k, 1.5f, 0.97f * k);
+    ring(edge - 0.2f, 0, edge + 0.4f, 0.30f * k);
+    ring(edge + 0.4f, 0.30f * k, 1.5f, 0.50f * k);
 
     gfxRestoreState();
     gfxDepthMask(GL_TRUE);

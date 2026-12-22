@@ -23,16 +23,17 @@ BLEND = os.path.join(PLAYER, "hero.blend")
 WEAPONS = os.path.join(DIR, "..", "assets", "models", "weapons", "weapons.blend")
 
 GRIP_Y, HAND_F = 0.066, -0.02                           # as src/player.c, include/hands.h
-HAND_DS = {"axe": 0.0, "pisr": 0.0, "pisf": 0.0}           # HAND_D(id) of src/player.c: the palm on the handle
+HAND_DS = {"axe": 0.0, "pisr": 0.0, "pisf": 0.0, "stock": 0.0092}           # HAND_D(id) of src/player.c: the palm on the handle
 HAND_D = 0.016
 BASE = (0.9, 1.1, 0.8)                                  # the three joints of a finger close in this ratio
 # id: name, handle radius, tilt (degrees), left, how to close; the order of enum in include/hands.h
 GRIPS = [
-    ("axe", 0.0145, 25, 0, None), ("stock", 0.023, 50, 0, None), ("fore", 0.024, 35, 0, None),
+    ("axe", 0.0145, 25, 0, None), ("stock", 0.023, 0, 0, None), ("fore", 0.024, 35, 1, None),
     ("pisr", 0.021, 0, 0, None), ("pisl", 0.036, 0, 1, None), ("load", 0.021, 0, 1, "pinch"),
     ("fendr", 0.075, 10, 0, "fist"), ("fendl", 0.075, 10, 1, "open"), ("fendlf", 0.075, 10, 1, "fist"),
-    ("pisf", 0.021, 0, 0, None),
+    ("pisf", 0.021, 0, 0, None), ("stof", 0.023, 0, 0, None),       # stof: the stock, trigger pulled (only inside gen_hero_actions.py's clips)
 ]
+PULLED = {"pisf": "pisr", "stof": "stock"}               # the same hold, the index pulling
 PULL = 0.18                                             # pisf: the index closes this much further than on the trigger
 # grip -> (weapon parts, x offset in weapons.blend, weapon -> grip frame, grip frame: centre, axis, back of the hand)
 # weapons.blend is Z up with the barrel to +Y (game: x, z, -y); the grip frame is the game's, see src/player.c
@@ -43,11 +44,9 @@ def _gf_none(p):
 REAL = {
     "pisr": (("w_pistol.grip", "w_pistol.frame"), 0.0, _gf_pistol),
     "axe": (("w_axe.handle",), 0.8, _gf_none),
-    "stock": (("w_shotgun.stock", "w_shotgun.receiver"), 0.4, _gf_none),
-    "fore": (("w_shotgun.forend", "w_shotgun.barrels"), 0.4, lambda p: p - Vector((0, 0, -0.27))),   # arm() at (0,0,-.27)
+    "fore": (("w_shotgun.forend", "w_shotgun.barrels"), 0.4, lambda p: p - Vector((0, 0, -0.16))),   # the rear of the forend, where FO of gen_hero_actions.py has the hand
 }
-TRIGGER = ("w_pistol.trigger", 0.0, _gf_pistol)
-TRIGGER_AT = Vector((0, 0.0315, -0.0225))               # pistol(): the trigger is drawn on its pivot
+TRIGGERS = {"pisr": ("w_pistol.trigger", Vector((0, 0.0315, -0.0225)))}      # and its pivot, where pistol() draws it
 CONTACT = 0.0045                                        # finger radius: its centre stops this far from the surface
 
 
@@ -76,7 +75,9 @@ def hand_of(left):
 
 def key_pose(name, fingers):
     """fingers: bone -> 3x3 rotation matrix in rig axes; baked as a one-frame action"""
-    act = bpy.data.actions.get(name) or bpy.data.actions.new(name)
+    if name in bpy.data.actions:                          # its old keys, of the other hand perhaps
+        bpy.data.actions.remove(bpy.data.actions[name])
+    act = bpy.data.actions.new(name)
     act.use_fake_user = True
     rig.animation_data.action = act
     for pb in rig.pose.bones:
@@ -139,7 +140,8 @@ def hand_frame(c, a, d, rh, tilt, left, hd=HAND_D):
     f = g * cs - a * sn
     w = Vector(c) - f * GRIP_Y + d * (0.019 + rh) + d * hd + f * HAND_F
     X = -d if left else d
-    return w, Matrix(((X.x, -f.x, a.x), (X.y, -f.y, a.y), (X.z, -f.z, a.z)))
+    Z = X.cross(-f)                                         # a itself without tilt; with it the hand turns, it is not sheared
+    return w, Matrix(((X.x, -f.x, Z.x), (X.y, -f.y, Z.y), (X.z, -f.z, Z.z)))
 
 
 _weapons = {}
@@ -191,7 +193,8 @@ def _hits(tree, bone, r=FINGER_R):
 
 
 def solve_mesh(n, tree, trigger):
-    """per finger: the closing of its three joints (as multiples of BASE), the index ends on the trigger"""
+    """per finger: the closing of its three joints (as multiples of BASE), the index ends on the trigger; the others close
+    all together until one touches, then the joints beyond it go on, so that the finger wraps"""
     out = {}
     for k in R.FINGERS:
         bones = [f"{k}{i + 1}.{n}" for i in range(3)]
@@ -203,15 +206,18 @@ def solve_mesh(n, tree, trigger):
                 dd = (tip(bones[2]) - trigger).length
                 if dd < bd:
                     best, bd = kk, dd
+            print(f"  index to the trigger: {bd * 100:.1f} cm")
             out[k] = [best] * 3
             continue
-        x = 0.0
-        while x < 1.5:                                    # the three joints together, as BASE: as far as no joint enters the weapon
-            apply(finger_rot(n, k, x + 0.05))
-            if any(_hits(tree, b) for b in bones):
-                break
-            x += 0.05
-        out[k] = [x] * 3
+        xs = [0.0] * 3
+        for first in range(3):
+            while max(xs) < 1.5:
+                go = [x + 0.05 * (i >= first) for i, x in enumerate(xs)]
+                apply({b: R.turn((R.Y, (1 if n == "L" else -1) * x * c)) for b, x, c in zip(bones, go, BASE)})
+                if any(_hits(tree, b) for b in bones[first:]):
+                    break
+                xs = go
+        out[k] = xs
     return out
 
 
@@ -271,9 +277,30 @@ def solve(n, rh, tilt, mode):
 FRAMES = {                                              # arm() of src/player.c: handle centre, axis, back of the hand, in the grip frame
     "pisr": ((0, -0.032, 0.012), (0, -1, 0), (0.86, 0, 0.51)),
     "axe": ((0, 0.02, 0.016), (0, -1, 0.14), (1, 0, 0.35)),
-    "stock": ((0, 0.049, 0.11), (0, -0.15, 1), (0.82, -0.57, 0)),
+    "stock": ((-0.0015, 0.0538, 0.0798), (-0.2556, -0.4710, 0.8443), (0.8439, -0.5348, -0.0429)),       # the palm on the right of the stock's wrist, the wrist straight behind it
     "fore": ((0.008, 0.062, 0), (0, 0, 1), (-0.4, -1, 0)),
 }
+
+# the hold on the shotgun, searched against the meshes of stock, guard and triggers with the gun at the shoulder: three
+# fingers round the wrist of the stock, the thumb over it onto the left side, the last joint of the index on the rear
+# trigger (stof: 5 mm further back, where the blade goes). Radians: spread, the three joints; thumb: also its roll, opposed to the fingers
+HELD = {
+    "index": (0.008, -0.148, 0.438, 0.038), "middle": (0.04, 0.129, 0.59, 0.037),
+    "ring": (0.085, 0.298, 0.678, 0.242), "little": (0.003, 0.621, 0.235, 0.21),
+    "thumb": (1.0, 0.985, 0.064, -0.05, -1.237),
+}
+HELD_PULL = (0.084, -0.2, 0.592, 0.088)                 # stof: the index
+
+
+def held(pulled):
+    out = {}
+    for k, v in HELD.items():
+        s, a, b, c = (HELD_PULL if pulled and k == "index" else v)[:4]
+        along = rig.data.bones[f"{k}1.R"]
+        along = (along.tail_local - along.head_local).normalized()
+        out[f"{k}1.R"] = R.turn((along, v[4] if k == "thumb" else 0), (R.Y, -a), (R.X, s))
+        out[f"{k}2.R"], out[f"{k}3.R"] = R.turn((R.Y, -b)), R.turn((R.Y, -c))
+    return out
 
 
 def build_grips():
@@ -286,8 +313,11 @@ def build_grips():
             ks, th = [0.12, 0.10, 0.08, 0.08], 0.0
         elif mode == "pinch":
             ks, th = [0.7, 0.6, 0.6, 0.6], 0.9
-        elif name in REAL or name == "pisf":
-            src = "pisr" if name == "pisf" else name
+        elif name in ("stock", "stof"):
+            key_pose(f"grip_{name}", held(name == "stof"))
+            continue
+        elif name in REAL or name in PULLED:
+            src = PULLED.get(name, name)
             parts, off, gfr = REAL[src]
             c, a, d = FRAMES[src]
             apply({})
@@ -295,14 +325,14 @@ def build_grips():
             w, Rm = hand_frame(c, a, d, rh, tilt, left, HAND_DS.get(src, HAND_D))
             tree = weapon_bvh(parts, off, gfr, w, Rm, h)
             trig = None
-            if src == "pisr":
-                tp, toff, tg = TRIGGER
+            if src in TRIGGERS:
+                tp, at = TRIGGERS[src]
                 o = _weapons[tp]
-                cen = sum((o.matrix_basis @ v.co for v in o.data.vertices), Vector()) / len(o.data.vertices) - Vector((toff, 0, 0))
-                trig = Rm.transposed() @ (tg(Vector((cen.x, cen.z, -cen.y)) + TRIGGER_AT) - w) + h
+                cen = sum((o.matrix_basis @ v.co for v in o.data.vertices), Vector()) / len(o.data.vertices) - Vector((off, 0, 0))
+                trig = Rm.transposed() @ (gfr(Vector((cen.x, cen.z, -cen.y)) + at) - w) + h
             per = solve_mesh(n, tree, trig)
             ths = solve_thumb_mesh(n, tree)
-            if name == "pisf":
+            if name in PULLED:
                 per["index"] = [x + PULL for x in per["index"]]
             into = 1 if n == "L" else -1
             for k, xs in per.items():

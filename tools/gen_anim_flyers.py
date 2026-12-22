@@ -43,7 +43,7 @@ def flyer(bat):
              ("head", "body", (0, head_at, .17), (0, head_at, .23)),
              ("jaw", "head", (0, .11 if bat else .205, .153 if bat else .173), (0, .17 if bat else .28, .15)),
              ("tail", "body", (0, -.08, .155), (0, -.2, .155)),
-             ("legs", "body", (0, -.06 if bat else -.02, .12 if bat else .09), (0, -.09, .03))]
+             ("legs", "body", (0, -.075 if bat else -.02, .125 if bat else .09), (0, -.10, .03))]
     for side, x in (("L", -1), ("R", 1)):
         bones += [("wing." + side, "body", (.045 * x, .035 if bat else .045, .175), (.26 * x, .04, .185)),
                   ("tip." + side, "wing." + side, (.26 * x, .04, .185), (.55 * x, .04, .19))]
@@ -167,6 +167,8 @@ def wraith():
 
 if __name__ == "__main__":
     for name, (bones, weights, clips) in (("wraith", wraith()), ("crow", flyer(False)), ("bat", flyer(True))):
+        if {"wraith", "crow", "bat"} & set(sys.argv) and name not in sys.argv:      # "-- --rebuild crow bat": only those
+            continue
         base.NAME, base.SKIP, base.CLIPS = name, (), tuple(clips)
         base.BONES, base.weights, base.dress, base.REWRITE = bones, weights, lambda: None, False
         base.clips = lambda clips=clips: clips

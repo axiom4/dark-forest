@@ -14,6 +14,7 @@ typedef struct { char name[32]; int first, n; } IqmAnim;
 typedef struct {
     int nvert, ntri, njoint, nmesh, nanim, nframe;
     float *pos, *nrm;               /* 3 per vertex, rest pose */
+    float *uv;                      /* 2 per vertex, 0 if the file has none */
     unsigned char *bi, *bw;         /* 4 joints and weights (/255) per vertex */
     unsigned *tri;                  /* 3 per triangle */
     float *frames;                  /* nframe * njoint * IQM_POSE */

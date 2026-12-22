@@ -191,7 +191,8 @@ def norm(a):
 
 
 def sweep(o, mat, pts, r, sides=10, xf=ident, caps=True):
-    """smooth tube along a polyline (rings oriented on the average tangent)"""
+    """smooth tube along a polyline (rings oriented on the average tangent); r: one radius, or one per point"""
+    radii = r if isinstance(r, (list, tuple)) else [r] * len(pts)
     rings = []
     for i, p in enumerate(pts):
         a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
@@ -202,7 +203,7 @@ def sweep(o, mat, pts, r, sides=10, xf=ident, caps=True):
         for k in range(sides):
             c, sn = math.cos(k * 2 * math.pi / sides), math.sin(k * 2 * math.pi / sides)
             n = tuple(u[j] * c + w[j] * sn for j in range(3))
-            ring.append((tuple(p[j] + n[j] * r for j in range(3)), n))
+            ring.append((tuple(p[j] + n[j] * radii[i] for j in range(3)), n))
         rings.append(ring)
     for r0, r1 in zip(rings, rings[1:]):
         for k in range(sides):

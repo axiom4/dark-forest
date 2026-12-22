@@ -9,6 +9,7 @@ that gapes, a plucked flank with the ribs out, a bare finger in one wing.
 
 Final model space: meters, +Y up, beak towards +Z, body at y=0.14.
 Parts (pivots and animations in assets/models/monsters/crow.parts):
+  c_skull c_headsock c_beakteeth c_beakgore     bare-bone face, sockets, barbs, blood (head)
   c_body c_skin c_ribs c_tail c_legs c_talons   body (body animation)
   c_head c_hackle c_beak c_eyes                 head; c_jaw lower jaw (jaw)
   c_wingL c_wingR c_wingRb                      wings (and exposed bones), rotate around the shoulder
@@ -172,6 +173,33 @@ def crow():
     loft(o, "feather", [(0.11, Y + 0.034, 0.0, 0.0), (0.115, Y + 0.034, 0.034, 0.036), (0.14, Y + 0.043, 0.041, 0.043),
                         (0.17, Y + 0.048, 0.040, 0.041), (0.195, Y + 0.046, 0.033, 0.034), (0.214, Y + 0.040, 0.022, 0.025),
                         (0.222, Y + 0.037, 0.0, 0.0)], 20)
+    o.part("c_skull")                                             # the face is bare bone: the feathers rotted off it
+    loft(o, "bone", [(0.158, Y + 0.051, 0.0, 0.0), (0.160, Y + 0.051, 0.034, 0.036), (0.172, Y + 0.049, 0.0415, 0.0425),
+                     (0.186, Y + 0.047, 0.0385, 0.0395), (0.198, Y + 0.045, 0.033, 0.034), (0.212, Y + 0.041, 0.024, 0.0265),
+                     (0.219, Y + 0.038, 0.0, 0.0)], 24)
+    for s in (-1, 1):                                             # brow ridges frowning over the sockets, cheekbones
+        sweep(o, "bone", [(s * 0.012, Y + 0.063, 0.214), (s * 0.028, Y + 0.073, 0.197), (s * 0.039, Y + 0.077, 0.176),
+                          (s * 0.040, Y + 0.080, 0.152)], [0.0035, 0.0065, 0.0055, 0.0008], 8)
+        sweep(o, "bone", [(s * 0.021, Y + 0.030, 0.208), (s * 0.036, Y + 0.032, 0.188), (s * 0.041, Y + 0.036, 0.166)],
+              [0.003, 0.0045, 0.001], 8)
+    for a in range(10, 351, 20):                                  # ragged skin where the bone comes out
+        r = math.radians(a)
+        c, sn, L = math.cos(r), math.sin(r), rnd.uniform(0.010, 0.026)
+        feather(o, "feather", (c * 0.040, Y + 0.050 + sn * 0.041, 0.158), (c * 0.12, sn * 0.12, 1), (c, sn, 0), L, 0.013,
+                lift=0.003, tip=0.8, fray=0.4, rnd=rnd)
+    o.part("c_headsock")                                          # black eye sockets
+    for s in (-1, 1):
+        loft(o, "beak", [(-0.012, 0, 0.0, 0.0), (-0.010, 0, 0.0125, 0.0115), (0.012, 0, 0.0125, 0.0115), (0.013, 0, 0.0, 0.0)], 14,
+             xf=lambda p, s=s: (s * (0.0275 + p[2]), Y + 0.056 + p[1], 0.187 + p[0]))
+    o.part("c_beakteeth")                                         # a beak that tears: hooked barbs along the edges
+    for s in (-1, 1):
+        for k in range(6):
+            z = 0.222 + k * 0.0145
+            x = s * (0.0165 - k * 0.0021)
+            sweep(o, "bone", [(x, Y + 0.030 - k * 0.0012, z), (x, Y + 0.021 - k * 0.0012, z - 0.003)], [0.0024, 0.0003], 6)
+    o.part("c_beakgore")                                          # blood dried on the hook
+    loft(o, "gore", [(0.288, Y + 0.0355, 0.0, 0.0), (0.289, Y + 0.0355, 0.0099, 0.0146), (0.309, Y + 0.026, 0.0064, 0.0112),
+                     (0.3195, Y + 0.016, 0.0035, 0.0066), (0.3225, Y + 0.0095, 0.0, 0.0)], 12)
     o.part("c_hackle")                                            # shaggy ruff, the mark of a raven
     for row, (z, rx, ry, cy, L) in enumerate(((0.128, 0.040, 0.040, 0.032, 0.062), (0.108, 0.047, 0.051, 0.018, 0.070))):
         for k in range(15):
@@ -190,11 +218,11 @@ def crow():
         for k in range(3):
             feather(o, "feather", (s * (0.004 + k * 0.005), Y + 0.064, 0.200), (0, -0.2, 1), (s * 0.3, 1, 0.2),
                     0.048 - k * 0.008, 0.012, lift=0.002)
-    o.part("c_eyes")
+    o.part("c_eyes")                                              # embers deep in the sockets
     for s in (-1, 1):
-        loft(o, "glow", [(-0.007, 0, 0.0, 0.0), (-0.006, 0, 0.005, 0.005), (0.0, 0, 0.0085, 0.0085),
-                         (0.005, 0, 0.005, 0.005), (0.006, 0, 0.0, 0.0)], 10,
-             xf=lambda p, s=s: (s * (0.033 + p[2] * 0.6), Y + 0.056 + p[1], 0.188 + p[0]))
+        loft(o, "glow", [(-0.007, 0, 0.0, 0.0), (-0.0045, 0, 0.0045, 0.0045), (0.0, 0, 0.0072, 0.0072),
+                         (0.0045, 0, 0.0035, 0.0035), (0.006, 0, 0.0, 0.0)], 10,
+             xf=lambda p, s=s: (s * (0.0375 + p[2] * 0.6), Y + 0.056 + p[1], 0.188 + p[0]))
     o.part("c_tail")                                              # 12 tail feathers, rounded tail
     for k in range(12):
         if k == 9:
@@ -228,5 +256,5 @@ def crow():
 
 if __name__ == "__main__":
     g.MATS.update({"feather": (0.06, 0.06, 0.07), "skin": (0.22, 0.15, 0.15), "bone": (0.70, 0.67, 0.58),
-                   "beak": (0.08, 0.075, 0.075), "glow": (0.9, 0.15, 0.08), "claw": (0.2, 0.19, 0.17)})
+                   "beak": (0.08, 0.075, 0.075), "glow": (0.9, 0.15, 0.08), "gore": (0.25, 0.02, 0.02), "claw": (0.2, 0.19, 0.17)})
     crow()

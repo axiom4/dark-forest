@@ -105,15 +105,15 @@ typedef struct {
 #define PIN_TIME 8.0f       /* the dog pins you until you throw it off (at most, s): pin counts down */
 Mon *heldDog(void);                              /* game.c: the dog you hold in your hands (on the ground, pin > 0), or NULL */
 extern float heldPull[3];
-extern float pinElev;                           /* player.c: lying with the dog on top, minimum view degrees */
-void fendTrack(void);                            /* player.c: dog on top of you, before the world */                         /* player.c: how far the held dog is pulled closer so its mouth is within reach of the right arm */
-extern const Mon *pullMon;                        /* player.c: the dog heldPull applies to */
-int monHeld(const Mon *m, float off[3]);         /* model.c: shake of the dog held by the neck (m); 0 = not held */
-void dogNeck(const Mon *m, float out[3]);        /* model.c: the center of its neck in the world, where the hands grab it */
+int heroLying(void);                             /* player.c: on the ground or getting up: no weapon in hand */
+extern float fallYaw;                            /* player.c: which way the body lies */
+void fendTrack(void);                            /* player.c: before the world is drawn, brings the pinning dog (heldPull) to its place in the fight */
+extern const Mon *pullMon;                       /* player.c: the dog heldPull applies to */
+#define FIGHT_DOG {-0.05f, -0.01f, -0.29f}       /* the dog's origin in the hero's space, game axes (DOG in tools/gen_dog_fight.py) */
+#define FIGHT_MOUTH {0, 0.850f, 0.985f}          /* between its teeth at rest, in its own space (MOUTH there) */
+float fightFrame(const Mon *m);                  /* model.c: frame of the two fight loops */
+float fightIn(const Mon *m);                     /* model.c: 0..1 from the fall into the fight */
 void dogMouth(const Mon *m, float out[3]);
-void dogTug(float out[3]);                          /* model.c: yank of the held dog: sideways, forward, up (-1..1) */
-void dogPt(const Mon *m, float dx, float dy, float dz, float out[3]);   /* model.c: head point (head + dx,dy,dz in the model) in the world, bowed too */
-void dogMouthSide(const Mon *m, float out[3]);       /* model.c: its mouth in the world, where it bites the arm */
 /* hands that sprout from the ground and hold you by the ankles */
 #define MAXGRAB 4
 typedef struct { float x, z, yaw, t, hp, rel; int on; } Grab;   /* rel: instant it lets go (0 = holding) */
@@ -224,8 +224,8 @@ extern int stereo;
 #else
 #define EYE_H 1.68f         /* the eyes above the feet: where hero.blend's eyes are in the body's stance (player.c draws it, gen_hero_actions.py EYE) */
 #endif
-extern float bodyLift, kneelK; extern int bodyDown;   /* knocked down: first person has no standing body to show */
-int heroFall(int up, float t, float *drop, float *tilt);   /* hero.blend's knockdown / getup / hardland: the camera rides its head (player.c) */
+extern float bodyLift; extern int bodyDown;   /* knocked down: first person has no standing body to show */
+int heroFall(int up, float t, float amount, float *drop, float *tilt);   /* hero.blend's knockdown / getup / hardland: the camera rides its head (player.c) */
 extern const Eye *eye;        /* the eye being drawn, NULL on a flat screen */
 extern float jumpY;           /* height above the support, 0 = on the ground */
 
@@ -236,7 +236,9 @@ extern float weaponT;              /* time spent in the state */
 extern int magAmmo[3];            /* rounds in the magazine / in the barrels */
 #define MAG_PISTOL 6      /* Colt: 6-round cylinder */
 #define MAG_SHOTGUN 2
-#define RELOAD_PISTOL 1.6f
+#define RELOAD_PISTOL 1.9f
+#define WEAPON_LOWER 0.32f     /* weapon change: the old one down, the new one up */
+#define WEAPON_RAISE 0.40f
 #define RELOAD_SHOTGUN 1.8f
 #define SWING_TIME 0.55f
 void requestWeapon(int w);

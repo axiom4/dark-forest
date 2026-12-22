@@ -57,6 +57,7 @@ static int parse(Iqm *q, const unsigned char *d, size_t len) {
         uint32_t fmt = 7, size = 3;                 /* 7 float, 1 ubyte */
         int bit = 0;
         if (va[0] == 0) { dst = q->pos; bit = 1; }
+        else if (va[0] == 1) { dst = q->uv = realloc(q->uv, nv * 2 * sizeof(float)); size = 2; if (!dst) return 0; }     /* optional */
         else if (va[0] == 2) { dst = q->nrm; bit = 2; }
         else if (va[0] == 4) { dst = q->bi; bit = 4; fmt = 1; size = 4; }
         else if (va[0] == 5) { dst = q->bw; bit = 8; fmt = 1; size = 4; }
@@ -142,7 +143,7 @@ Iqm *iqmLoad(const char *path) {
 
 void iqmFree(Iqm *q) {
     if (!q) return;
-    free(q->pos); free(q->nrm); free(q->bi); free(q->bw); free(q->tri);
+    free(q->pos); free(q->nrm); free(q->uv); free(q->bi); free(q->bw); free(q->tri);
     free(q->mesh); free(q->anim); free(q->frames); free(q);
 }
 

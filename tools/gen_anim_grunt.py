@@ -235,6 +235,17 @@ def skull():
     low.make("g_jawteeth", smooth=False)
 
 
+def gaunt():
+    """the head to a man's size, long and hollow, the jaw hanging open"""
+    for o in bpy.data.objects:
+        if o.name in ("g_skull", "g_socket", "g_eyeL", "g_eyeR", "g_jaw", "g_teeth", "g_jawteeth", "g_flesh"):
+            for v in o.data.vertices:
+                if v.co.z > 1.93:
+                    v.co = (v.co.x * .70, v.co.y * .84, 2.13 + (v.co.z - 2.13) * .88)
+                    if o.name in ("g_jaw", "g_jawteeth"):
+                        v.co.z -= .055 * min(1, max(0, (v.co.y + .02) / .12))
+
+
 def weapons():
     """claws, talons and bone spurs"""
     sp = Shape()
@@ -395,6 +406,7 @@ def dress():
     weapons()
     rot(rnd)
     slim()
+    gaunt()
 
 
 # ------------------------------------------------------------- animations ----
@@ -631,11 +643,13 @@ def export(path):
         return at
 
     # mesh, in the rest pose
-    pos, nrm, bi, bw, tris, meshes = [], [], [], [], [], []
+    pos, nrm, uv, bi, bw, tris, meshes = [], [], [], [], [], [], []
+    textured = any(o.data.uv_layers for o in parts)            # the hero only
     for o in parts:
         me = o.data
         me.calc_loop_triangles()
         normals = me.corner_normals
+        layer = me.uv_layers.active.data if me.uv_layers else None
         first_v, first_t, seen = len(pos), len(tris), {}
         vw = []
         for v in me.vertices:
@@ -651,11 +665,13 @@ def export(path):
             tri = []
             for vi, li in zip(t.vertices, t.loops):
                 n = normals[li].vector
-                key = (vi, round(n.x, 3), round(n.y, 3), round(n.z, 3))
+                st = tuple(layer[li].uv) if layer else (0.0, 0.0)
+                key = (vi, round(n.x, 3), round(n.y, 3), round(n.z, 3), round(st[0], 5), round(st[1], 5))
                 if key not in seen:
                     seen[key] = len(pos)
                     pos.append(game(me.vertices[vi].co))
                     nrm.append(game(n))
+                    uv.append((st[0], 1 - st[1]))           # the first row of the image is the top
                     bi.append(vw[vi][0])
                     bw.append(vw[vi][1])
                 tri.append(seen[key])
@@ -671,6 +687,9 @@ def export(path):
 
     frames, anims = [], []
     for clip in CLIPS:
+        if clip not in bpy.data.actions:
+            print("  no action", clip)
+            continue
         act = bpy.data.actions[clip]
         arm.animation_data.action = act
         first = len(frames)
@@ -713,6 +732,8 @@ def export(path):
               (2, 7, 3, b"".join(struct.pack("<3f", *v) for v in nrm)),
               (4, 1, 4, b"".join(struct.pack("<4B", *v) for v in bi)),
               (5, 1, 4, b"".join(struct.pack("<4B", *v) for v in bw))]
+    if textured:
+        arrays.append((1, 7, 2, b"".join(struct.pack("<2f", *v) for v in uv)))
     at = 16 + 27 * 4
     body = bytearray()
 

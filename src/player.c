@@ -53,19 +53,6 @@ static void handAt(int id, P3 w, P3 a, P3 d, int left) {
     gfxPopMatrix();
 }
 
-/* wrist of a hand closed on a handle through c (radius rh, axis a).
- * With tilt the handle crosses the palm diagonally (real grip: from the
- * base of the index to the heel of the little finger); *ax = knuckle axis */
-static P3 gripWrist(P3 c, P3 a, P3 d, float rh, int left, float tilt, P3 *ax) {
-    a = nrm3(a);
-    d = nrm3(sub3(d, mul3(a, dot3(d, a))));
-    P3 g = left ? crs3(a, d) : crs3(d, a);
-    float cs = cosf(tilt / DEG), sn = sinf(tilt / DEG);
-    P3 f = sub3(mul3(g, cs), mul3(a, sn));
-    *ax = add3(mul3(a, cs), mul3(g, sn));
-    return add3(sub3(c, mul3(f, GRIP_Y)), mul3(d, 0.019f + rh));
-}
-
 /* The meshes (assets/models/player/hand_*.obj, ~5 MB each) are read in a thread
  * at startup, while the title is up, and on first use go into a display
  * list (a few ms), so weapon switching does not stall. */
@@ -80,8 +67,8 @@ static void handCompute(int id) { handTri[id] = objTris9(HAND_OBJ[id], &handNV[i
 
 static int SDLCALL handWorker(void *unused) {
     (void)unused;
-    static const int order[NHANDS] = {H_PISR, H_PISL, H_LOAD, H_AXE, H_STOCK, H_FORE, H_FENDR, H_FENDL, H_FENDLF, H_PISF};   /* pistol first, the starting weapon */
-    for (int i = 0; i < NHANDS; i++) {
+    static const int order[] = {H_FENDL, H_FENDLF};   /* the headset's free left hand; the others are only in hero.blend */
+    for (int i = 0; i < 2; i++) {
         handCompute(order[i]);
         SDL_SetAtomicInt(&handReady[order[i]], 1);
     }
@@ -145,7 +132,7 @@ static void limb(const char *part, P3 a, P3 b, P3 x, P3 top) {
 }
 
 /* arm bones as in tools/gen_hero_model.py (UPARM, FOREARM) */
-#define HAND_D(id) ((id) == H_AXE || (id) == H_PISR || (id) == H_PISF ? 0.0f : 0.016f)   /* the hero hand on the handle: shift of the wrist along the back of the hand (the palm on the handle, tools/gen_hero_grips.py) and along the fingers */
+#define HAND_D(id) ((id) == H_AXE || (id) == H_PISR || (id) == H_PISF ? 0.0f : (id) == H_STOCK ? 0.0092f : 0.016f)   /* the hero hand on the handle: shift of the wrist along the back of the hand (the palm on the handle, tools/gen_hero_grips.py) and along the fingers */
 #define HAND_F (-0.02f)
 #define UPARM 0.34f
 #define FOREARM 0.27f
@@ -156,21 +143,16 @@ static P3 shoulderE[2];
 static P3 bodyShoulder[2];                    /* the shoulders of the body model in eye space, as last drawn (first person) */
 static int bodyShoulderOk;
 static void glMat(IqmMat m);
-static IqmMat bodyClav[2];                    /* the body's clavicles in eye space, as last drawn (first person) */
-static int armFP;                             /* first person: the shoulder is out of view */
-static float leftFree;                        /* 1 = the left hand has left the weapon: in the reflection it adapts to the arm */
+static IqmMat bodyEye[2][IQM_MAXJOINTS];      /* the body's joints in eye space, as last drawn: [0] first person, [1] the reflection */
+static int inMirror;                          /* mirrorWeapon is drawing */
 
-/* hand (wrist w, knuckle axis x, back towards d) and arm. In the reflection
- * the elbow sits where the two bones put it, on the HARM[id] side; in first
- * person the wrist rules: forearm straight along HARM[id], then towards the shoulder */
+/* hand (wrist w, knuckle axis x, back towards d) and arm, the elbow on the HARM[id] side: only for the headset's free left hand */
 static void armLimbs(int id, P3 w, P3 x, P3 d, P3 s, P3 e, int left);
 static int heroArm(P3 s, P3 e, P3 w, P3 a, P3 d, int id, int left);
 static int heroClipArms(float dx, float dy, float down);
-static int biteArm(IqmMat *skin, P3 *tr, P3 *el, P3 *wr);
-static int biteLeft(P3 w, float hit);
 static int heroArmDraw(const IqmMat *skin, int left);
 /* hand and the two arm bones, shoulder s, elbow e, wrist w */
-static void armAt(P3 w, P3 x, P3 d, int id, int left) {
+__attribute__((unused)) static void armAt(P3 w, P3 x, P3 d, int id, int left) {
     P3 l = HARM[id];
     x = nrm3(x);
     d = nrm3(sub3(d, mul3(x, dot3(d, x))));
@@ -178,33 +160,17 @@ static void armAt(P3 w, P3 x, P3 d, int id, int left) {
     P3 pole = add3(add3(mul3(x, l.x), mul3(f, l.y)), mul3(d, l.z));
     GLfloat m[16];
     gfxGetFloatv(GL_MODELVIEW_MATRIX, m);                         /* rotations and mirror only: the inverse is the transpose */
-    if (armFP && (id == H_AXE || id == H_FORE)) {                /* the swing turns the hand, the view pitch turns the forend: the elbow stays low and out, as seen from the eye */
-        P3 pe = id == H_AXE ? v3(0.45f, -1, 0.35f) : v3(-1, -0.6f, 0.2f);
-        pole = v3(m[0] * pe.x + m[1] * pe.y + m[2] * pe.z, m[4] * pe.x + m[5] * pe.y + m[6] * pe.z, m[8] * pe.x + m[9] * pe.y + m[10] * pe.z);
-    }
     P3 q = sub3(shoulderE[left], v3(m[12], m[13], m[14]));
     P3 s = v3(m[0] * q.x + m[1] * q.y + m[2] * q.z, m[4] * q.x + m[5] * q.y + m[6] * q.z, m[8] * q.x + m[9] * q.y + m[10] * q.z);
     P3 ws = sub3(s, w), u = nrm3(ws);
-    float loose = left && !armFP ? leftFree : 0, far = sqrtf(dot3(ws, ws)) - 0.97f * (UPARM + FOREARM);
-    if (far > 0) {                                               /* free hand: stays within reach */
-        w = add3(w, mul3(u, far * loose));
-        ws = sub3(s, w);
-    }
     float D = fmaxf(0.10f, fminf(0.985f * (UPARM + FOREARM), sqrtf(dot3(ws, ws))));
     s = add3(w, mul3(u, D));                                     /* too far: follows the shoulder, the arm is not stretched */
     float c = (D * D + FOREARM * FOREARM - UPARM * UPARM) / (2 * D);
     P3 side = nrm3(sub3(pole, mul3(u, dot3(pole, u))));
     P3 e = add3(w, add3(mul3(u, c), mul3(side, sqrtf(fmaxf(0, FOREARM * FOREARM - c * c)))));
-    if (armFP && !bodyShoulderOk) {
+    if (!bodyShoulderOk) {
         e = add3(w, mul3(nrm3(pole), FOREARM));
         s = add3(e, mul3(nrm3(sub3(add3(w, ws), e)), UPARM));
-    }
-    pole = nrm3(pole);
-    P3 fd = nrm3(sub3(e, w)), ax = crs3(pole, fd);
-    float turn = (acosf(fmaxf(-1, fminf(1, dot3(pole, fd)))) - 28 / DEG) * loose;
-    if (turn > 0) {                                              /* free hand: follows the forearm, the wrist does not break */
-        x = rot3(x, nrm3(ax), turn);
-        d = rot3(d, nrm3(ax), turn);
     }
     armLimbs(id, w, x, d, s, e, left);
 }
@@ -222,35 +188,6 @@ static void armLimbs(int id, P3 w, P3 x, P3 d, P3 s, P3 e, int left) {
     worldShaderDetail(0, 0);
     gloveOff();
 }
-
-/* hand closed on a handle: center c, axis a, back towards d */
-static void arm(P3 c, P3 a, P3 d, int id, int left) {
-    P3 x, w = gripWrist(c, a, d, HRH[id], left, HTILT[id], &x);
-    armAt(w, x, d, id, left);
-}
-
-/* ---- pistol grip -------------------------------------------------------
- * Coordinates in the grip frame: (0,0.02,0) + rotX(-12) from the pistol
- * frame. Grip: x ±0.017, y -0.096..0.016, z -0.014..0.036
- * (front = -z). Trigger at about (0,0.01,-0.046). */
-static void handR(int id) {                  /* right: grips, index on the trigger (H_PISF: pulling), thumb on the side */
-    P3 c = v3(0, -0.032f, 0.012f), a = v3(0, -1, 0), d = v3(0.86f, 0, 0.51f);
-    arm(c, a, d, id, 0);
-}
-
-static void handL(void) {                    /* left: wraps the right, thumb forward */
-    P3 c = v3(0.002f, -0.052f, 0.004f), a = v3(0, -1, 0), d = v3(-0.86f, 0, 0.51f);   /* lower: the thenar does not climb over the right */
-    arm(c, a, d, H_PISL, 1);
-}
-
-/* loading left: the cartridge between the fingers has its center at the origin and
- * points towards -Z; the back of the hand faces the player, the wrist is bottom left */
-static void handLoad(void) {
-    P3 x = v3(-0.5f, 0.866f, 0), f = v3(0.866f, 0.5f, 0), d = v3(0, 0, 1);
-    armAt(add3(add3(mul3(x, 0.026f), mul3(f, -0.104f)), mul3(d, 0.080f)), x, d, H_LOAD, 1);
-}
-
-static void gripFrame(void) { gfxTranslatef(0, 0.02f, 0); gfxRotatef(-12, 1, 0, 0); }
 
 static void flash(float x, float y, float z, float s) {
     if (flashT <= 0) return;
@@ -286,19 +223,6 @@ static float ss(float a, float b, float t) {
  * tools/gen_weapons_blend.py from weapons.blend. Here only the
  * named parts move around their pivots. */
 
-/* Colt cartridge (also in hand during reload): x,y,z = center */
-static void pistolRound(float x, float y, float z) {
-    gfxPushMatrix(); gfxTranslatef(x, y, z);
-    modelPart(weaponModel(1), "round");
-    gfxPopMatrix();
-}
-
-static void shell(float x, float y, float z) {             /* red cartridge, brass base */
-    gfxPushMatrix(); gfxTranslatef(x, y, z);
-    modelPart(weaponModel(2), "shell");
-    gfxPopMatrix();
-}
-
 /* old steel: dull reflections (grey level of the specular, shininess) */
 static void oldSteel(float k, float shin) {
     const float sp[4] = {k, k - 0.01f, k - 0.02f, 1};
@@ -306,22 +230,32 @@ static void oldSteel(float k, float shin) {
     gfxMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shin);
 }
 
-/* single-action Colt, old and rusty. cylA = cylinder rotation
- * (degrees, 60 per shot), hamA = hammer (0 cocked, -38 down),
- * gate = loading gate 0 closed .. 1 open */
-static void pistol(float cylA, float hamA, float gate, float pull) {
+/* The moving parts of the weapon in hand: the bones w_<part> of hero.blend, animated in its clips (gen_hero_actions.py);
+ * heroClipArms leaves here their motion from rest, in the weapon's axes. A cartridge out of sight is parked 10 m below. */
+enum { WP_TRIGGER, WP_HAMMER, WP_CYLINDER, WP_GATE, WP_BARRELS, WP_SHELLL, WP_SHELLR, WP_SPENTL, WP_SPENTR, NWP };
+static const char *WPNAME[NWP] = {"w_trigger", "w_hammer", "w_cylinder", "w_gate", "w_barrels", "w_shellL", "w_shellR", "w_spentL", "w_spentR"};
+static GLfloat wpart[NWP][16];
+static int wpartOk;
+static void partPush(int held, int k) { gfxPushMatrix(); if (held && wpartOk) gfxMultMatrixf(wpart[k]); }     /* held: in hand, not lying in the forest */
+static void cartridge(const char *part, int k) {
+    if (!wpartOk || wpart[k][13] < -1) return;
+    partPush(1, k); modelPart(weaponModel(curWeapon), part); gfxPopMatrix();
+}
+
+/* single-action Colt, old and rusty. cylA = the cylinder by the rounds fired (degrees, 60 per shot) */
+static void pistol(int held, float cylA) {
     Model *m = weaponModel(1);
     oldSteel(0.20f, 22);
     worldShaderDetail(texGet("gun_rust"), 9);                 /* one pattern every ~11 cm */
     worldShaderEnv(0.55f);
     modelPart(m, "frame");
-    gfxPushMatrix(); gfxTranslatef(0, 0.0315f, -0.0225f); gfxRotatef(-35 * pull, 1, 0, 0);
+    partPush(held, WP_TRIGGER); gfxTranslatef(0, 0.0315f, -0.0225f);
     modelPart(m, "trigger"); gfxPopMatrix();
-    gfxPushMatrix(); gfxTranslatef(0, 0.064f, -0.0335f); gfxRotatef(cylA, 0, 0, 1);
+    partPush(held, WP_CYLINDER); gfxTranslatef(0, 0.064f, -0.0335f); gfxRotatef(cylA, 0, 0, 1);
     modelPart(m, "cylinder"); gfxPopMatrix();
-    gfxPushMatrix(); gfxTranslatef(0, 0.056f, 0.004f); gfxRotatef(hamA, 1, 0, 0);
+    partPush(held, WP_HAMMER); gfxTranslatef(0, 0.056f, 0.004f);
     modelPart(m, "hammer"); gfxPopMatrix();
-    gfxPushMatrix(); gfxTranslatef(0.0165f, 0.055f, -0.006f); gfxRotatef(-75 * gate, 0, 0, 1);
+    partPush(held, WP_GATE); gfxTranslatef(0.0165f, 0.055f, -0.006f);
     modelPart(m, "gate"); gfxPopMatrix();
     worldShaderDetail(texGet("old_wood"), 12);
     worldShaderEnv(0.22f);                                    /* oiled walnut */
@@ -330,7 +264,6 @@ static void pistol(float cylA, float hamA, float gate, float pull) {
     worldShaderEnv(0);
 }
 
-/* break-action double barrel. open 0..1, shellsIn = visible cartridges */
 /* wood with grain along Z (stock, forend) instead of along Y */
 static void woodAlongZ(int on) {
     gfxMatrixMode(GL_TEXTURE);
@@ -340,29 +273,33 @@ static void woodAlongZ(int on) {
 }
 
 
-static void shotgun(float open, int shellsIn) {
+/* break-action double barrel. shellsIn = cartridges in the chambers, seen when it is open */
+static void shotgun(int held, int shellsIn) {
     Model *m = weaponModel(2);
     oldSteel(0.22f, 26);
-    worldShaderDetail(texGet("gun_rust"), 8);
-    worldShaderEnv(0.55f);
+    worldShaderDetail(texGet("gun_blue"), 6);
+    worldShaderEnv(0.6f);
     modelPart(m, "receiver");
-    worldShaderDetail(texGet("old_wood"), 7);
-    worldShaderEnv(0.22f);
+    for (int k = 0; k < 2; k++) {                                 /* front and rear trigger on their pivots; the finger is on the rear one */
+        partPush(held && k, WP_TRIGGER); gfxTranslatef(0, 0.025f, k ? 0.030f : -0.002f);
+        modelPart(m, k ? "triggerR" : "triggerF"); gfxPopMatrix();
+    }
+    worldShaderDetail(texGet("walnut"), 4.5f);
+    worldShaderEnv(0.25f);
     woodAlongZ(1);
     modelPart(m, "stock");
-    gfxPushMatrix();                                              /* barrels + forend on the hinge */
-    gfxTranslatef(0, 0.05f, -0.075f);
-    gfxRotatef(-38 * open, 1, 0, 0);
-    gfxTranslatef(0, -0.05f, 0.075f);
+    partPush(held, WP_BARRELS);                                   /* barrels + forend on the hinge */
     modelPart(m, "forend");
     woodAlongZ(0);
-    worldShaderDetail(texGet("gun_rust"), 6);
-    worldShaderEnv(0.55f);
+    worldShaderDetail(texGet("gun_blue"), 4);
+    worldShaderEnv(0.6f);
     modelPart(m, "barrels");
     worldShaderDetail(0, 0);
     metalSpec();
-    if (open > 0.3f && shellsIn >= 1) modelPart(m, "rimL");
-    if (open > 0.3f && shellsIn >= 2) modelPart(m, "rimR");
+    if (held && wpartOk && wpart[WP_BARRELS][5] < 0.98f) {        /* open by more than 11 degrees */
+        if (shellsIn >= 1) modelPart(m, "rimL");
+        if (shellsIn >= 2) modelPart(m, "rimR");
+    }
     worldShaderEnv(0);
     gfxPopMatrix();
 }
@@ -370,15 +307,13 @@ static void shotgun(float open, int shellsIn) {
 static void axe(void) {
     Model *m = weaponModel(0);
     oldSteel(0.22f, 26);
-    worldShaderDetail(texGet("gun_rust"), 7);
-    worldShaderEnv(0.45f);
+    worldShaderDetail(texGet("axe_head"), 1 / 0.32f);         /* one tile is the whole head, the whole handle: AXE_HEAD, AXE_HANDLE in tools/gen_hd_textures.py */
+    worldShaderEnv(0.35f);
     modelPart(m, "head");
-    worldShaderDetail(texGet("old_wood"), 7);
+    worldShaderDetail(texGet("axe_handle"), 1 / 0.64f);
     worldShaderEnv(0.12f);
     modelPart(m, "handle");
     worldShaderDetail(0, 0);
-    worldShaderEnv(0.5f);                                     /* still wet */
-    modelPart(m, "blood");
     worldShaderEnv(0);
 }
 
@@ -409,7 +344,7 @@ void drawWeaponPickup(int w, float x, float y, float z, float t) {
     gfxRotatef(t * 60, 0, 1, 0);
     gfxRotatef(10 * sinf(t * 1.7f), 0, 0, 1);
     gfxScalef(1.5f, 1.5f, 1.5f);
-    if (w == 1) { gfxTranslatef(0, 0, 0.09f); pistol(0, 0, 0, 0); }
+    if (w == 1) { gfxTranslatef(0, 0, 0.09f); pistol(0, 0); }
     else if (w == 2) { gfxTranslatef(0, -0.05f, 0.3f); shotgun(0, 0); }
     else { gfxTranslatef(0, -0.2f, 0.1f); axe(); }
     gfxPopMatrix();
@@ -421,158 +356,26 @@ void drawWeaponPickup(int w, float x, float y, float z, float t) {
     gfxEnable(GL_TEXTURE_2D);
 }
 
-/* axis of the axe handle (like handle_z in tools/gen_weapons_blend.py) */
-static float axeZ(float y) { return 0.02f - 0.14f * (y + 0.08f) + 0.010f * sinf(3.14159f * (y + 0.08f) / 0.56f); }
-
-/* spring recoil, updated by drawViewModel */
-static float kp, kv;
-
 /* lower / draw the weapon: 0 in hand, 1 down */
-static float weaponDown(void) { return wState == WS_DOWN ? ss(0, 0.22f, weaponT) : wState == WS_UP ? 1 - ss(0, 0.3f, weaponT) : 0; }
+/* even in time: the clips ease in and out themselves */
+static float weaponDown(void) { return wState == WS_DOWN ? fminf(1, weaponT / WEAPON_LOWER) : wState == WS_UP ? fmaxf(0, 1 - weaponT / WEAPON_RAISE) : 0; }
 
-/* weapon, hands and animation of the current state (shot, reload, swing):
- * the same in first person and in the reflection */
 static int leftOwn;                          /* headset: the left hand is the controller's, not the weapon's */
-static int clipW;                            /* desktop: hero.blend's clip places weapon and arms (heroClipArms); here only the weapon's own moving parts */
+/* the weapon in hand, its parts as the clip moves them */
 static void weaponAnim(void) {
-    float t = weaponT;
-    if (curWeapon == 0) {
-        /* axe: wind back, fast swing, slow recovery */
-        float wA = 0, rA = 0, sx = 0;
-        if (wState == WS_SWING) {
-            wA = 35 * ss(0, 0.13f, t) - 60 * ss(0.13f, 0.22f, t) + 25 * ss(0.3f, 0.55f, t);
-            rA = 20 * ss(0, 0.13f, t) - 35 * ss(0.13f, 0.22f, t) + 15 * ss(0.3f, 0.55f, t);
-            sx = -0.12f * (ss(0.13f, 0.22f, t) - ss(0.3f, 0.55f, t));
-        }
-        if (!clipW) {
-        gfxTranslatef(0.06f + sx, -0.10f - sx * 0.6f, 0.0f);
-        gfxRotatef(-28, 1, 0, 0);
-        gfxRotatef(10, 0, 0, 1);
-        /* the swing rotates forearm + axe around the elbow, not the camera */
-        gfxTranslatef(0.16f, -0.36f, 0.20f);
-        gfxRotatef(wA, 1, 0, 0);
-        gfxRotatef(rA, 0, 0, 1);
-        gfxTranslatef(-0.16f, 0.36f, -0.20f);
-        }
-        axe();
-        if (!clipW) arm(v3(0, 0.02f, axeZ(0.02f)), v3(0, -1, 0.14f), v3(1, 0, 0.35f), H_AXE, 0);   /* on the handle wrap */
-    } else if (curWeapon == 1) {
-        /* Colt: the hammer drops on firing and is recocked, turning the
-         * cylinder; reload through the gate, one cartridge at a time */
+    if (curWeapon == 0) axe();
+    else if (curWeapon == 1) {
         int fired = MAG_PISTOL - magAmmo[1];
-        float cylA = fired * 60.0f, hamA = 0, gate = 0, tilt = 0, sup = 0, ld = 0, ins = 0, rz = 0;
-        int roundIn = 0;
-        float pull = wState == WS_FIRE ? 1 - ss(0.12f, 0.22f, t) : 0;   /* held back, then let go */
-        if (wState == WS_FIRE) {
-            float ck = ss(0.10f, 0.24f, t);
-            hamA = -38 * (1 - ck);
-            cylA = (fired - 1 + ck) * 60.0f;
-        }
-        if (wState == WS_RELOAD) {
-            tilt = ss(0, 0.15f, t) - ss(1.4f, 1.6f, t);
-            hamA = -12 * (ss(0.05f, 0.15f, t) - ss(1.4f, 1.5f, t));       /* half cock */
-            gate = ss(0.12f, 0.22f, t) - ss(1.35f, 1.45f, t);
-            float u = fmaxf(0, fminf(3, (t - 0.45f) / 0.85f * 3));          /* a click of the cylinder after each round (pistol_reload) */
-            cylA = fired * 60.0f + (floorf(u) + ss(0.55f, 0.72f, u - floorf(u))) / 3 * (360.0f - fired * 60.0f);
-            /* the left hand lets go, goes down for cartridges and comes back up
-             * to the gate; the pose change happens out of view */
-            sup = ss(0.02f, 0.18f, t) - ss(1.42f, 1.58f, t);
-            ld = ss(0.30f, 0.48f, t) - ss(1.27f, 1.42f, t);
-            roundIn = t < 0.45f;
-            if (t >= 0.45f && t < 1.3f) {                                   /* three pushes into the gate */
-                float ph = fmodf((t - 0.45f) / 0.85f * 3, 1);
-                ins = 0.5f - 0.5f * cosf(ph * 6.2831853f);
-                roundIn = ph < 0.5f || (ph > 0.8f && t < 1.0f);             /* entry: the hand comes back empty, then the next one */
-                rz = ph < 0.5f ? -0.031f * ss(0.75f, 1, ins)                /* the thumb pushes it home */
-                               : 0.016f * (1 - ss(0.8f, 1, ph));            /* the next one comes out of the palm */
-            }
-        }
-        if (!clipW) {
-        gfxTranslatef(-0.03f, 0.02f + tilt * 0.03f, -0.01f);           /* grip visible above the HUD */
-        gfxRotatef(kp * 6, 1, 0, 0);
-        gfxRotatef(32, 0, 1, 0);                                       /* shows the left side: trigger and index */
-        gfxRotatef(tilt * 42, 0, 1, 0);                                /* when reloading shows the gate, on the right */
-        gfxRotatef(tilt * 28, 0, 0, 1);                                /* turns the pistol */
-        }
-        pistol(cylA, hamA, gate, pull);
+        pistol(1, fired * 60.0f);
         flash(0, 0.078f, -0.262f, 0.09f);
-        if (wState == WS_RELOAD && t > 0.2f && t < 0.6f)               /* the spent cases slide out of the gate and fall */
-            for (int k = 0; k < (fired < 2 ? fired : 2); k++) {
-                float e = t - 0.2f - 0.07f * k;
-                if (e < 0) continue;
-                gfxPushMatrix();
-                gfxTranslatef(0.0125f + 0.03f * e, 0.0576f - 2.5f * e * e, 0.01f + 0.25f * e);
-                gfxRotatef(e * 500, 1, 0, 0);
-                pistolRound(0, 0, 0);
-                gfxPopMatrix();
-            }
-        if (!clipW) { gfxPushMatrix(); gripFrame(); handR(pull > 0.5f ? H_PISF : H_PISR); gfxPopMatrix(); }
-        leftFree = fminf(1, fmaxf(sup * 4, weaponDown() * 4));
-        gfxPushMatrix();
-        if (ld > 0) {
-            gfxTranslatef(0.0125f - 0.06f * (1 - ld), 0.0576f - 0.32f * (1 - ld), 0.045f * (1 - ins) + 0.05f * (1 - ld));
-            if (roundIn) pistolRound(0, 0, rz);
-            if (!leftOwn && !clipW) handLoad();
-        } else if (!armFP) {                                        /* first person: one-handed, the left shows only to reload */
-            gfxTranslatef(-0.05f * sup, -0.22f * sup, 0.04f * sup);
-            gripFrame();
-            handL();
-        }
-        gfxPopMatrix();
+        cartridge("round", WP_SHELLL);
+        if (fired > 0) cartridge("round", WP_SPENTL);
+        if (fired > 1) cartridge("round", WP_SPENTR);
     } else {
-        /* shotgun */
-        float open = 0, away = 0;
-        int shellsIn = magAmmo[2];
-        if (wState == WS_RELOAD) {
-            open = ss(0.05f, 0.25f, t) - ss(1.38f, 1.50f, t);     /* the times of shotgun_reload (gen_hero_actions.py) */
-            away = ss(0.40f, 0.55f, t) - ss(1.10f, 1.30f, t);
-            shellsIn = t < 0.35f ? 2 : t < 1.02f ? magAmmo[2] : 2;
-            if (shellsIn > 2) shellsIn = 2;
-        }
-        if (!clipW) {
-        gfxTranslatef(-0.06f, -0.055f + open * 0.04f, 0.0f);
-        gfxRotatef(kp * 8 + open * 14, 1, 0, 0);
-        gfxRotatef(4 - open * 8, 0, 1, 0);
-        gfxRotatef(open * 12, 0, 0, 1);
-        }
-        shotgun(open, shellsIn);
-        if (clipW && wState == WS_RELOAD && t > 0.6f && t < 1.02f) {    /* the two shells in the left hand's pinch (shotgun_reload's spath) */
-            float c = ss(0.68f, 0.88f, t), ins = ss(0.90f, 1.02f, t), a = -38 * open / DEG;
-            float ly = 0.02f, lz = 0.075f - 0.075f * ins;            /* from the hinge, in the barrels' frame */
-            P3 ch = v3(0, 0.05f + ly * cosf(a) - lz * sinf(a), -0.075f + ly * sinf(a) + lz * cosf(a));
-            P3 p = lerp3(v3(-0.14f, -0.30f, 0.22f), ch, c);
-            gfxPushMatrix();
-            gfxTranslatef(p.x, p.y, p.z);
-            gfxRotatef(-38 * open, 1, 0, 0);
-            shell(0.019f, 0, -0.004f); shell(-0.019f, 0, -0.004f);   /* the brass at the pinch */
-            gfxPopMatrix();
-        }
+        shotgun(1, wState == WS_RELOAD && (weaponT < 0.35f || weaponT >= 1.02f) ? 2 : magAmmo[2] < 2 ? magAmmo[2] : 2);      /* the times of shotgun_reload (gen_hero_actions.py) */
+        cartridge("shell", WP_SHELLL); cartridge("shell", WP_SHELLR);
+        cartridge("shell", WP_SPENTL); cartridge("shell", WP_SPENTR);
         flash(0, 0.07f, -0.76f, 0.14f);
-        if (wState == WS_RELOAD && t > 0.35f && t < 0.95f) {          /* spent shells ejected */
-            float e = t - 0.35f;
-            for (int s = -1; s <= 1; s += 2) {
-                gfxPushMatrix();
-                gfxTranslatef(s * 0.02f + s * e * 0.05f, 0.08f + 0.9f * e - 4.9f * e * e, -0.06f + 0.5f * e);
-                gfxRotatef(e * 900, 1, 0, 0);
-                shell(0, 0, 0.03f);
-                gfxPopMatrix();
-            }
-        }
-        if (!clipW) arm(v3(0, 0.049f, 0.11f), v3(0, -0.15f, 1), v3(0.82f, -0.57f, 0), H_STOCK, 0);   /* neck of the stock, index inside the trigger guard */
-        /* left hand: holds the forend, fetches cartridges, slides them in */
-        float ins = ss(0.7f, 0.85f, t) - ss(1.2f, 1.3f, t);
-        if (wState != WS_RELOAD) ins = 0;
-        float hx = 0, hy = 0.0f, hz = -0.27f;
-        if (wState == WS_RELOAD) {
-            hx = -0.08f * away; hy = -0.25f * away * (1 - ins) + ins * 0.08f;
-            hz = -0.27f + away * 0.2f + ins * 0.1f;
-        }
-        gfxPushMatrix();
-        gfxTranslatef(hx, hy, hz);
-        if (ins > 0.3f && !clipW) shell(0.02f, 0.03f, 0.02f);
-        leftFree = fminf(1, fmaxf(away * 2, weaponDown() * 4));
-        if (!leftOwn && !clipW) arm(v3(0.008f, 0.062f, 0), v3(0, 0, 1), v3(-0.4f, -1, 0), H_FORE, 1);   /* forend */
-        gfxPopMatrix();
     }
 }
 
@@ -585,7 +388,7 @@ static struct {
     float amp, run, air, load;                /* step amplitude, sprint, airborne, reload: about 0..1 */
     float fwd;                                /* step direction: 1 forward, 0 sideways, -1 backward */
     float push, side, climb, bank;            /* thrust forward and right (degrees), slope forward and right (rad) */
-    float lean, roll, twist, hipTwist, hipRoll, hipX;
+    float lean, roll, both, twist, hipTwist, hipRoll, hipX;
 } gp;
 
 static void gaitPose(void) {
@@ -613,7 +416,8 @@ static void gaitPose(void) {
     gp.lean = gp.push + 3 * fmaxf(-1, fminf(1, v)) + 6 * gp.run + gp.climb * DEG * 0.5f;
     gp.lean = fmaxf(-10, fminf(20, gp.lean)) + 3.0f * a * cosf(2 * bobT) + 0.6f * breathe;   /* step beyond the limit: downhill the torso does not lock */
     gp.roll = fmaxf(-8, fminf(8, gp.side + gp.bank * DEG * 0.3f)) - 5.0f * a * n;      /* towards the supporting leg */
-    gp.twist = 15 * a * c;
+    gp.both += ((curWeapon == 2 ? (1 - gp.run) * (1 - weaponDown()) : 0) - gp.both) * k;
+    gp.twist = 15 * a * c * (1 - 0.75f * gp.both);              /* both hands on an aimed gun: the shoulders stay square to it */
     gp.hipTwist = -6 * a * c;
     gp.hipRoll = gp.bank * DEG * 0.3f - 3 * a * n;
     gp.hipX = -0.02f * a * n;
@@ -628,259 +432,8 @@ void headSway(void) {
     gfxTranslatef(0.018f * n, 0, 0);
 }
 
-/* weapon and hands follow the gait: sideways with the weight, back and forth with the
- * torso, and they lag behind when you start, brake, jump or land */
-static void armSway(void) {
-    float c = cosf(bobT) * gp.fwd, n = sinf(bobT), a = gp.amp * (1 + 0.4f * gp.run) * (1 - 0.5f * gp.load), one = curWeapon == 0 ? 1.7f : 1.4f;   /* the axe is in one hand only */
-    static float lift;
-    static Uint32 last;
-    Uint32 now = SDL_GetTicks();
-    if (now != last) { lift += (fmaxf(-5, fminf(5, playerBody.ground ? 0 : playerBody.vy)) - lift) * fminf(1, (now - last) / 1000.0f * 10); last = now; }
-    gfxTranslatef(-0.042f * a * n + gp.side * -0.002f, -0.026f * a * (1 - n * n) - 0.006f * lift, 0.030f * a * one * c + gp.push * 0.003f);
-    gfxTranslatef(0.04f * limpDip, -0.08f * limpDip, 0);     /* limp: the hands drop with you */
-    gfxRotatef(2.2f * a * one * cosf(2 * bobT) - lift, 1, 0, 0);
-    gfxRotatef(3.0f * a * one * c, 0, 1, 0);
-    gfxRotatef(4.0f * a * n - gp.side * 0.5f, 0, 0, 1);
-}
-
-/* world point → hand space (identity = camera). The screen is the
- * same as the world's even though the hands' field of view is narrower (vmScale) */
-#define BITE_AT 0.31f                        /* from elbow to bite: past the wrist, inside the iron gauntlet */
-#define NECK_R 0.17f                     /* from the neck center to the fur: where the palm rests */
-static float vmScale = 0.8144f;          /* tan of the hands' angle / tan of the world's */
-static P3 toView(const float p[3]) {
-    float dx = p[0] - playerX, dy = p[1] - camY, dz = p[2] - playerZ;
-    float cy = cosf(playerYaw), sy = sinf(playerYaw), pa = pitch - viewKick, cp = cosf(pa), sp = sinf(pa);
-    float r = viewRoll / DEG, cr = cosf(r), sr = sinf(r);
-    float x1 = dx * cy - dz * sy, z1 = dx * sy + dz * cy;
-    float y2 = dy * cp - z1 * sp, z2 = dy * sp + z1 * cp;
-    return v3((x1 * cr - y2 * sr) * vmScale, (x1 * sr + y2 * cr) * vmScale, z2);
-}
-
-/* elbow of the two-bone arm from shoulder s to wrist w, bent towards hint */
-static P3 elbowIK(P3 s, P3 w, P3 hint) {
-    P3 ws = sub3(s, w);
-    float D = sqrtf(dot3(ws, ws));
-    P3 u = mul3(ws, 1 / D);
-    float c = (D * D + FOREARM * FOREARM - UPARM * UPARM) / (2 * D);
-    P3 side = nrm3(sub3(hint, mul3(u, dot3(hint, u))));
-    return add3(w, add3(mul3(u, c), mul3(side, sqrtf(fmaxf(0, FOREARM * FOREARM - c * c)))));
-}
-
-/* hand frame with the wrist attached to the forearm: a = wrist to elbow, q = where the wrist bends. In hand
- * coordinates the forearm leaves along HARM[id] (fingers y, back z): the FENDR hand at -0.5 from the fingers (fingers at 120° from a) */
-static void handFrame(int id, P3 a, P3 q, P3 *f, P3 *d) {
-    float hy = HARM[id].y, hz = HARM[id].z, n = sqrtf(hy * hy + hz * hz);
-    hy /= n; hz /= n;
-    a = nrm3(a);
-    q = nrm3(sub3(q, mul3(a, dot3(q, a))));
-    *f = add3(mul3(a, hy), mul3(q, hz));
-    *d = add3(mul3(a, hz), mul3(q, -hy));
-}
-
-/* hand on the ground: wrist w, fingers towards f, elbow towards hint. The wrist always stays within the shoulder's reach:
- * the arm is a whole shoulder-elbow-wrist chain, never detached from the body */
-static void fendHand(int l, P3 w, P3 f, P3 hint, int id) {
-    P3 s = shoulderE[l], ws = sub3(w, s);
-    float D = sqrtf(dot3(ws, ws)), reach = 0.97f * (UPARM + FOREARM);
-    if (D > reach) w = add3(s, mul3(ws, reach / D));
-    P3 e = elbowIK(s, w, hint), d;
-    handFrame(id, sub3(e, w), f, &f, &d);                          /* wrist attached to the forearm, fingers towards f */
-    armLimbs(id, w, l ? crs3(d, f) : crs3(f, d), d, s, e, l);
-}
-
-/* inverse of toView for a vector: hand space → world */
-static void fromViewDir(P3 d, float out[3]) {
-    float cy = cosf(playerYaw), sy = sinf(playerYaw), pa = pitch - viewKick, cp = cosf(pa), sp = sinf(pa);
-    float r = viewRoll / DEG, cr = cosf(r), sr = sinf(r);
-    float x3 = d.x / vmScale, y3 = d.y / vmScale;
-    float x1 = x3 * cr + y3 * sr, y2 = -x3 * sr + y3 * cr;
-    float dy = y2 * cp + d.z * sp, z1 = -y2 * sp + d.z * cp;
-    out[0] = x1 * cy + z1 * sy; out[1] = dy; out[2] = -x1 * sy + z1 * cy;
-}
-
-float heldPull[3];
-const Mon *pullMon;
-
-/* right: elbow bent inwards, the forearm cuts in front of you and the dog bites it 22 cm from the elbow,
- * near the wrist, the fist stays beyond the muzzle. The bones have true length (UPARM, FOREARM) and start at the true shoulder:
- * the dog comes within reach (heldPull), the arm does not stretch. wr, fr: wrist and fingers at rest, g: 0..1 towards defense */
-static void fendBite(P3 mouth, P3 near, float bt, float g, P3 wr, P3 fr, P3 fd0) {
-    P3 s = shoulderE[0], v = sub3(mouth, s), vh = nrm3(v);
-    float vl = sqrtf(dot3(v, v)), ca = fmaxf(-1, fminf(1, (vl * vl + BITE_AT * BITE_AT - UPARM * UPARM) / (2 * BITE_AT * vl)));
-    P3 pp = nrm3(sub3(fd0, mul3(vh, dot3(fd0, vh))));              /* the elbow sits bottom right, the forearm goes to the left */
-    P3 fd = add3(mul3(vh, ca), mul3(pp, sqrtf(1 - ca * ca)));      /* elbow at UPARM from the shoulder, mouth 22 cm from the elbow */
-    P3 e = sub3(mouth, mul3(fd, BITE_AT));
-    e = add3(e, add3(mul3(near, 0.05f * bt), v3(0, 0.04f * bt, 0)));   /* the bite shakes it */
-    P3 w = add3(e, mul3(fd, FOREARM));
-    P3 er = elbowIK(s, wr, v3(0.8f, -0.7f, 0.3f)), ar = nrm3(sub3(er, wr));
-    P3 fb, db, fr_, dr;
-    handFrame(H_FENDR, mul3(fd, -1), v3(0, 1, 0), &fb, &db);                 /* wrist bent up: fingers look upwards, the fist above the forearm */
-    handFrame(H_FENDR, ar, fr, &fr_, &dr);
-    P3 f = nrm3(lerp3(fr_, fb, g)), d = nrm3(lerp3(dr, db, g));
-    d = nrm3(sub3(d, mul3(f, dot3(d, f))));
-    armLimbs(H_FENDR, lerp3(wr, w, g), crs3(f, d), d, s, lerp3(er, e, g), 0);
-}
-
-/* on the ground with the dog on top. Right (steel gauntlet): arm bent in front of the face, the dog bites into it;
- * each bite shakes it backwards. Left: palm on the neck, pushes the dog back; each yank (attack)
- * extends the arm, the last one hurls the dog. The dog shakes itself (monHeld) and the hands follow.
- * With no dog the hands stay raised */
-#define ELBOW_OPEN 0.30f                      /* radians the forearm leans on from 90 degrees to the humerus */
-static P3 ELBOW_AT = {0.19f, -0.15f, -0.30f};  /* right elbow, on the ground with the dog: inside the screen, bottom right */
-static P3 PUSH_F = {0.5f, 0.9f, -0.2f};    /* left palm (PALM_AT, on the head): fingers */
-static P3 GUARD_SIDE = {-0.25f, 0, 0};   /* the guard beside the head, on the left: not over the iron gauntlet */
-#define GUARD_AT 0.33f                       /* left fist on guard: 33 cm from the shoulder, elbow well bent */
-static float ELBOW_L[2] = {-0.90f, -0.60f};   /* left elbow on the ground, on screen (NDC): bottom left, always in view */
-#define BITE_SIDE 0.12f                      /* the bite is on the left side of the jaws: the fist sticks out past the muzzle */
-#define MOUTH_MIN 0.27f                      /* the mouth never closer to the eyes: the muzzle would cross the near plane */
-float pinElev = 24;                          /* lying with the dog on top: minimum view degrees towards the mouth (game.c too) */
-static float grab, bite;                     /* 0 = hands raised, 1 = arms on the dog; bite: right only, while the dog is biting */
-static P3 palm, palmN = {0, 0, 1}, PALM_AT = {0.09f, 0.05f, 0.05f}, neck, mouth, across = {-1, 0.35f, -0.25f}, armFd = {-1, 0, 0}, shakeV;   /* last neck and last mouth, in hand space */
-
-/* the dog on top of you: where neck and mouth are, the shoulders, and how far to bring the dog within reach (heldPull).
- * Must be called before drawing the world: the drawn dog and the hands use the same heldPull, even while you fall */
-/* lying you look along your body: the shoulders are below the eyes, at their height; further forward the arm
- * tube would cross the near plane inside the screen. Needed by fendTrack and fendArms (drawViewModel stands them up again) */
-static void lieShoulders(float k) {
-    for (int i = 0; i < 2; i++) shoulderE[i] = lerp3(shoulderE[i], v3(i ? -0.20f : 0.20f, -0.28f, 0.0f), k);
-}
-
-void fendTrack(void) {
-    if (state != ST_PLAY) return;
-    static Uint32 last;
-    static P3 mouth0;
-    Uint32 now = SDL_GetTicks();
-    float dt = last ? fminf(0.05f, (now - last) / 1000.0f) : 0.016f;
-    last = now;
-    Mon *dg = heldDog();
-    if (dg) {
-        float n[3], mo[3], so[3];
-        dogNeck(dg, n);
-        dogMouth(dg, mo);
-        monHeld(dg, so);
-        P3 m0 = toView(mo);
-        for (int i = 0; i < 3; i++) { n[i] += so[i]; mo[i] += so[i]; }
-        mouth0 = toView(mo);
-        shakeV = sub3(mouth0, m0);                              /* the shake, in hand space: the elbow follows it */
-        float sd[3];
-        dogMouthSide(dg, sd);                                   /* across the muzzle, with the head shaking: the bitten forearm follows it */
-        for (int i = 0; i < 3; i++) sd[i] += so[i];
-        across = nrm3(sub3(toView(sd), mouth0));
-        if (across.x > 0) across = mul3(across, -1);                                /* from the elbow, on the right, to the fist, on the left */
-        float lift = fmaxf(0, camY + tanf(pinElev / DEG) * hypotf(mo[0] - playerX, mo[2] - playerZ) - mo[1]);  /* you are lying and the dog is on you: the mouth above the eyes, even if the dog is downhill */
-        n[1] += lift; mo[1] += lift;
-        neck = toView(n);
-        mouth = toView(mo);
-        float hc[3], pa[2][3];                                  /* the left hand: on the side of the head you see on the left */
-        dogPt(dg, 0, 0, 0, hc);
-        for (int j = 0; j < 2; j++) dogPt(dg, j ? -PALM_AT.x : PALM_AT.x, PALM_AT.y, PALM_AT.z, pa[j]);
-        for (int i = 0; i < 3; i++) { hc[i] += so[i]; pa[0][i] += so[i]; pa[1][i] += so[i]; }
-        P3 p0 = toView(pa[0]), p1 = toView(pa[1]);
-        palm = p0.x < p1.x ? p0 : p1;
-        palmN = nrm3(sub3(palm, toView(hc)));
-    }
-    int hold = dg || shoveT > 0;
-    grab += ((hold ? 1.0f : 0.0f) - grab) * fminf(1, dt * (hold ? 14 : 4));
-    bite += ((dg ? 1.0f : 0.0f) - bite) * fminf(1, dt * (dg ? 14 : 6));   /* dog thrown off, the fist comes straight back down */
-    float k = ss(0.1f, 1, fendK), g = ss(0, 1, grab);
-    lieShoulders(k);
-    if (dg) {                                /* the dog comes within reach of the right arm, its mouth at least MOUTH_MIN from the eyes */
-        /* the right arm leads: elbow bottom right, forearm across at 90° from the humerus;
-         * the dog is brought with its mouth on the forearm, 22 cm from the elbow, on the jaw side */
-        P3 s0 = shoulderE[0], e = add3(ELBOW_AT, shakeV), tr;
-        IqmMat sk[IQM_MAXJOINTS];
-        P3 el, wr;
-        if (biteArm(sk, &tr, &el, &wr)) {        /* hero.blend's dog_bite: the mouth on its forearm, past the wrist */
-            e = add3(el, shakeV);
-            armFd = nrm3(sub3(wr, el));
-        } else {
-        e = add3(s0, mul3(nrm3(sub3(e, s0)), UPARM));
-        P3 u = nrm3(sub3(e, s0));
-        armFd = nrm3(sub3(across, mul3(u, dot3(across, u))));
-        armFd = nrm3(add3(mul3(armFd, cosf(ELBOW_OPEN)), mul3(u, sinf(ELBOW_OPEN))));   /* not a right angle: the elbow a little open, the arm looks like an arm, not a folded tube */
-        float tg[3];
-        dogTug(tg);
-        armFd = rot3(armFd, nrm3(crs3(u, armFd)), 0.30f * tg[1]);   /* the dog lunges or pulls back: the elbow closes or opens (±17°) */
-        }
-        P3 m = sub3(add3(e, mul3(armFd, BITE_AT)), mul3(across, BITE_SIDE));
-        P3 dl = mul3(sub3(m, mouth0), g), pq = sub3(add3(palm, dl), shoulderE[1]);
-        float pl = sqrtf(dot3(pq, pq));
-        if (pl > 0.50f) dl = sub3(dl, mul3(pq, (pl - 0.50f) / pl));  /* the head stays within reach of the left (bent): yanks do not detach the hand */
-        P3 mb = add3(mouth0, dl);
-        float mbl = sqrtf(dot3(mb, mb));
-        if (mbl < MOUTH_MIN) dl = sub3(mul3(mb, MOUTH_MIN / mbl), mouth0);   /* also while it arrives (pounce): never inside the camera */
-        P3 nb = add3(neck, sub3(add3(mouth0, dl), mouth));           /* and the whole head (34 cm wide) behind the mouth */
-        float nbl = sqrtf(dot3(nb, nb));
-        if (nbl < 0.5f) dl = add3(dl, mul3(nb, (0.5f - nbl) / nbl));
-        neck = add3(neck, sub3(add3(mouth0, dl), mouth)); mouth = add3(mouth0, dl);
-        palm = add3(palm, dl);
-        fromViewDir(dl, heldPull);
-        pullMon = dg;
-    } else {                                 /* released: goes back where it really is, without a jump */
-        for (int i = 0; i < 3; i++) heldPull[i] *= expf(-dt * 10);
-        if (fabsf(heldPull[0]) + fabsf(heldPull[1]) + fabsf(heldPull[2]) < 1e-3f) pullMon = 0;
-    }
-}
-
-/* the elbow direction, around the shoulder-wrist axis, that puts it on screen closest to (tx, ty) (NDC):
- * the bend stays in view even when the dog moves */
-static P3 elbowOnScreen(P3 s, P3 w, float tx, float ty) {
-    GLfloat pr[16];
-    gfxGetFloatv(GL_PROJECTION_MATRIX, pr);                       /* the arms on the ground are drawn with identity modelview */
-    P3 u = nrm3(sub3(w, s)), a = nrm3(sub3(v3(-1, 0, 0), mul3(u, -u.x))), b = crs3(u, a), best = a;   /* around the elbow opened to the left */
-    float bd = 1e9f;
-    for (int i = 0; i <= 28; i++) {                              /* ±70°: never to the other side, the forearm does not flip */
-        float t = (i - 14) * 0.0873f;
-        P3 h = add3(mul3(a, cosf(t)), mul3(b, sinf(t))), e = elbowIK(s, w, h);
-        float cw = pr[3] * e.x + pr[7] * e.y + pr[11] * e.z + pr[15];
-        if (cw < 0.22f) continue;                                /* never right against the eyes: it would cover half the screen */
-        float dx = (pr[0] * e.x + pr[4] * e.y + pr[8] * e.z + pr[12]) / cw - tx, dy = (pr[1] * e.x + pr[5] * e.y + pr[9] * e.z + pr[13]) / cw - ty;
-        if (dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = h; }
-    }
-    return best;
-}
-
-static void fendArms(void) {
-    Uint32 now = SDL_GetTicks();
-    float k = ss(0.1f, 1, fendK), g = ss(0, 1, grab);
-    lieShoulders(k);
-    float sh = shoveT > 0 ? shoveAmp * sinf((0.4f - shoveT) / 0.4f * 3.14159f) : 0, bt = biteT > 0 ? biteT / 0.3f : 0;
-    float t = now / 1000.0f;
-    float jx = (0.012f * sinf(t * 17) + 0.008f * sinf(t * 29)) * k, jy = 0.010f * sinf(t * 13 + 1) * k;
-    P3 near = mul3(nrm3(neck), -1);                                  /* from the neck towards the eyes */
-    for (int l = 0; l < 2; l++) {
-        float s = l ? -1.0f : 1.0f;
-        P3 rest = v3(s * 0.12f + jx, -0.60f + 0.56f * k + jy, -0.36f), fr = v3(-s * 0.15f, 1, -0.3f);
-        IqmMat sk[IQM_MAXJOINTS];
-        P3 tr, el, wr;
-        if (!l && biteArm(sk, &tr, &el, &wr)) {            /* hero.blend's dog_bite, shaken by the dog */
-            tr = add3(add3(tr, mul3(shakeV, bite)), add3(mul3(near, 0.05f * bt), v3(0, 0.04f * bt, 0)));
-            gfxPushMatrix(); gfxLoadIdentity(); gfxTranslatef(tr.x, tr.y, tr.z);
-            heroArmDraw((const IqmMat *)sk, 0);
-            gfxPopMatrix();
-            continue;
-        }
-        if (!l) { fendBite(add3(mouth, mul3(across, BITE_SIDE)), mul3(nrm3(mouth), -1), bt, ss(0, 1, bite), rest, fr, armFd); continue; }
-        /* left: fist on guard, elbow bent; at each attack press (shoveT) it snaps onto the dog's head and returns */
-        P3 mn = mul3(nrm3(mouth), -1);
-        P3 p = add3(palm, mul3(palmN, 0.01f)), f = nrm3(add3(mn, mul3(PUSH_F, 0.6f)));   /* back of the hand towards the eyes: the palm presses on the head, fingers in the fur */
-        float pp = shoveT > 0 && bite > 0.5f ? 1 - shoveT / 0.4f : 1;  /* 0..1 of the punch: strike, on the fur, return */
-        float hit = pp < 0.22f ? (pp / 0.22f) * (pp / 0.22f)                              /* accelerates: 0.09 s to the head */
-                  : pp < 0.4f ? 1 : 1 - ss(0.4f, 1, pp);                                 /* stays on the fur, then back on guard */
-        P3 w = add3(add3(p, mul3(near, 0.02f - 0.20f * sh * (1 - bite))), mul3(f, -0.066f));
-        P3 su = sub3(w, shoulderE[1]), guard = add3(shoulderE[1], mul3(nrm3(add3(nrm3(su), GUARD_SIDE)), GUARD_AT));
-        w = lerp3(guard, add3(w, mul3(nrm3(su), 0.02f)), hit);
-        static P3 eh = {-1, 0, 0};                                   /* the elbow direction, smoothed: no jumps between one frame and the next */
-        P3 wl = lerp3(rest, w, g);
-        if (biteLeft(lerp3(v3(rest.x - 0.05f, -0.80f, -0.25f), w, g), hit)) continue;   /* not on the dog, the arm hangs out of view; it comes up with grab */
-        eh = nrm3(lerp3(eh, elbowOnScreen(shoulderE[1], wl, ELBOW_L[0], ELBOW_L[1]), 0.25f));
-        fendHand(l, wl, lerp3(fr, f, g), lerp3(v3(-0.8f, -0.7f, 0.3f), eh, g), H_FENDLF);   /* a fist; at rest the elbow goes back down */
-    }
-}
-
 void drawViewModel(void) {
-    if (state != ST_PLAY) return;
+    if (state != ST_PLAY || heroLying()) return;              /* on the ground the body has its own arms (fallDraw) */
     static Uint32 lastTick;
     Uint32 now = SDL_GetTicks();
     float dt = lastTick ? fminf(0.05f, (now - lastTick) / 1000.0f) : 0.016f;
@@ -894,7 +447,6 @@ void drawViewModel(void) {
     double a = (double)screenW / screenH, n = 0.02 + 0.08 * vs, t_ = n * tv;
     if (eye) gfxFrustum(n * eye->l, n * eye->r, n * eye->d, n * eye->u, n, 10 + 90 * vs);
     else gfxFrustum(-t_ * a, t_ * a, -t_, t_, n, 10 + 90 * vs);
-    vmScale = tv / viewTan;
     gfxMatrixMode(GL_MODELVIEW);
     gfxLoadIdentity();
     if (eye && eye->hand) gfxMultMatrixf(eye->hand);       /* headset: the weapon is in the hand */
@@ -909,14 +461,6 @@ void drawViewModel(void) {
     gfxShadeModel(GL_SMOOTH);
     worldShaderBegin(2);
 
-    /* spring recoil: kicks back, bounces, settles */
-    static float sprintB;
-    static int lastSerial;
-    if (shotSerial != lastSerial) { kv += curWeapon == 2 ? 9.0f : 5.0f; lastSerial = shotSerial; }
-    float acc = -260 * kp - 22 * kv;
-    kv += acc * dt; kp += kv * dt;
-    sprintB += ((sprinting ? 1.0f : 0.0f) - sprintB) * fminf(1, dt * 8);
-
     /* look inertia */
     static float lastYaw, lastPitch, swayX, swayY;
     float dy = playerYaw - lastYaw, dp = pitch - lastPitch;
@@ -925,7 +469,7 @@ void drawViewModel(void) {
     swayX += (dy * 0.9f - swayX) * fminf(1, dt * 9);
     swayY += (dp * 0.6f - swayY) * fminf(1, dt * 9);
 
-    /* breathing, pain; step and jump are in armSway */
+    /* breathing, pain; steps, jumps and recoil are in the clips */
     gaitPose();
     float breathe = sinf(now / 900.0f) * 0.004f * (2 - stamina);
     float flinch = hurtT > 0 ? -0.05f * hurtT / 0.35f : 0;
@@ -933,29 +477,13 @@ void drawViewModel(void) {
     /* lower / draw the weapon; on the ground the weapon drops down out of view */
     float down = fmaxf(weaponDown(), fminf(1, fendK * 1.6f));
 
-    if (eye && eye->hand) gfxTranslatef(0, -down * 0.3f, kp * 0.04f);
-    else gfxTranslatef(0.16f + swayX + sprintB * 0.04f,
-                 -0.115f + breathe + swayY + flinch - down * 0.3f - sprintB * 0.05f,
-                 -0.40f + kp * 0.04f);
-    gfxRotatef(-down * 40 - sprintB * 12 + kp * 10, 1, 0, 0);
-    gfxRotatef(sprintB * 28, 0, 1, 0);
-    armSway();
-
     memcpy(shoulderE, SHOULDER, sizeof(shoulderE));
     for (int i = 0; i < 2; i++) shoulderE[i].z -= shoulderE[i].x * sinf(gp.twist / DEG);      /* the shoulders turn with the torso */
-    armFP = 1;
     if (bodyShoulderOk) memcpy(shoulderE, bodyShoulder, sizeof(shoulderE));      /* the arm starts where the body's shoulder is */
 #ifdef QUEST
-    if (eye && eye->view) {                      /* the shoulders are under the real head, in the body's axes: in eye space that is the view's rotation */
-        const float *v = eye->view;
-        for (int i = 0; i < 2; i++) {
-            float x = i ? -0.19f : 0.19f, y = -0.24f, z = 0.03f;
-            shoulderE[i] = v3(v[0] * x + v[4] * y + v[8] * z, v[1] * x + v[5] * y + v[9] * z, v[2] * x + v[6] * y + v[10] * z);
-        }
-    }
     leftOwn = eye && eye->handL && !xrTwoHand();     /* the left hand is free until it closes on the weapon */
 #endif
-    if (fendK < 0.6f && !heroClipArms(swayX, breathe + swayY + flinch, down)) weaponAnim();   /* hero.blend's clips; in the headset on the controllers */
+    if (fendK < 0.6f) heroClipArms(swayX, breathe + swayY + flinch, down);   /* hero.blend's clips; in the headset on the controllers */
 #ifdef QUEST
     if (leftOwn) {
         /* the hand at the left grip pose. Assumed frame (OpenXR grip): fingers along -Z, thumb up (+Y), the palm
@@ -968,11 +496,6 @@ void drawViewModel(void) {
         gfxPopMatrix();
     }
 #endif
-    if (fendK > 0.02f) {
-        gfxLoadIdentity();
-        fendArms();
-    }
-    armFP = 0;
 
     worldShaderEnd();
     gloveOff();
@@ -993,10 +516,6 @@ static void rotXAt(float y, float z, float deg) {
  * its own reflection (degrees) */
 static float mirrorLean(void) { return 48 * ss(0.5f, 1.2f, pitch); }
 
-/* with the shotgun you stand three-quarters: left shoulder forward, right
- * behind the stock (degrees) */
-static float mirrorTwist(void) { return curWeapon == 2 ? 45 * (1 - weaponDown()) : 0; }
-
 #define BODYZ 0.10f                           /* body just behind the eyes */
 #define WAIST 0.92f
 #define HIPBACK 0.58f                         /* waist-neck distance: any less, uphill the neck would end up in front of the eyes */
@@ -1014,7 +533,6 @@ static void torsoPose(float z) {
 
 enum { HC_IDLE, HC_WALK, HC_RUN, HC_JUMP, HC_LIMP, HC_HURT, HC_COUNT };
 enum { HM_SKIN = 1, HM_LEFT = 2, HM_HEAD = 4, HM_HIDE = 8, HM_BLOOD = 16, HM_DRIP = 32 };
-static int leftFP = -1;                   /* the view model draws the left arm (heroClipArms, last frame): the body's is hidden then; -1 the old arms: with the guns */
 
 static struct {
     Iqm *q;
@@ -1023,8 +541,9 @@ static struct {
     int upper[2], thigh[2], shin[2], foot[2];  /* upper: [0] right [1] left, as shoulderE; the legs: [0] left, as lg */
     int flags[256], arm[256];                  /* arm: 1 right, 2 left: the meshes of the arm drawn in first person */
     int fore[2], hand[2], finger[2][4][3], thumb[2][3], grip[NHANDS];
-    int weapon, wclip[3][8], bite, punch, fall, rise, land, kneel;      /* the headset kneeling when down; the bone the weapon hangs on; per weapon: hold, down, fire (swing), reload, run, walk, limp, jump; the dog's bite, the left hand on its head, the knockdown, the getting up, the hard landing (gen_hero_actions.py) */
+    int weapon, wpart[NWP], wclip[3][8], mauled, punch, fall, rise, land;             /* the bone the weapon hangs on; per weapon: hold, down, fire (swing), reload, run, walk, limp, jump; the fight under the dog and the left arm's blow in it (gen_dog_fight.py), the knockdown, the getting up, the hard landing (gen_hero_actions.py) */
     float rgb[256][3];
+    GLuint tex[256];                           /* 0: only the colour */
     float *pos, *nrm;
 } hero;
 
@@ -1056,9 +575,11 @@ static int heroLoad(void) {
         {"uparmL", HM_SKIN | HM_LEFT}, {"forearmL", HM_SKIN | HM_LEFT}, {"handL", HM_SKIN | HM_LEFT},
         {"uparmR", HM_HIDE}, {"sleeveR", HM_HIDE}, {"handR", HM_HIDE},                /* drawn with the weapon */
         {"stain", HM_BLOOD}, {"stainhead", HM_BLOOD | HM_HEAD}, {"drip", HM_BLOOD | HM_DRIP}};
-    for (int i = 0; i < q->nmesh; i++) {                        /* mesh names: "part:RRGGBB" */
+    for (int i = 0; i < q->nmesh; i++) {                        /* mesh names: "part:RRGGBB", then ":texture" if it has one */
         const char *name = q->mesh[i].name, *sep = strchr(name, ':');
         unsigned rgb = sep ? (unsigned)strtoul(sep + 1, 0, 16) : 0x808080;
+        const char *tex = sep ? strchr(sep + 1, ':') : 0;
+        hero.tex[i] = tex ? texGet(tex + 1) : 0;
         for (int k = 0; k < 3; k++) hero.rgb[i][k] = (float)(rgb >> (16 - 8 * k) & 255) / 255;
         for (size_t k = 0; sep && k < sizeof(kinds) / sizeof(*kinds); k++)
             if (strlen(kinds[k].part) == (size_t)(sep - name) && !strncmp(name, kinds[k].part, (size_t)(sep - name))) hero.flags[i] = kinds[k].flags;
@@ -1079,6 +600,7 @@ static int heroLoad(void) {
         for (int k = 0; k < 3; k++) { snprintf(n, sizeof n, "thumb%d.%c", k + 1, l ? 'L' : 'R'); hero.thumb[l][k] = iqmJoint(q, n); }
     }
     hero.weapon = iqmJoint(q, "weapon");
+    for (int k = 0; k < NWP; k++) hero.wpart[k] = iqmJoint(q, WPNAME[k]);
     static const char *wn[3] = {"axe", "pistol", "shotgun"}, *sn[8] = {"hold", "down", "fire", "reload", "run", "walk", "limp", "jump"};
     for (int w = 0; w < 3; w++)
         for (int k = 0; k < 8; k++) {
@@ -1086,17 +608,30 @@ static int heroLoad(void) {
             snprintf(n, sizeof n, "%s_%s", wn[w], w == 0 && k == 2 ? "swing" : sn[k]);
             hero.wclip[w][k] = iqmAnim(q, n);                  /* -1: the axe has no reload */
         }
-    hero.bite = iqmAnim(q, "dog_bite");
-    hero.punch = iqmAnim(q, "dog_punch");
+    hero.mauled = iqmAnim(q, "mauled");
+    hero.punch = iqmAnim(q, "mauled_punch");
     hero.fall = iqmAnim(q, "knockdown");
     hero.rise = iqmAnim(q, "getup");
     hero.land = iqmAnim(q, "hardland");
-    hero.kneel = iqmAnim(q, "kneel");
     hero.q = q;
     return 1;
 }
 
 static int heroArmDraw(const IqmMat *skin, int left);
+
+/* the joints the arm l hangs from, as the body has them: skinned with these, the arm's edge lies on the body's */
+static void armTrunk(IqmMat *skin, int l) {
+    if (!inMirror && !bodyShoulderOk) return;
+    IqmMat P, Pi;
+    glMat(P);                                                    /* rotations and mirror only: the inverse is the transpose */
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) Pi[r * 4 + c] = P[c * 4 + r];
+        Pi[r * 4 + 3] = -(P[r] * P[3] + P[4 + r] * P[7] + P[8 + r] * P[11]);
+    }
+    for (int j = 0; j < hero.q->njoint; j++)                     /* neck and head */
+        if (j == hero.neck || hero.q->joint[j].parent == hero.neck) iqmMul(skin[j], Pi, bodyEye[inMirror][j]);
+    for (int j = hero.q->joint[hero.upper[l]].parent; j >= 0; j = hero.q->joint[j].parent) iqmMul(skin[j], Pi, bodyEye[inMirror][j]);
+}
 
 /* the arm of hero.blend in first person: the two bones follow shoulder s, elbow e, wrist w (x: the knuckle side), the skin
  * between them blends at the elbow. 0 if the model is not there */
@@ -1125,6 +660,7 @@ static int heroArm(P3 s, P3 e, P3 w, P3 a, P3 d, int id, int left) {
         }
     }
     for (int j = 0; j < q->njoint; j++) memcpy(skin[j], up, sizeof(IqmMat));
+    armTrunk(skin, left ? 1 : 0);
     /* every joint at or below the forearm follows the forearm */
     for (int j = 0; j < q->njoint; j++)
         for (int p = j; p >= 0; p = q->joint[p].parent)
@@ -1207,6 +743,23 @@ static int heroArm(P3 s, P3 e, P3 w, P3 a, P3 d, int id, int left) {
     return heroArmDraw((const IqmMat *)skin, left);
 }
 
+/* the surface of mesh i: its own texture, or its flat colour */
+static void heroMaterial(int i) {
+    if (hero.flags[i] & HM_SKIN) skinOn();
+    if (hero.tex[i] || !(hero.flags[i] & HM_SKIN)) worldShaderDetail(0, 0);
+    if (!(hero.flags[i] & HM_SKIN)) gloveOff();
+    if (hero.tex[i]) { gfxBindTexture(GL_TEXTURE_2D, hero.tex[i]); gfxEnable(GL_TEXTURE_2D); gfxEnable(GL_ALPHA_TEST); gfxAlphaGreater(0.4f); }   /* hair, torn cloth */
+    else { gfxDisable(GL_TEXTURE_2D); gfxDisable(GL_ALPHA_TEST); }
+    gfxColor3fv(hero.rgb[i]);
+    if (hero.arm[i] == 1 && !strncmp(hero.q->mesh[i].name, "hand", 4)) {      /* the steel gauntlet */
+        gfxColor3f(hero.rgb[i][0] * 0.5f, hero.rgb[i][1] * 0.5f, hero.rgb[i][2] * 0.5f);
+        static const float sp[4] = {0.55f, 0.55f, 0.58f, 1};
+        gfxMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
+        gfxMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 38);
+        worldShaderDetail(texGet("steel"), 6);
+    }
+}
+
 /* the meshes of one arm (left: uparmL, forearmL, handL; right: uparmR, sleeveR, the steel gauntlet), skinned by skin */
 static int heroArmDraw(const IqmMat *skin, int left) {
     const Iqm *q = hero.q;
@@ -1218,27 +771,22 @@ static int heroArmDraw(const IqmMat *skin, int left) {
         any = 1;
     }
     if (!any) return 0;
-    gfxArrays(hero.pos, hero.nrm, NULL, q->nvert);
+    gfxArrays(hero.pos, hero.nrm, q->uv, q->nvert);
     if (left) skinOn(); else { worldShaderDetail(0, 0); gloveOff(); }
     for (int i = 0; i < q->nmesh; i++) {
         if (hero.arm[i] != (left ? 2 : 1)) continue;
-        gfxColor3fv(hero.rgb[i]);
-        if (!left && !strncmp(q->mesh[i].name, "hand", 4)) {
-            gfxColor3f(hero.rgb[i][0] * 0.5f, hero.rgb[i][1] * 0.5f, hero.rgb[i][2] * 0.5f);      /* the steel gauntlet, as the old hand had it */
-            static const float sp[4] = {0.55f, 0.55f, 0.58f, 1};
-            gfxMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, sp);
-            gfxMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 38);
-            worldShaderDetail(texGet("steel"), 6);
-        } else { gloveOff(); worldShaderDetail(0, 0); }
+        heroMaterial(i);
         gfxDrawElements((const unsigned *)(q->tri + q->mesh[i].first_tri * 3), q->mesh[i].ntri * 3);
     }
     gfxArraysEnd();
+    gfxDisable(GL_TEXTURE_2D);
+    gfxDisable(GL_ALPHA_TEST);
     return 1;
 }
 
-/* desktop, first person: arms and weapon as hero.blend's clip of the weapon state has them (tools/gen_hero_actions.py).
+/* first person and reflection: arms and weapon as hero.blend's clip of the weapon state has them (tools/gen_hero_actions.py).
  * The clips are posed in front of the eye: the rig's model space is the camera's, with the eye at (0, 1.8, -0.10).
- * dx, dy: sway and breathing; down: 0..1 the weapon lowered. 0 if hero.iqm has no clips: the old arms draw then */
+ * dx, dy: sway and breathing; down: 0..1 the weapon lowered. 0 if hero.iqm has no clips */
 static P3 jointAt(const IqmMat *skin, int j) {                  /* a joint's head, posed, in model space */
     const float *m = skin[j], *h = hero.q->joint[j].head;
     return v3(m[0] * h[0] + m[1] * h[1] + m[2] * h[2] + m[3], m[4] * h[0] + m[5] * h[1] + m[6] * h[2] + m[7],
@@ -1280,63 +828,11 @@ static void clipReach(IqmMat *skin, int l, P3 s) {
     iqmFollow(q, skin, h, before);
 }
 
-/* hero.blend's dog_bite for the right arm on the ground: skin, and tr the shift that puts it in eye space with its shoulder
- * on the lying one (shoulderE), el and wr its elbow and wrist there. Raised with grab, each bite (biteT) pulls it. 0 without the clip */
-static int biteArm(IqmMat *skin, P3 *tr, P3 *el, P3 *wr) {
-    if (!heroLoad() || hero.bite < 0 || hero.upper[0] < 0 || hero.fore[0] < 0 || hero.hand[0] < 0) return 0;
-    float pose[IQM_MAXJOINTS * IQM_POSE], bt = biteT > 0 ? biteT / 0.3f : 0;
-    iqmSample(hero.q, hero.bite, 9 * ss(0, 1, grab) + 8 * (bt > 0 ? 1 - bt : 0) * ss(0, 1, bite), 0, pose);   /* 0 hanging, 9 raised, 13 pulled, 17 raised */
-    iqmSkin(hero.q, pose, skin);
-    /* the clip is posed standing: lying, the arm turns whole about the shoulder (the pose kept), its elbow on screen (ELBOW_AT) */
-    P3 S = jointAt(skin, hero.upper[0]), s0 = shoulderE[0], g = v3(ss(0, 1, grab), 0, 0);
-    P3 u = sub3(jointAt(skin, hero.hand[0]), S), ew = add3(ELBOW_AT, mul3(nrm3(v3(-1, 0.3f, -0.3f)), FOREARM));   /* the wrist across the face, left of the elbow */
-    P3 to = nrm3(lerp3(nrm3(u), nrm3(sub3(ew, s0)), g.x));
-    IqmMat R, t, R2;
-    iqmAim(R, (float[3]){u.x, u.y, u.z}, (float[3]){to.x, to.y, to.z}, (float[3]){S.x, S.y, S.z}, (float[3]){s0.x, s0.y, s0.z});
-    for (int j = 0; j < hero.q->njoint; j++) { iqmMul(t, R, skin[j]); memcpy(skin[j], t, sizeof t); }
-    P3 e = sub3(jointAt(skin, hero.fore[0]), s0), et = sub3(ELBOW_AT, s0);   /* then about that line: the elbow towards ELBOW_AT */
-    e = sub3(e, mul3(to, dot3(e, to))); et = sub3(et, mul3(to, dot3(et, to)));
-    float a = atan2f(dot3(crs3(e, et), to), dot3(e, et)) * g.x;
-    iqmRotation(R2, (float[3]){to.x, to.y, to.z}, a, (float[3]){s0.x, s0.y, s0.z});
-    for (int j = 0; j < hero.q->njoint; j++) { iqmMul(t, R2, skin[j]); memcpy(skin[j], t, sizeof t); }
-    *tr = v3(0, 0, 0);
-    *el = jointAt(skin, hero.fore[0]);                           /* elbow and wrist in eye space */
-    *wr = jointAt(skin, hero.hand[0]);
-    return 1;
-}
-
-/* hero.blend's left arm on the ground: dog_bite brings it on guard with grab, dog_punch (hit 0 guard .. 1 the palm on
- * the fur) for each shove. The hand goes to w (eye space), where the game has the guard or the dog's head; the arm is
- * re-solved from the lying shoulder. Drawn here; 0 without the clips */
-static int biteLeft(P3 w, float hit) {
-    const Iqm *q = hero.q;
-    int u = q ? hero.upper[1] : -1, h = q ? hero.hand[1] : -1;
-    if (!heroLoad() || hero.bite < 0 || hero.punch < 0 || u < 0 || h < 0 || hero.fore[1] < 0) return 0;
-    float pose[IQM_MAXJOINTS * IQM_POSE], other[IQM_MAXJOINTS * IQM_POSE], bt = biteT > 0 ? biteT / 0.3f : 0;
-    IqmMat skin[IQM_MAXJOINTS];
-    iqmSample(q, hero.bite, 9 * ss(0, 1, grab) + 8 * (bt > 0 ? 1 - bt : 0) * ss(0, 1, bite), 0, pose);
-    iqmSample(q, hero.punch, 4 * hit, 0, other);
-    iqmBlend(pose, other, q->njoint, ss(0, 1, grab));
-    iqmSkin(q, pose, skin);
-    const float *r0 = q->joint[u].head;
-    P3 D = sub3(shoulderE[1], v3(r0[0], r0[1], r0[2]));              /* model space to eye space: a shift, the axes are the camera's */
-    P3 m = sub3(sub3(w, D), jointAt(skin, h));
-    for (int j = 0; j < q->njoint; j++) {                            /* the hand and its fingers onto the target */
-        int a = j;
-        while (a >= 0 && a != h) a = q->joint[a].parent;
-        if (a == h) { skin[j][3] += m.x; skin[j][7] += m.y; skin[j][11] += m.z; }
-    }
-    clipReach(skin, 1, v3(r0[0], r0[1], r0[2]));
-    gfxPushMatrix(); gfxLoadIdentity(); gfxTranslatef(D.x, D.y, D.z);
-    heroArmDraw((const IqmMat *)skin, 1);
-    gfxPopMatrix();
-    return 1;
-}
-
 /* hero.blend's knockdown (up 0), getup (1) or hardland (2) at t seconds, for the camera (src/game.c): drop 0 standing .. 1 lying
  * (the head's height; a little over 1 as the head knocks the ground), tilt the head's turn back (radians, 0.8 lying,
- * below 0 bent forward). 0 without the clip, or past its end */
-int heroFall(int up, float t, float *drop, float *tilt) {
+ * below 0 bent forward), both by amount. 0 without the clip, or past its end */
+static struct { int kind; float t, amount; } fallNow;            /* the last one played, for the body (fallDraw) */
+int heroFall(int up, float t, float amount, float *drop, float *tilt) {
     int c = up == 2 ? hero.land : up ? hero.rise : hero.fall;
     if (!heroLoad() || hero.fall < 0 || c < 0) return 0;
     const Iqm *q = hero.q;
@@ -1354,13 +850,15 @@ int heroFall(int up, float t, float *drop, float *tilt) {
     iqmSample(q, c, t * 30, 0, pose);
     iqmSkin(q, pose, skin);
     float y0 = q->joint[h].head[1];
-    *drop = (y0 - jointAt(skin, h).y) / (y0 - endY);
-    *tilt = atan2f(skin[h][9], skin[h][5]);                      /* the head's up (0, 1, 0) turned back, towards +z */
+    fallNow.kind = up; fallNow.t = t; fallNow.amount = amount;
+    *drop = amount * (y0 - jointAt(skin, h).y) / (y0 - endY);
+    *tilt = amount * atan2f(skin[h][9], skin[h][5]);                      /* the head's up (0, 1, 0) turned back, towards +z */
     return 1;
 }
 
-#define ARM_DOWN 1.0f                                       /* radians: how far the arms follow the view down */
-static int heroClipArms(float dx, float dy, float down) {
+#define ARM_DOWN 0.4f                                       /* radians: how far the arms follow the view down; further, the hands end up under the shoulders, against the chest */
+/* the weapon clip of this moment, posed (skin) */
+static int clipSkin(IqmMat *skin, float down) {
     if (!heroLoad() || hero.weapon < 0 || curWeapon < 0 || curWeapon > 2) return 0;
     const int *c = hero.wclip[curWeapon];
     const Iqm *q = hero.q;
@@ -1371,7 +869,6 @@ static int heroClipArms(float dx, float dy, float down) {
     else if (wState == WS_RELOAD && c[3] >= 0) { clip = c[3]; frame = weaponT / (curWeapon == 1 ? RELOAD_PISTOL : RELOAD_SHOTGUN) * (float)(q->anim[c[3]].n - 1); }
     if (clip < 0) return 0;
     float pose[IQM_MAXJOINTS * IQM_POSE];
-    IqmMat skin[IQM_MAXJOINTS];
     iqmSample(q, clip, frame, clip == c[0], pose);
     float step = (bobT + 1.5707963f) / 6.2831853f * 20, other[IQM_MAXJOINTS * IQM_POSE];   /* in step with the legs (heroPose) */
     if (clip == c[0] && c[5] >= 0 && gp.amp > 0.01f) {           /* walking: the weapon rides the steps */
@@ -1403,13 +900,114 @@ static int heroClipArms(float dx, float dy, float down) {
         iqmBlend(pose, other, q->njoint, w);
     }
     iqmSkin(q, pose, skin);
+    wpartOk = 1;
+    for (int k = 0; k < NWP; k++) {                              /* w^-1 * part: rigid, the inverse is the transpose */
+        const float *w = skin[hero.weapon], *p = hero.wpart[k] < 0 ? w : skin[hero.wpart[k]];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 4; c++)
+                wpart[k][c * 4 + r] = w[r] * (p[c] - (c == 3 ? w[3] : 0)) + w[4 + r] * (p[4 + c] - (c == 3 ? w[7] : 0)) + w[8 + r] * (p[8 + c] - (c == 3 ? w[11] : 0));
+        wpart[k][3] = wpart[k][7] = wpart[k][11] = 0; wpart[k][15] = 1;
+    }
+    return 1;
+}
+
+/* the clip's left arm is the one to draw: the axe and the Colt are one-handed, the body's own arm swings beside them */
+static int clipLeft(void) { return (curWeapon == 2 || (curWeapon == 1 && wState == WS_RELOAD)) && !leftOwn; }
+
+/* 0..1 how much of it is the clip's: around a reload of the Colt and as the shotgun comes and goes it passes from the
+ * body's swinging arm to the clip's and back. */
+static float leftHold(void) {
+    if (curWeapon == 1) return ss(0, 0.30f, weaponT) * (1 - ss(1.28f, RELOAD_PISTOL, weaponT));
+    return 1 - ss(0, 1, weaponDown());
+}
+
+/* the turn that takes a to b, in a's axes (rotations only) */
+static void turnBetween(IqmMat out, const IqmMat a, const IqmMat b) {
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) out[r * 4 + c] = a[r] * b[c] + a[4 + r] * b[4 + c] + a[8 + r] * b[8 + c];
+        out[r * 4 + 3] = 0;
+    }
+}
+
+/* the left arm k of the way from the body's own pose to the clip's (skin), joint by joint: each turns at an even pace
+ * about one axis, so the elbow stays a hinge and the wrist between its two poses */
+static void leftEase(IqmMat *skin, const IqmMat Pi, float k) {
+    const Iqm *q = hero.q;
+    const int u = hero.upper[1];
+    const float O[3] = {0, 0, 0};
+    IqmMat body[IQM_MAXJOINTS], clip[IQM_MAXJOINTS];
+    memcpy(clip, skin, sizeof clip);
+    for (int j = 0; j < q->njoint; j++) iqmMul(body[j], Pi, bodyEye[inMirror][j]);
+    for (int j = u; j < q->njoint; j++) {                        /* parents come before their children */
+        int p = j;
+        while (p >= 0 && p != u) p = q->joint[p].parent;
+        if (p < 0) continue;
+        p = q->joint[j].parent;
+        const float *h = q->joint[j].head;
+        IqmMat a, b, d, r, m;
+        if (j == u) { memcpy(a, body[j], sizeof a); memcpy(b, clip[j], sizeof b); }
+        else { turnBetween(a, body[p], body[j]); turnBetween(b, clip[p], clip[j]); }
+        turnBetween(d, a, b);
+        float ax[3] = {d[9] - d[6], d[2] - d[8], d[4] - d[1]}, s = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+        if (s > 1e-5f) {
+            for (int i = 0; i < 3; i++) ax[i] /= s;
+            iqmRotation(r, ax, atan2f(s, d[0] + d[5] + d[10] - 1) * k, O);
+            iqmMul(m, a, r);
+        } else memcpy(m, k < 0.5f ? a : b, sizeof m);
+        float at[3];
+        if (j == u) {                                            /* the shoulder: a little further forward as the clip's arm reaches */
+            float s0[3], s1[3];
+            iqmPoint(body[j], h, s0); iqmPoint(clip[j], h, s1);
+            for (int i = 0; i < 3; i++) at[i] = s0[i] + (s1[i] - s0[i]) * k;
+            memcpy(skin[j], m, sizeof m);
+        } else {
+            iqmPoint(skin[p], h, at);
+            iqmMul(skin[j], skin[p], m);
+        }
+        float *o = skin[j];
+        for (int i = 0; i < 3; i++) o[i * 4 + 3] = at[i] - (o[i * 4] * h[0] + o[i * 4 + 1] * h[1] + o[i * 4 + 2] * h[2]);
+    }
+}
+
+/* arms and weapon of the posed clip in the current frame (the rig's model space); shoulder: the body's, in eye space */
+static void clipDraw(IqmMat *skin, const P3 *shoulder) {
+    const Iqm *q = hero.q;
+    /* the arms hang from the body: its own clavicles, and each arm reaches the clip's hand (headset: the controller's) from
+     * the body's shoulder exactly, whatever the smoothing above or the controller do: the hand stays, the arm follows */
+    IqmMat P, Pi;
+    glMat(P);                                                    /* clip -> eye, rigid: the inverse is the transpose */
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) Pi[r * 4 + c] = P[c * 4 + r];
+        Pi[r * 4 + 3] = -(P[r] * P[3] + P[4 + r] * P[7] + P[8 + r] * P[11]);
+    }
+    for (int l = 0; l < 1 + clipLeft(); l++) {
+        P3 b = shoulder[l];
+        P3 bl = v3(Pi[0] * b.x + Pi[1] * b.y + Pi[2] * b.z + Pi[3], Pi[4] * b.x + Pi[5] * b.y + Pi[6] * b.z + Pi[7], Pi[8] * b.x + Pi[9] * b.y + Pi[10] * b.z + Pi[11]);
+        const float *s0 = q->joint[hero.upper[l]].head;
+        P3 off = sub3(jointAt(skin, hero.upper[l]), v3(s0[0], s0[1], s0[2]));   /* clipReach adds the clip's clavicle back: take it off */
+        armTrunk(skin, l);
+        clipReach(skin, l, sub3(bl, off));
+        if (l && leftHold() < 1 && (inMirror || bodyShoulderOk)) leftEase(skin, Pi, leftHold());
+    }
+    heroArmDraw((const IqmMat *)skin, 0);
+    if (clipLeft()) heroArmDraw((const IqmMat *)skin, 1);
+    const float *m = skin[hero.weapon];
+    const GLfloat g[16] = {m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
+    gfxMultMatrixf(g);
+    weaponAnim();
+}
+
+static int heroClipArms(float dx, float dy, float down) {
+    IqmMat skin[IQM_MAXJOINTS];
+    if (!clipSkin(skin, down)) return 0;
     gfxPushMatrix();
     gfxLoadIdentity();                                           /* the clips have the weapon's placement in front of the eye */
-    int vr = eye && eye->hand, two = curWeapon == 2 || (curWeapon == 1 && wState == WS_RELOAD);   /* the axe and the Colt are one-handed */
+    int vr = eye && eye->hand;
     if (vr) {                                                    /* headset: the clip's camera on the controller, less the desktop's offset (gen_hero_actions.py BASE) */
         gfxMultMatrixf(eye->hand);
         gfxTranslatef(-0.16f, 0.115f, 0.40f);
     } else {
+        if (eye) gfxTranslatef(-eye->x, 0, 0);                   /* headset: this eye's side of the head */
         /* desktop: the whole clip, rigid, turns about the body's right shoulder as the view pitches: arms and wrists stay as
          * hero.blend has them, the shoulder joint stays on the body (looking ahead the shift is nil: EYE puts the clip's shoulders
          * on the body's); the clavicles below are the body's own */
@@ -1427,31 +1025,7 @@ static int heroClipArms(float dx, float dy, float down) {
         gfxTranslatef(-S.x, -S.y, -S.z);
     }
     gfxTranslatef(0, -1.786f, 0.10f);                            /* the eye of the clips (EYE, gen_hero_actions.py) */
-    /* the arms hang from the body: its own clavicles, and each arm reaches the clip's hand (headset: the controller's) from
-     * the body's shoulder exactly, whatever the smoothing above or the controller do: the hand stays, the arm follows */
-    IqmMat P, Pi, t;
-    glMat(P);                                                    /* clip -> eye, rigid: the inverse is the transpose */
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++) Pi[r * 4 + c] = P[c * 4 + r];
-        Pi[r * 4 + 3] = -(P[r] * P[3] + P[4 + r] * P[7] + P[8 + r] * P[11]);
-    }
-    for (int l = 0; l < 1 + (two && !leftOwn); l++) {
-        P3 b = bodyShoulderOk ? bodyShoulder[l] : shoulderE[l];
-        P3 bl = v3(Pi[0] * b.x + Pi[1] * b.y + Pi[2] * b.z + Pi[3], Pi[4] * b.x + Pi[5] * b.y + Pi[6] * b.z + Pi[7], Pi[8] * b.x + Pi[9] * b.y + Pi[10] * b.z + Pi[11]);
-        const float *s0 = q->joint[hero.upper[l]].head;
-        P3 off = sub3(jointAt(skin, hero.upper[l]), v3(s0[0], s0[1], s0[2]));   /* clipReach adds the clip's clavicle back: take it off */
-        if (bodyShoulderOk) { iqmMul(t, Pi, bodyClav[l]); memcpy(skin[q->joint[hero.upper[l]].parent], t, sizeof t); }
-        clipReach(skin, l, sub3(bl, off));
-    }
-    heroArmDraw((const IqmMat *)skin, 0);
-    leftFP = two && !leftOwn;
-    if (two && !leftOwn) heroArmDraw((const IqmMat *)skin, 1);
-    const float *m = skin[hero.weapon];
-    const GLfloat g[16] = {m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
-    gfxMultMatrixf(g);
-    clipW = 1;
-    weaponAnim();
-    clipW = 0;
+    clipDraw(skin, bodyShoulderOk ? bodyShoulder : shoulderE);
     gfxPopMatrix();
     worldShaderDetail(0, 0);
     gloveOff();
@@ -1479,10 +1053,6 @@ static void heroPose(float *pose, float moving, int mirror) {
         iqmSample(q, hero.clip[HC_HURT], (0.35f - hurtT) / 0.35f * 22, 0, other);
         iqmBlend(pose, other, q->njoint, pain);
     }
-    if (kneelK > 0 && hero.kneel >= 0) {                       /* headset, knocked down: on the knees under the real head */
-        iqmSample(q, hero.kneel, 0, 0, other);
-        iqmBlend(pose, other, q->njoint, kneelK);
-    }
     /* the torso moves as gaitPose says; the clips bend it for a limp or a blow only in the reflection:
      * in first person it would bring the neck under the eyes */
     for (int k = 0; k < 2; k++) {
@@ -1506,6 +1076,55 @@ static void heroPut(IqmMat *skin, int joint, const IqmMat m) {
     memcpy(before, skin[joint], sizeof(IqmMat));
     memcpy(skin[joint], m, sizeof(IqmMat));
     iqmFollow(hero.q, skin, joint, before);
+}
+
+static int heroShown(int f, int mirror, int arms) {
+    if (!arms && ((f & HM_HIDE) || ((f & HM_LEFT) && clipLeft()))) return 0;
+    return !((f & HM_HEAD) && !mirror) && !((f & HM_BLOOD) && health >= 70 && hurtT <= 0) && !((f & HM_DRIP) && health >= 40);
+}
+
+/* the posed body, in the current GL frame; arms: both its own, no weapon in them */
+static void heroSkinDraw(IqmMat *skin, int mirror, int arms) {
+    const Iqm *q = hero.q;
+    /* the weapon arms start from these shoulders */
+    GLfloat mv[16];
+    gfxGetFloatv(GL_MODELVIEW_MATRIX, mv);
+    for (int l = 0; l < 2; l++) {
+        float p[3];
+        iqmPoint(skin[hero.upper[l]], q->joint[hero.upper[l]].head, p);
+        P3 *dst = mirror ? &shoulderE[l] : &bodyShoulder[l];
+        *dst = v3(mv[0] * p[0] + mv[4] * p[1] + mv[8] * p[2] + mv[12], mv[1] * p[0] + mv[5] * p[1] + mv[9] * p[2] + mv[13],
+                          mv[2] * p[0] + mv[6] * p[1] + mv[10] * p[2] + mv[14]);
+    }
+    if (!mirror) bodyShoulderOk = 1;
+    IqmMat e;
+    glMat(e);
+    for (int j = 0; j < q->njoint; j++) iqmMul(bodyEye[mirror][j], e, skin[j]);
+
+    for (int i = 0; i < q->nmesh; i++) {                        /* skin the visible meshes, then upload once */
+        const IqmMesh *me = &q->mesh[i];
+        int f = hero.flags[i];
+        if (!heroShown(f, mirror, arms)) continue;
+        for (int v = me->first_vert; v < me->first_vert + me->nvert; v++)
+            iqmVertex(q, (const IqmMat *)skin, v, hero.pos + v * 3, hero.nrm + v * 3);
+    }
+    gfxArrays(hero.pos, hero.nrm, q->uv, q->nvert);
+    for (int i = 0; i < q->nmesh; i++) {
+        const IqmMesh *me = &q->mesh[i];
+        int f = hero.flags[i];
+        if (!heroShown(f, mirror, arms)) continue;
+        heroMaterial(i);
+        if (f & HM_BLOOD) metalSpec();                          /* wet */
+        gfxPushMatrix();
+        if (f & HM_DRIP) gfxTranslatef(0, -0.45f * fmodf(levelTime / 0.75f, 1), 0);
+        gfxDrawElements((const unsigned *)(q->tri + me->first_tri * 3), me->ntri * 3);
+        gfxPopMatrix();
+    }
+    gfxArraysEnd();
+    gfxDisable(GL_TEXTURE_2D);
+    gfxDisable(GL_ALPHA_TEST);
+    worldShaderDetail(0, 0);
+    gloveOff();
 }
 
 /* the body, in the frame of its axis (feet at the origin, forward -Z) */
@@ -1533,7 +1152,7 @@ static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float mov
         glMat(m); iqmMul(t, skin[hero.neck], m);
         heroPut(skin, hero.neck, t);
     }
-    for (int s = 0; s < 2 && kneelK < 0.5f; s++) {             /* the model's front is -Z: left is at x < 0. Kneeling: the clip's legs */
+    for (int s = 0; s < 2; s++) {                               /* the model's front is -Z: left is at x < 0 */
         gfxLoadIdentity();
         legHip(&lg[s], &leg[s], -1);   glMat(skin[hero.thigh[s]]);
         legKnee(&lg[s], &leg[s], -1);  glMat(skin[hero.shin[s]]);
@@ -1547,7 +1166,7 @@ static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float mov
     glMat(skin[hero.hips]);
     gfxPopMatrix();
 
-    float shrug = !mirror && curWeapon == 2 && !bodyDown ? 15 * (1 - gp.run) * (1 - weaponDown()) : 0;
+    float shrug = curWeapon == 2 ? 15 * (1 - gp.run) * (1 - ss(0, 1, weaponDown())) : 0;
     if (shrug > 0.1f) {                                         /* the shotgun shouldered: the right shoulder comes up to the stock, as a shooter's does */
         int c = q->joint[hero.upper[0]].parent;
         const float *h = q->joint[c].head;
@@ -1560,77 +1179,114 @@ static void heroDraw(int mirror, const LegGeo *lg, const LegPose *leg, float mov
         iqmMul(t, r, skin[c]);
         heroPut(skin, c, t);
     }
-    if (1) {                                                    /* the weapon arms start from these shoulders */
-        GLfloat mv[16];
-        gfxGetFloatv(GL_MODELVIEW_MATRIX, mv);
-        for (int l = 0; l < 2; l++) {
-            float p[3];
-            iqmPoint(skin[hero.upper[l]], q->joint[hero.upper[l]].head, p);
-            P3 *dst = mirror ? &shoulderE[l] : &bodyShoulder[l];
-            *dst = v3(mv[0] * p[0] + mv[4] * p[1] + mv[8] * p[2] + mv[12], mv[1] * p[0] + mv[5] * p[1] + mv[9] * p[2] + mv[13],
-                              mv[2] * p[0] + mv[6] * p[1] + mv[10] * p[2] + mv[14]);
-        }
-        if (!mirror) {
-            bodyShoulderOk = 1;
-            IqmMat e;
-            glMat(e);
-            for (int l = 0; l < 2; l++) iqmMul(bodyClav[l], e, skin[q->joint[hero.upper[l]].parent]);
-        }
-    }
+    heroSkinDraw(skin, mirror, 0);
+}
 
-    for (int i = 0; i < q->nmesh; i++) {                        /* skin the visible meshes, then upload once */
-        const IqmMesh *me = &q->mesh[i];
-        int f = hero.flags[i];
-        if ((f & HM_HIDE) || ((f & HM_HEAD) && !mirror) || ((f & HM_LEFT) && (leftFP >= 0 ? leftFP : curWeapon != 0)) ||
-            ((f & HM_BLOOD) && health >= 70 && hurtT <= 0) || ((f & HM_DRIP) && health >= 40)) continue;
-        for (int v = me->first_vert; v < me->first_vert + me->nvert; v++)
-            iqmVertex(q, (const IqmMat *)skin, v, hero.pos + v * 3, hero.nrm + v * 3);
-    }
-    gfxArrays(hero.pos, hero.nrm, NULL, q->nvert);
-    for (int i = 0; i < q->nmesh; i++) {
-        const IqmMesh *me = &q->mesh[i];
-        int f = hero.flags[i];
-        if ((f & HM_HIDE) || ((f & HM_HEAD) && !mirror) || ((f & HM_LEFT) && (leftFP >= 0 ? leftFP : curWeapon != 0)) ||
-            ((f & HM_BLOOD) && health >= 70 && hurtT <= 0) || ((f & HM_DRIP) && health >= 40)) continue;
-        if (f & HM_SKIN) skinOn();
-        else {
-            worldShaderDetail(0, 0);
-            if (f & HM_BLOOD) metalSpec(); else gloveOff();     /* wet */
-        }
-        gfxColor3fv(hero.rgb[i]);
-        gfxPushMatrix();
-        if (f & HM_DRIP) gfxTranslatef(0, -0.45f * fmodf(levelTime / 0.75f, 1), 0);
-        gfxDrawElements((const unsigned *)(q->tri + me->first_tri * 3), me->ntri * 3);
-        gfxPopMatrix();
-    }
-    gfxArraysEnd();
+/* the weapon and its arms in the reflection: the same clips of hero.blend, on the reflected body */
+static void mirrorWeapon(void) {
+    IqmMat skin[IQM_MAXJOINTS];
+    if (!clipSkin(skin, weaponDown())) return;
+    P3 S = jointAt((const IqmMat *)skin, hero.upper[0]);
+    float over = fmaxf(0, pitch - ARM_DOWN) - 0.25f * fmaxf(0, -pitch);       /* as in heroClipArms */
+    gfxPushMatrix();
+    gfxTranslatef(S.x, S.y, S.z);                               /* on the leaning torso, about the shoulder: the weapon points where you look */
+    gfxRotatef(-gp.twist, 0, 1, 0);
+    gfxRotatef(gp.lean + mirrorLean() - (pitch - over) * DEG, 1, 0, 0);
+    gfxTranslatef(-S.x, -S.y, -S.z);
+    inMirror = 1;
+    clipDraw(skin, shoulderE);
+    inMirror = 0;
+    gfxPopMatrix();
     worldShaderDetail(0, 0);
     gloveOff();
 }
 
-/* the weapon and its arms in the reflection */
-static void mirrorWeapon(void) {
-    float bend = pitch * DEG - mirrorLean();                    /* the neck does the rest of the look */
-    gfxPushMatrix();
-    gfxTranslatef(0, 0, BODYZ); gfxRotatef(-gp.twist, 0, 1, 0); gfxTranslatef(0, 0, -BODYZ);      /* the weapon stays pointed forward */
-    rotXAt(1.50f, 0.14f, gp.lean - bend);                       /* around the shoulders: the weapon stays within reach wherever you look */
-    gfxTranslatef(0, 1.8f, 0);
-    float down = weaponDown();
-    /* as in drawViewModel, but lower (from outside it would cover the face), within
-     * arm's reach and where the wrists stay almost straight: axe, Colt
-     * in front of the chest, shotgun at the shoulder */
-    static const P3 HOLD[3] = {{0.16f, -0.36f, -0.36f}, {0.04f, -0.44f, -0.34f}, {0.18f, -0.40f, -0.25f}};
-    P3 o = HOLD[curWeapon];
-    gfxTranslatef(o.x, o.y - down * 0.3f, o.z + kp * 0.04f);
-    gfxRotatef(-down * 40 + kp * 10, 1, 0, 0);
-    armSway();
-    weaponAnim();
-    gfxPopMatrix();
-    gloveOff();
+/* ---- on the ground: the body as hero.blend has it (knockdown, the fight under the dog, getup, hardland), the eyes at the camera ---- */
+float heldPull[3], fallYaw;
+const Mon *pullMon;
+static float fight, fightF;                                  /* 0..1 the fight over the knockdown's end; its frame */
+
+int heroLying(void) { return bodyDown && fallNow.kind != 2; }
+
+static int fallSkin(IqmMat *skin, float root[3]) {
+    if (!heroLoad() || hero.fall < 0) return 0;
+    const Iqm *q = hero.q;
+    float pose[IQM_MAXJOINTS * IQM_POSE], other[IQM_MAXJOINTS * IQM_POSE];
+    int c = fallNow.kind == 2 ? hero.land : fallNow.kind ? hero.rise : hero.fall;
+    iqmSample(q, c, fminf(fallNow.t * 30, (float)(q->anim[c].n - 1)), 0, pose);
+    if (fallNow.kind == 2) {
+        iqmSample(q, hero.clip[HC_IDLE], levelTime * 30, 1, other);
+        iqmBlend(pose, other, q->njoint, 1 - fallNow.amount);
+    } else if (fight > 0.01f && hero.mauled >= 0) {
+        iqmSample(q, hero.mauled, fightF, 0, other);
+        float u = 1 - shoveT / 0.4f;
+        if (shoveT > 0 && hero.punch >= 0) {                     /* the blow: the left arm only, the rest goes on struggling */
+            float blow[IQM_MAXJOINTS * IQM_POSE], w = fminf(1, fminf(u / 0.15f, (1 - u) / 0.15f));
+            iqmSample(q, hero.punch, u * (float)(q->anim[hero.punch].n - 1), 0, blow);
+            for (int j = hero.upper[1]; j >= 0 && j < q->njoint; j++) {
+                int k = j;
+                while (k >= 0 && k != hero.upper[1]) k = q->joint[k].parent;
+                if (k >= 0) iqmBlend(other + j * IQM_POSE, blow + j * IQM_POSE, 1, w);
+            }
+        }
+        iqmBlend(pose, other, q->njoint, fight);
+    }
+    iqmSkin(q, pose, skin);
+    static const float EYES[3] = {0, 1.70f, -0.11f};             /* between hero.blend's eyes */
+    float e[3], cy = cosf(fallYaw), sy = sinf(fallYaw);
+    iqmPoint(skin[iqmJoint(q, "head")], EYES, e);
+    root[0] = playerX - (cy * e[0] + sy * e[2]); root[1] = camY - e[1]; root[2] = playerZ - (-sy * e[0] + cy * e[2]);
+#ifdef QUEST
+    if (eye && eye->view) {                                      /* headset: under the real head */
+        const float *v = eye->view;
+        float lx = -(v[0] * v[12] + v[1] * v[13] + v[2] * v[14]), lz = -(v[8] * v[12] + v[9] * v[13] + v[10] * v[14]);
+        root[0] += cosf(eye->yaw) * lx + sinf(eye->yaw) * lz; root[2] += -sinf(eye->yaw) * lx + cosf(eye->yaw) * lz;
+    }
+#endif
+    return 1;
+}
+
+static void fallDraw(int mirror) {
+    IqmMat skin[IQM_MAXJOINTS];
+    float root[3];
+    if (!fallSkin(skin, root)) return;
+    gfxTranslatef(root[0], root[1], root[2]);
+    gfxRotatef(fallYaw * DEG, 0, 1, 0);
+    heroSkinDraw(skin, mirror, heroLying());
+}
+
+/* the dog on top of you: puts it (heldPull) where tools/gen_dog_fight.py posed it, in the same frame as the body, so that
+ * the forearm is in its jaws. Before drawing the world */
+void fendTrack(void) {
+    static Uint32 last;
+    Uint32 now = SDL_GetTicks();
+    float dt = last ? fminf(0.05f, (now - last) / 1000.0f) : 0.016f;
+    last = now;
+    if (state != ST_PLAY) return;
+    Mon *dg = heldDog();
+    IqmMat skin[IQM_MAXJOINTS];
+    float root[3];
+    if (dg) { fight = fightIn(dg); fightF = fightFrame(dg); }
+    else fight *= expf(-dt * 9);
+    if (dg && fallSkin(skin, root)) {
+        static const float D[3] = FIGHT_DOG;
+        float cy = cosf(fallYaw), sy = sinf(fallYaw);
+        const float at[3] = {root[0] + cy * D[0] + sy * D[2] - dg->x, root[1] + D[1] - 0.02f - dg->y, root[2] - sy * D[0] + cy * D[2] - dg->z};
+        /* until then you fall together: its mouth already on the forearm, a hand's breadth past the middle */
+        P3 e = jointAt((const IqmMat *)skin, hero.fore[0]), w = jointAt((const IqmMat *)skin, hero.hand[0]), b = lerp3(e, w, 0.7f);
+        float mo[3], k = fminf(1, (PIN_TIME - dg->pin) / 0.12f);
+        const float arm[3] = {root[0] + cy * b.x + sy * b.z, root[1] + b.y, root[2] - sy * b.x + cy * b.z};
+        heldPull[0] = heldPull[1] = heldPull[2] = 0;
+        pullMon = dg;
+        dogMouth(dg, mo);
+        for (int i = 0; i < 3; i++) heldPull[i] = k * ((arm[i] - mo[i]) * (1 - fight) + at[i] * fight);
+    } else {                                 /* released: goes back where it really is, without a jump */
+        for (int i = 0; i < 3; i++) heldPull[i] *= expf(-dt * 10);
+        if (fabsf(heldPull[0]) + fabsf(heldPull[1]) + fabsf(heldPull[2]) < 1e-3f) pullMon = 0;
+    }
 }
 
 void drawPlayerBody(int mirror) {
-    if (!mirror && bodyDown) return;
     if (state != ST_PLAY) return;
     float g = groundH(playerX, playerZ);
     if (!mirror) {
@@ -1660,6 +1316,15 @@ void drawPlayerBody(int mirror) {
     gfxShadeModel(GL_SMOOTH);
     worldShaderBegin(2);
     gfxPushMatrix();
+    if (bodyDown) {
+        fallDraw(mirror);
+        gfxPopMatrix();
+        worldShaderEnd();
+        gfxDisable(GL_COLOR_MATERIAL);
+        gfxDisable(GL_LIGHTING);
+        gfxShadeModel(GL_FLAT);
+        return;
+    }
     float hox = 0, hoz = 0;
 #ifdef QUEST
     if (!mirror && eye && eye->view) {          /* headset: the body stands under the real head, not under the room's origin */
@@ -1680,7 +1345,7 @@ void drawPlayerBody(int mirror) {
     float ox = gp.hipX - HIPBACK * sinf(gp.roll / DEG), oz = HIPBACK * sinf(gp.lean / DEG);
     if (!mirror) oz += 0.17f * ss(0.6f, 1.3f, pitch);  /* looking at your feet you stick your head out: the neck stays behind the eyes */
     gfxTranslatef(ox, 0, oz);
-    float face = playerYaw + 3.14159265f - (mirror ? mirrorTwist() / DEG : 0);
+    float face = playerYaw + 3.14159265f;
     LegFrame fr = {playerX + cosf(playerYaw) * ox + sinf(playerYaw) * (BODYZ + oz), camY - EYE_H + bodyLift, playerZ - sinf(playerYaw) * ox + cosf(playerYaw) * (BODYZ + oz), playerBody.y, face, 0, 0};
     LegPose leg[2], tuck[2];
     float drop = legsWalk(&fr, lg, &gait, 2, bobT, playerBody.vx, playerBody.vz, moving, leg) * (1 - air);
@@ -1689,13 +1354,13 @@ void drawPlayerBody(int mirror) {
     gfxTranslatef(0, -drop, 0);                         /* the pelvis drops, and the whole body with it */
     gfxPushMatrix();
     gfxTranslatef(0, 0, BODYZ);
-    if (mirror) gfxRotatef(-mirrorTwist(), 0, 1, 0);
     heroDraw(mirror, lg, leg, moving);
     gfxPopMatrix();
     if (mirror) {
         gfxPushMatrix();
-        torsoPose(0.14f);
-        rotXAt(WAIST, 0.14f, -mirrorLean());
+        gfxTranslatef(0, 0, BODYZ);
+        torsoPose(0.04f);
+        rotXAt(WAIST, 0.04f, -mirrorLean());
         mirrorWeapon();
         gfxPopMatrix();
     }

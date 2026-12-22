@@ -227,7 +227,7 @@ real relative motion and needs neither.)
 
 ```sh
 make test      # physics, model reader, PNG, weather, audio and settings tests
-make models    # regenerate hands (needs Python 3); props, trees, plants, textures and weapons: Blender, tools/gen_props.py, gen_trees.py, gen_plants.py, gen_hd_textures.py, gen_weapons_blend.py
+make models    # regenerate hands (needs Python 3); props, trees, plants, textures and weapons: Blender, tools/gen_props.py, gen_trees.py, gen_plants.py, gen_hd_textures.py, gen_weapons_blend.py; hero and dog fight: gen_hero_grips.py, gen_hero_actions.py, gen_dog_fight.py (scene assets/models/scenes/dog_fight.blend), then gen_hero_blend.py and gen_anim_dog.py export
 make shaders   # rebuild assets/shaders for the GPU backend
 python3 tools/make_icon.py   # redraw the app icons (iOS and Android)
 make clean
@@ -244,6 +244,9 @@ make clean
 The map format is described in [assets/maps/README.md](assets/maps/README.md).
 
 ## License
+
+The hero's body, clothes, hair and base textures come from MakeHuman (CC0): see
+`assets/models/player/SOURCES.md`.
 
 [BSD 3-Clause](LICENSE). The fonts in `assets/fonts/` are under the SIL Open
 Font License; see the license files next to them.

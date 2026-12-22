@@ -542,6 +542,8 @@ static SDL_GPUGraphicsPipeline *pipeFor(const Op *o) {
     SDL_GPUColorTargetDescription ct = {0};
     ct.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     ct.blend_state.enable_blend = o->rs.blend != 0;
+    ct.blend_state.enable_color_write_mask = true;             /* the screen stays opaque: its copies (GL_RGB, texFit) are RGBA here and would carry the alpha */
+    ct.blend_state.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
     ct.blend_state.src_color_blendfactor = ct.blend_state.src_alpha_blendfactor = bf(o->rs.bsrc);
     ct.blend_state.dst_color_blendfactor = ct.blend_state.dst_alpha_blendfactor = bf(o->rs.bdst);
     ct.blend_state.color_blend_op = ct.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
@@ -643,7 +645,7 @@ static void replay(SDL_GPUCommandBuffer *cmd) {
             ci.texture = screenTex;
             ci.load_op = clearColor ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
             ci.store_op = SDL_GPU_STOREOP_STORE;
-            ci.clear_color.r = rgba[0]; ci.clear_color.g = rgba[1]; ci.clear_color.b = rgba[2]; ci.clear_color.a = rgba[3];
+            ci.clear_color.r = rgba[0]; ci.clear_color.g = rgba[1]; ci.clear_color.b = rgba[2]; ci.clear_color.a = 1;
             SDL_GPUDepthStencilTargetInfo di = {0};
             di.texture = depthTex; di.clear_depth = 1;
             di.load_op = clearDepth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
@@ -696,7 +698,7 @@ static void replay(SDL_GPUCommandBuffer *cmd) {
     if (!rp && (clearColor || clearDepth)) {                  /* a clear and nothing drawn after it */
         SDL_GPUColorTargetInfo ci = {0};
         ci.texture = screenTex; ci.load_op = clearColor ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD; ci.store_op = SDL_GPU_STOREOP_STORE;
-        ci.clear_color.r = rgba[0]; ci.clear_color.g = rgba[1]; ci.clear_color.b = rgba[2]; ci.clear_color.a = rgba[3];
+        ci.clear_color.r = rgba[0]; ci.clear_color.g = rgba[1]; ci.clear_color.b = rgba[2]; ci.clear_color.a = 1;
         SDL_GPUDepthStencilTargetInfo di = {0};
         di.texture = depthTex; di.clear_depth = 1; di.load_op = clearDepth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD; di.store_op = SDL_GPU_STOREOP_STORE;
         di.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; di.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;

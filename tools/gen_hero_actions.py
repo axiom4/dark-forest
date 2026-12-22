@@ -106,7 +106,7 @@ def arm_frame(w, x, d, left, hd=0.016):
 
 def grip(name, left=0):
     g = [x for x in G.GRIPS if x[0] == name][0]
-    src = "pisr" if name == "pisf" else name
+    src = G.PULLED.get(name, name)
     c, a, d = G.FRAMES[src]
     return hand_target(c, a, d, g[1], g[2], left, G.HAND_DS.get(src, G.HAND_D), GRIP_INV.get(src, lambda v: v))
 
@@ -129,21 +129,29 @@ def fingers(name):
 
 
 # ---- posing: per frame the weapon matrix, the hand targets (or None: the arm hangs) and the finger poses ----
+PARTS = ("trigger", "hammer", "cylinder", "gate", "barrels", "shellL", "shellR", "spentL", "spentR")     # the weapons' moving parts: bones w_<part> under "weapon" (WP_* in src/player.c)
+AWAY = Matrix.Translation((0, -10, 0))                  # a cartridge that is not there: the game does not draw it below -1
+TO_GAME = Matrix(((-1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))     # the rig's axes -> the game's
+
+
 def add_weapon_bone():
     arm = G.rig.data
-    if "weapon" in arm.bones:
+    if "w_trigger" in arm.bones:
         return
     bpy.context.view_layer.objects.active = G.rig
     bpy.ops.object.mode_set(mode="EDIT")
-    b = arm.edit_bones.new("weapon")
-    b.head, b.tail, b.roll = (0, 0, 0), (0, 0.1, 0), 0          # rest = identity: its pose matrix is the weapon's placement
-    b.parent = arm.edit_bones["hand.R"]
-    b.use_deform = False
+    for n in ("weapon",) + tuple("w_" + p for p in PARTS):
+        b = arm.edit_bones.get(n) or arm.edit_bones.new(n)
+        b.head, b.tail, b.roll = (0, 0, 0), (0, 0.1, 0), 0      # rest = identity: its pose matrix is the weapon's placement, a part's is its motion from rest
+        b.parent = arm.edit_bones["hand.R" if n == "weapon" else "weapon"]
+        b.use_deform = False
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
 ELBOW_UP = 0.15                         # how far the elbow may go over the shoulder (a shouldered long gun lifts the right elbow)
+ROLL_CUT = {"R": math.radians(-90), "L": math.radians(15)}   # the forearm's roll is counted from here, where no hold gets: across it the half roll jumps to the other side, and the gun with it between two frames
 ELBOW_LOW = 0.0                         # weight pulling the elbow down towards 15 cm under the shoulder
+ELBOW_IN = {"R": 0.02, "L": 0.14}      # how far it may go in front of the chest, past its own shoulder (the left one reaches across under the forend)
 POLE = {"R": Vector((-0.35, 0.1, -1)).normalized(), "L": Vector((0.35, 0.1, -1)).normalized()}   # the elbows: down, a little out
 
 
@@ -195,7 +203,8 @@ def solve(Wm, tgt, side):
         t = math.radians(i * 90 / 36)                  # the elbow no higher than the shoulder (the arm out level, as a rifleman's)
         pole = p0 * math.cos(t) + p1 * math.sin(t)
         Ei = S + n * a + pole * rad
-        cost = (1 - (W - Ei).normalized().dot(hy)) * 4 + (1 - math.cos(t)) * 0.8 + 20 * max(0.0, Ei.z - S.z - ELBOW_UP) + ELBOW_LOW * max(0.0, Ei.z - S.z + 0.15)
+        cost = (1 - (W - Ei).normalized().dot(hy)) * 4 + (1 - math.cos(t)) * 0.8 + 20 * max(0.0, Ei.z - S.z - ELBOW_UP) + ELBOW_LOW * max(0.0, Ei.z - S.z + 0.15) \
+            + 20 * max(0.0, (Ei.x - S.x) * (1 if side == "R" else -1) - ELBOW_IN[side])
         if best is None or cost < best[0]:
             best = (cost, Ei)
     E = best[1]
@@ -206,7 +215,9 @@ def solve(Wm, tgt, side):
     hinge = hinge.normalized() if hinge.length > 1e-4 else r.col[0].xyz
     hx = tgt.col[0].xyz - d2 * tgt.col[0].xyz.dot(d2)                  # the hand's across, on the forearm's plane
     hx = hx.normalized() if hx.length > 1e-4 else hinge
-    fx = (hinge - d2 * hinge.dot(d2)).normalized().lerp(hx, 0.5)        # half the roll in the forearm, all of it in the twist
+    fx = (hinge - d2 * hinge.dot(d2)).normalized()
+    roll = (math.atan2(fx.cross(hx).dot(d2), fx.dot(hx)) - ROLL_CUT[side]) % (2 * math.pi) + ROLL_CUT[side]
+    fx = Quaternion(d2, roll / 2) @ fx                                  # half the roll in the forearm, all of it in the twist
     pb["upperarm"].matrix = _frame(d1, hinge, S)
     bpy.context.view_layer.update()
     pb["forearm"].matrix = _frame(d2, fx, E)
@@ -223,21 +234,55 @@ def rest_arm(side):
     G.rig.pose.bones[f"forearm.{side}"].rotation_quaternion = Quaternion(Vector((1, 0, 0)), math.radians(-12))
 
 
-ROLL = {("shotgun", "L"): (90, (0, 0, 0.07)),   # hands that may turn about the weapon (weapons.blend axes): the forend round the bore,
-        ("shotgun", "R"): (30, (0, 0, 0.0))}    # the stock's wrist a little
+ROLL = {("shotgun", "L"): (90, (0, 0, 0.07))}   # the hand that may turn about the weapon (weapons.blend axes): the forend round the bore
 
 
-def clip(name, n, pose):
-    """pose(f) -> (weapon matrix in rig space, {side: hand matrix in weapon space or None}, {bone: quaternion})"""
-    act = bpy.data.actions.get(name) or bpy.data.actions.new(name)
+def clip(name, n, pose, parts=lambda f: {}):
+    """pose(f) -> (weapon matrix in rig space, {side: hand matrix in weapon space or None}, {bone: quaternion});
+    parts(f) -> {part: its motion, a matrix in the game's weapon axes}, the others at rest"""
+    if name in bpy.data.actions:                      # its old keys would pose the rig again at the first update
+        bpy.data.actions.remove(bpy.data.actions[name])
+    act = bpy.data.actions.new(name)
     act.use_fake_user = True
-    for fc in list(act.fcurves) if hasattr(act, "fcurves") else []:
-        act.fcurves.remove(fc)
     G.rig.animation_data_create()
     G.rig.animation_data.action = act
     for pb in G.rig.pose.bones:
         pb.rotation_mode = "QUATERNION"
     roll = {}
+    kind = name.split("_")[0]
+    def place(hand, side, key):
+        lim, piv = ROLL.get((kind, side), (0, None)) if key[1] == 0 else (0, None)      # the second hold of a passage is no forend: the shells, in the fingers
+        if lim:                                 # a round grip: the hand may turn about it, the wrist stays straighter
+            best = None
+            for r in range(-lim, lim + 1, 5):
+                H = T(*piv) @ Matrix.Rotation(math.radians(r), 4, "Y") @ T(*(-Vector(piv))) @ hand
+                solve(W, W @ H, side)
+                bpy.context.view_layer.update()
+                pb = G.rig.pose.bones
+                fo = (pb[f"hand.{side}"].head - pb[f"forearm.{side}"].head).normalized()
+                m = pb[f"hand.{side}"].matrix.to_3x3()
+                fl = abs(math.degrees(math.atan2(fo.dot(m.col[2].normalized()), fo.dot(m.col[1].normalized()))))
+                dv = abs(math.degrees(math.atan2(fo.dot(m.col[0].normalized()), fo.dot(m.col[1].normalized()))))
+                c = fl + dv + 3 * max(0.0, dv - 20) + 2 * max(0.0, fl - 60) + 0.6 * abs(r - roll.get(key, r))   # the wrist bends far up and down, little to the side
+                if best is None or c < best[0]:
+                    best = (c, r, H, dv)
+                if r == lim and best[3] > 20 and side == "L":   # still bent sideways: the fingers wrap the forend on the slant instead
+                    H0 = best[2]
+                    for y in (-25, -20, -15, -10, -5, 5, 10, 15, 20, 25):
+                        H = H0 @ Matrix.Rotation(math.radians(y), 4, "Z")
+                        solve(W, W @ H, side)
+                        bpy.context.view_layer.update()
+                        fo = (pb[f"hand.{side}"].head - pb[f"forearm.{side}"].head).normalized()
+                        m = pb[f"hand.{side}"].matrix.to_3x3()
+                        fl = abs(math.degrees(math.atan2(fo.dot(m.col[2].normalized()), fo.dot(m.col[1].normalized()))))
+                        dv = abs(math.degrees(math.atan2(fo.dot(m.col[0].normalized()), fo.dot(m.col[1].normalized()))))
+                        c = fl + dv + 3 * max(0.0, dv - 20) + 2 * max(0.0, fl - 60) + 0.6 * abs(best[1] - roll.get(key, best[1])) + 0.5 * abs(y)
+                        if c < best[0]:
+                            best = (c, best[1], H, dv)
+            roll[key] = best[1]
+            hand = best[2]
+        solve(W, W @ hand, side)
+        return hand
     for f in range(n + 1):
         W, hands, fing = pose(f)
         for side in SIDES:
@@ -247,37 +292,11 @@ def clip(name, n, pose):
             G.rig.pose.bones[b].rotation_quaternion = q
         for side in SIDES:
             if hands.get(side) is not None:
-                lim, piv = ROLL.get((name.split("_")[0], side), (0, None))
-                if lim:                                 # a round grip: the hand may turn about it, the wrist stays straighter
-                    best = None
-                    for r in range(-lim, lim + 1, 5):
-                        H = T(*piv) @ Matrix.Rotation(math.radians(r), 4, "Y") @ T(*(-Vector(piv))) @ hands[side]
-                        solve(W, W @ H, side)
-                        bpy.context.view_layer.update()
-                        pb = G.rig.pose.bones
-                        fo = (pb[f"hand.{side}"].head - pb[f"forearm.{side}"].head).normalized()
-                        m = pb[f"hand.{side}"].matrix.to_3x3()
-                        fl = abs(math.degrees(math.atan2(fo.dot(m.col[2].normalized()), fo.dot(m.col[1].normalized()))))
-                        dv = abs(math.degrees(math.atan2(fo.dot(m.col[0].normalized()), fo.dot(m.col[1].normalized()))))
-                        c = fl + dv + 3 * max(0.0, dv - 20) + 2 * max(0.0, fl - 60) + 0.6 * abs(r - roll.get(side, r))   # the wrist bends far up and down, little to the side
-                        if best is None or c < best[0]:
-                            best = (c, r, H, dv)
-                        if r == lim and best[3] > 20 and side == "L":   # still bent sideways: the fingers wrap the forend on the slant instead
-                            H0 = best[2]
-                            for y in (-25, -20, -15, -10, -5, 5, 10, 15, 20, 25):
-                                H = H0 @ Matrix.Rotation(math.radians(y), 4, "Z")
-                                solve(W, W @ H, side)
-                                bpy.context.view_layer.update()
-                                fo = (pb[f"hand.{side}"].head - pb[f"forearm.{side}"].head).normalized()
-                                m = pb[f"hand.{side}"].matrix.to_3x3()
-                                fl = abs(math.degrees(math.atan2(fo.dot(m.col[2].normalized()), fo.dot(m.col[1].normalized()))))
-                                dv = abs(math.degrees(math.atan2(fo.dot(m.col[0].normalized()), fo.dot(m.col[1].normalized()))))
-                                c = fl + dv + 3 * max(0.0, dv - 20) + 2 * max(0.0, fl - 60) + 0.6 * abs(best[1] - roll.get(side, best[1])) + 0.5 * abs(y)
-                                if c < best[0]:
-                                    best = (c, best[1], H, dv)
-                    roll[side] = best[1]
-                    hands = {**hands, side: best[2]}
-                solve(W, W @ hands[side], side)
+                h = hands[side]
+                if isinstance(h, tuple):                # on its way from one hold to another (None: hanging): joint by joint, so the wrist never bends more than in the two holds
+                    between(side, *((lambda m=m, e=e: place(m, side, (side, e))) if m is not None else None for e, m in enumerate(h[:2])), h[2])
+                else:
+                    hands = {**hands, side: place(h, side, (side, 0))}
             else:
                 rest_arm(side)
         wb = G.rig.pose.bones["weapon"]
@@ -287,7 +306,7 @@ def clip(name, n, pose):
                 G.rig.pose.bones[f"{k}.{side}"].location = Vector()      # the joints stay joined
         bpy.context.view_layer.update()
         for side in SIDES:
-            if hands.get(side) is not None:                 # the hand where the weapon wants it
+            if hands.get(side) is not None and not isinstance(hands[side], tuple):   # the hand where the weapon wants it
                 err = (G.rig.pose.bones[f"hand.{side}"].head - (W @ hands[side]).translation).length
                 if err > 0.005:
                     print(f"  {name} {f} hand.{side} {err * 100:.1f} cm off")
@@ -295,79 +314,18 @@ def clip(name, n, pose):
                 G.rig.pose.bones[f"{k}.{side}"].keyframe_insert("rotation_quaternion", frame=f)
         wb.keyframe_insert("rotation_quaternion", frame=f)
         wb.keyframe_insert("location", frame=f)
+        moved = parts(f)
+        for p in PARTS:
+            m = TO_GAME.inverted() @ moved.get(p, AWAY if p[:5] in ("shell", "spent") else Matrix.Identity(4)) @ TO_GAME
+            pb = G.rig.pose.bones["w_" + p]
+            pb.location, pb.rotation_quaternion = m.translation, m.to_quaternion()
+            pb.keyframe_insert("rotation_quaternion", frame=f)
+            pb.keyframe_insert("location", frame=f)
     G.rig.animation_data.action = None
     print(name, n + 1, "frames")
 
 
-def aim_bone(name, d, roll=0.0):
-    pb, rest = G.rig.pose.bones[name], G.rig.data.bones[name].matrix_local
-    R = Matrix.Rotation(roll, 3, d) @ rest.to_3x3().col[1].rotation_difference(d).to_matrix() @ rest.to_3x3()
-    M = R.to_4x4()
-    M.translation = pb.head
-    pb.matrix = M
-    bpy.context.view_layer.update()
-
-
-LEFT = -RIGHT
-GUARD = (-UP * 0.55 + FWD * 0.45 + LEFT * 0.35, UP + FWD * 0.35 + RIGHT * 0.25, 1.4)   # left fist up by the face, elbow low and out
-PRESS = (FWD * 0.85 + RIGHT * 0.15 - UP * 0.1, FWD + RIGHT * 0.35 + UP * 0.05, None, 1.4)  # the punch: arm out, wrist straight, knuckles into the dog's head
-
-
-def left_arm(elbow, fore, hand=None, roll=0.0):
-    aim_bone("upperarm.L", elbow.normalized())
-    for b in ("forearm.L", "twist.L"):
-        aim_bone(b, fore.normalized())
-    aim_bone("hand.L", (hand or fore).normalized(), roll)
-
-
-def bite_clip(fist):
-    """dog_bite: the right arm from hanging (0) to the forearm across the face (9), pulled by the bite (13), back (17);
-    the left comes up on guard with it. The game brings the dog's mouth onto the forearm (src/player.c fendTrack) and the
-    left hand onto the dog's head (dog_punch)"""
-    guard = press = fingers("fendlf")                   # a fist on guard and in the punch
-    keys = [(0, -UP + FWD * 0.15, -UP + FWD * 0.3, 0),
-            (9, FWD * 0.75 + RIGHT * 0.5 + UP * 0.05, -RIGHT + UP * 0.15 + FWD * 0.15, 90),
-            (13, FWD * 0.8 + RIGHT * 0.4 - UP * 0.05, -RIGHT + FWD * 0.35, 80),
-            (17, FWD * 0.75 + RIGHT * 0.5 + UP * 0.05, -RIGHT + UP * 0.15 + FWD * 0.15, 90)]
-    act = bpy.data.actions.get("dog_bite") or bpy.data.actions.new("dog_bite")
-    act.use_fake_user = True
-    G.rig.animation_data_create()
-    G.rig.animation_data.action = act
-    for f, elbow, across, roll in keys:
-        for side in SIDES:
-            for k in ARM:
-                G.rig.pose.bones[f"{k}.{side}"].rotation_quaternion = Quaternion()
-        rest_arm("L")
-        for b, q in fist.items():
-            G.rig.pose.bones[b].rotation_quaternion = q
-        if f:
-            left_arm(*GUARD[:2], roll=GUARD[2])
-        for b, q in guard.items():                        # the left hand a fist throughout
-            G.rig.pose.bones[b].rotation_quaternion = q
-        aim_bone("upperarm.R", elbow.normalized())
-        for b in ("forearm.R", "twist.R"):
-            aim_bone(b, across.normalized())
-        aim_bone("hand.R", across.normalized(), math.radians(roll))
-        for side in SIDES:
-            for k in ARM:
-                G.rig.pose.bones[f"{k}.{side}"].keyframe_insert("rotation_quaternion", frame=f)
-    G.rig.animation_data.action = None
-    print("dog_bite 18 frames")
-    # dog_punch, the left arm only: 0 on guard, fist; 4 the fist in the dog's head. The game plays it
-    # at each shove, the hand where the head is
-    act = bpy.data.actions.get("dog_punch") or bpy.data.actions.new("dog_punch")
-    act.use_fake_user = True
-    G.rig.animation_data.action = act
-    for f, (arm, fing) in ((0, (lambda: left_arm(*GUARD[:2], roll=GUARD[2]), guard)), (4, (lambda: left_arm(*PRESS), press))):
-        for k in ARM:
-            G.rig.pose.bones[f"{k}.L"].rotation_quaternion = Quaternion()
-        arm()
-        for b, q in fing.items():
-            G.rig.pose.bones[b].rotation_quaternion = q
-        for k in ARM:
-            G.rig.pose.bones[f"{k}.L"].keyframe_insert("rotation_quaternion", frame=f)
-    G.rig.animation_data.action = None
-    print("dog_punch 5 frames")
+LIE = {"hips": (0, .44, -.80, -82), "spine": 12, "chest": 10, "neck": 16, "head": 10}       # on the ground, shoulders off it: how gen_dog_fight.py starts
 
 
 def knockdown_clip():
@@ -375,7 +333,7 @@ def knockdown_clip():
     head). 30 fps: 0 standing; 3 the hit on the chest, the torso snaps back; 8 the stagger, a step back, knees give;
     14 the back on the ground, chin tucked, knees up and soles on the ground; 16 the head knocks the ground; 20 settled,
     looking up at the dog. "feet": where each sole is on the ground (y, rig space), the legs reach them (leg_ik)"""
-    lie = {"hips": (0, 0.44, -0.80, -86), "spine": 2, "chest": 4, "neck": 22, "head": 12, "feet": (0.02, -0.06)}
+    lie = dict(LIE, feet=(0.02, -0.06))
     keys = {0: {}, 3: {"hips": (0, 0.05, -0.02, -6), "spine": -8, "chest": -10, "neck": 12, "head": 6},
             8: {"hips": (0, 0.18, -0.28, -28), "spine": -6, "chest": -4, "neck": 22, "head": 10, "feet": (0.14, 0.02)},
             14: {"hips": (0, 0.42, -0.78, -82), "spine": 4, "chest": 6, "neck": 26, "head": 14, "feet": (0.04, -0.04)},
@@ -466,7 +424,9 @@ def leg_ik(side, fy):
 def body_clip(name, keys):
     B = ("hips", "spine", "chest", "neck", "head")
     X = Vector((1, 0, 0))                             # about the hero's left-right axis: + tips a bone pointing up forward, one pointing down back
-    act = bpy.data.actions.get(name) or bpy.data.actions.new(name)
+    if name in bpy.data.actions:                      # its old keys would pose the rig again at the first update, under the new pose
+        bpy.data.actions.remove(bpy.data.actions[name])
+    act = bpy.data.actions.new(name)
     act.use_fake_user = True
     G.rig.animation_data_create()
     G.rig.animation_data.action = act
@@ -503,6 +463,34 @@ def body_clip(name, keys):
     print(name, max(keys) + 1, "frames")
 
 
+def between(side, A, B, k):
+    """the arm k of the way from pose A to pose B, turning at its joints; A, B: functions that pose it, None for hanging"""
+    q = []
+    for p in (A, B):
+        for b in ARM[:5]:
+            G.rig.pose.bones[f"{b}.{side}"].rotation_quaternion = Quaternion()
+        (p or (lambda: rest_arm(side)))()
+        q.append([G.rig.pose.bones[f"{b}.{side}"].matrix_basis.to_quaternion() for b in ARM[:5]])
+    for b, u, v in zip(ARM, *q):
+        pb = G.rig.pose.bones[f"{b}.{side}"]
+        pb.location = Vector()
+        pb.rotation_quaternion = u.slerp(v, k)
+    bpy.context.view_layer.update()
+    h = G.rig.pose.bones[f"hand.{side}"]                # the free hand trails the forearm: 25 degrees at most
+    fo, ha = (h.head - G.rig.pose.bones[f"forearm.{side}"].head).normalized(), h.matrix.col[1].xyz.normalized()
+    over = ha.angle(fo) - math.radians(25)
+    if over > 0:
+        at = h.head.copy()
+        h.matrix = T(*at) @ Matrix.Rotation(over, 4, ha.cross(fo)) @ T(*(-at)) @ h.matrix
+        bpy.context.view_layer.update()
+
+
+def fade(A, B, k):
+    """finger poses A to B by k; a bone missing from one is open there"""
+    o = Quaternion()
+    return {b: A.get(b, o).slerp(B.get(b, o), k) for b in {**A, **B}}
+
+
 def fk_hand(side, up, fore, hand, tw):
     """hand.<side> matrix of an arm posed joint by joint (forward kinematics): each bone pointed by (yaw, pitch) in degrees
     from straight ahead (yaw + to the body's right, pitch + up), the forearm and hand pronated by tw; and the elbow. The holds start
@@ -530,11 +518,30 @@ def fk_hand(side, up, fore, hand, tw):
     return H, E
 
 
+def jlerp(J, K, k):
+    """the arm's angles (fk_hand) J to K by k"""
+    return [tuple(a + (b - a) * k for a, b in zip(u, v)) if isinstance(u, tuple) else u + (v - u) * k for u, v in zip(J, K)]
+
+
 def mix(A, B, k):
     """placement A to B by k: the position along a line, the turn the shortest way"""
     M = A.to_quaternion().slerp(B.to_quaternion(), k).to_matrix().to_4x4()
     M.translation = A.translation.lerp(B.translation, k)
     return M
+
+
+def follow(W, hand):
+    """the right wrist gives 24 degrees, no more: past that the weapon W turns with it (the elbow moves a little each time)"""
+    for _ in range(3):
+        solve(None, W @ hand, "R")
+        pb = G.rig.pose.bones
+        fo, ha = (pb["hand.R"].head - pb["forearm.R"].head).normalized(), pb["hand.R"].matrix.col[1].xyz.normalized()
+        over = ha.angle(fo) - math.radians(24)
+        if over <= 0:
+            break
+        at = pb["hand.R"].head.copy()
+        W = T(*at) @ Matrix.Rotation(over, 4, ha.cross(fo)) @ T(*(-at)) @ W
+    return W
 
 
 def cam_hold(W):
@@ -546,7 +553,7 @@ def main():
     G.open_hero()
     add_weapon_bone()
     G.weapon_bvh(("w_axe.handle",), 0, lambda p: p, Vector(), Matrix.Identity(3), Vector())    # loads weapons.blend
-    F = {k: fingers(k) for k in ("pisr", "pisf", "load", "axe", "stock", "fore")}
+    F = {k: fingers(k) for k in ("pisr", "pisf", "load", "axe", "stock", "stof", "fore")}
     P, A, S = grip("pisr"), grip("axe"), grip("stock")
     FO = T(0, -0.11, 0) @ grip("fore", 1)               # the rear of the forend: the left elbow bent, the chest square (the game does not turn it)
     # the holds, found with the arm first (fk_hand; searched for wrist <= 15 deg, the weapon upright and aimed at the
@@ -556,13 +563,16 @@ def main():
     JA = ((9, -57), (9, 9), (18, -3), 30)
     ha, he = fk_hand("R", *JA)
     HA = cam_hold(ha @ A.inverted())       # axe: upper arm down, elbow at 90, head up
-    HPR = cam_hold(fk_hand("R", (-12, -35), (-12, 36), (-8, 22), 8)[0] @ P.inverted())   # revolver to load: in front of the chest, muzzle up to the left, gate turned up
+    JPR = ((-12, -35), (-12, 36), (-8, 22), 8)
+    hpr, epr = fk_hand("R", *JPR)
+    EP = CAM.inverted() @ epr                                                       # its elbow
+    HPR = cam_hold(hpr @ P.inverted())   # revolver to load: in front of the chest, muzzle up to the left, gate turned up
     HPN = cam_hold(fk_hand("R", (2, -76), (2, 4), (10, -8), 4)[0] @ P.inverted())        # revolver running: low ready, elbow at 90
     JSN = ((-12, -101), (-12, -3), (-20, -7), -15)
     HSN = cam_hold(fk_hand("R", *JSN)[0] @ S.inverted())  # shotgun running: across the chest, muzzle up
     sh = G.rig.pose.bones["upperarm.R"].head
     pk = CAM.inverted() @ (sh + Vector((0.08, -0.07, 0.02)))                       # shotgun: the butt in the shoulder pocket
-    HS = T(*pk) @ Ry(math.degrees(math.atan2(pk.x, 12))) @ Rx(-4) @ Rz(-10) @ T(0, 0, -0.294)   # bore on the middle of the view at 12 m, muzzle a little low, canted in
+    HS = T(*pk) @ Ry(math.degrees(math.atan2(pk.x, 12))) @ Rx(-4) @ Rz(-10) @ T(0, 0, -0.364) @ Rz(-15)   # bore on the middle of the view at 12 m, muzzle a little low, canted in
     unB = T(*(-Vector(BASE)))
     # the axe's elbow in the axe's frame: the swing turns about it
     EL = (CAM @ HA).inverted() @ he
@@ -578,37 +588,60 @@ def main():
         back = ss(0, 0.02, t) * math.exp(-max(0.0, t - 0.02) / 0.05)
         wrist = T(0, -0.03, 0.06) @ Rx(22 * flip) @ Rz(-5 * flip) @ T(0, 0.03, -0.06)    # about the wrist, behind the grip
         return pis(T(0, 0.01 * flip, 0.025 * back) @ wrist), {"R": P}, F["pisf"] if t < 0.17 else F["pisr"]
-    clip("pistol_fire", 17, pfire)
+    pivot = lambda p, m: T(*p) @ m @ T(*(-Vector(p)))        # m about the point p
+    ptrig = lambda k: pivot((0, 0.0315, -0.0225), Rx(-35 * k))
+    pham = lambda a: pivot((0, 0.056, 0.004), Rx(a))
+    pcyl = lambda a: pivot((0, 0.064, -0.0335), Rz(a))       # from the chamber under the hammer, which the game knows
+    def pfireParts(f):                                  # the hammer falls and is cocked again, bringing the next chamber round
+        t = f / 60
+        ck = ss(0.10, 0.24, t)
+        return {"trigger": ptrig(1 - ss(0.12, 0.22, t)), "hammer": pham(-38 * (1 - ck)), "cylinder": pcyl(60 * (ck - 1))}
+    clip("pistol_fire", 17, pfire, pfireParts)
     load_w, load_R = arm_frame((0.0125 + 0.026 * -0.5 - 0.104 * 0.866, 0.0576 + 0.026 * 0.866 - 0.104 * 0.5, 0.045 + 0.080),
                                (-0.5, 0.866, 0), (0, 0, 1), 1)
     LOAD = wrist_target(load_w, load_R, "L")
-    # Colt reload (RELOAD_PISTOL 1.6 s, src/player.c weaponAnim keeps the same times): half cock, gate open, the muzzle
+    # Colt reload (RELOAD_PISTOL 1.9 s, played by src/player.c): half cock, gate open, the muzzle
     # tipped up with a shake so the spent cases drop out; the left hand comes up from the belt with rounds in the palm and
     # thumbs three into the gate, the cylinder clicking round after each; gate shut, hammer down, back on aim
     def preload(f):
         t = f / FPS
-        tilt = ss(0, 0.15, t) - ss(1.4, 1.6, t)
+        tilt = ss(0, 0.15, t) - ss(1.4, 1.72, t)
         ej = ss(0.15, 0.24, t) - ss(0.32, 0.42, t)
         shake = math.sin(max(0.0, t - 0.2) * 60) * ej
-        ld = ss(0.30, 0.48, t) - ss(1.27, 1.42, t)
+        ld = ss(0.10, 0.46, t) - ss(1.28, 1.88, t)           # a third of a second each way: a brisk hand, not a blur
         ins = 0.5 - 0.5 * math.cos(((t - 0.45) / 0.85 * 3 % 1) * 2 * math.pi) if 0.45 <= t < 1.3 else 0
-        W = gun(mix(HP, HPR, tilt) @ Rx(30 * ej + 4 * shake))
-        up = CAM @ T(-0.06 * (1 - ld), -0.32 * (1 - ld), 0.05 * (1 - ld)) @ CAM.inverted()     # from below in the view, whichever way the gun is turned
-        L = W.inverted() @ up @ W @ shifted(LOAD, (0, 0, -0.045 * ins)) if ld > 0.03 else None
-        return W, {"R": P, "L": L}, {**F["pisr"], **(F["load"] if L is not None else {})}
-    clip("pistol_reload", 48, preload)
-    # weapon change (src/game.c: 0.22 s down, 0.3 s up, the same clip played backwards): the arm comes down to hang at
+        M = cam_hold(fk_hand("R", *jlerp(JP, JPR, tilt))[0] @ P.inverted())
+        tip = T(*EP) @ Matrix.Rotation(math.radians(30 * ej + 3 * shake), 4, M.col[0].xyz) @ T(*(-EP))      # from the elbow: the wrist stays as it is
+        W = gun(tip @ M)
+        L = shifted(LOAD, (0, 0, -0.045 * ins))
+        return W, {"R": P, "L": L if ld >= 1 else (None, L, ld)}, {**F["pisr"], **fade({}, F["load"], ld)}
+    def preloadParts(f):
+        t = f / FPS
+        gate = ss(0.12, 0.22, t) - ss(1.35, 1.45, t)
+        u = max(0.0, min(3.0, (t - 0.45) / 0.85 * 3))
+        out = {"hammer": pham(-12 * (ss(0.05, 0.15, t) - ss(1.4, 1.5, t))),           # half cock
+               "gate": pivot((0.0165, 0.055, -0.006), Rz(-75 * gate)),
+               "cylinder": pcyl(60 * (math.floor(u) + ss(0.55, 0.72, u - math.floor(u))))}
+        for k, n in enumerate(("spentL", "spentR")):    # the spent cases slide out of the gate and fall
+            e = t - 0.2 - 0.07 * k
+            if e >= 0 and t < 0.6:
+                out[n] = T(0.0125 + 0.03 * e, 0.0576 - 2.5 * e * e, 0.01 + 0.25 * e) @ Rx(500 * e)
+        ld = ss(0.10, 0.46, t) - ss(1.28, 1.88, t)
+        ph = u % 1 if 0.45 <= t < 1.3 else 0.0
+        ins = 0.5 - 0.5 * math.cos(ph * 2 * math.pi)
+        if ld > 0.03 and (t < 0.45 or (t < 1.3 and (ph < 0.5 or (ph > 0.8 and t < 1.0)))):      # in the fingers, pushed home by the thumb
+            go = Matrix.Identity(4)
+            if ld < 1:                                  # with the hand on its way
+                go = preload(f)[0].inverted() @ G.rig.pose.bones["hand.L"].matrix @ LOAD.inverted()
+            rz = 0 if t < 0.45 else -0.031 * ss(0.75, 1, ins) if ph < 0.5 else 0.016 * (1 - ss(0.8, 1, ph))      # home; the next one comes out of the palm
+            out["shellL"] = GAME_W @ go @ GAME_W.inverted() @ T(0.0125, 0.0576, 0.045 * (1 - ins) + rz)
+        return out
+    clip("pistol_reload", 57, preload, preloadParts)
+    # weapon change (src/game.c: 0.32 s down, 0.40 s up, the same clip played backwards): the arm comes down to hang at
     # the side with the weapon in the hand, out of sight at the last frame; the hand on its way between two poses a man holds
     JH = ((0, -88), (0, -84), (0, -84), 0)
-    def lower(f, J, grip, H=None):                      # joint by joint from J to hanging (from H to J first, if given)
-        k = ss(0, 1, f / 12)
-        if H is not None:
-            if k < 0.4:
-                g = GAME_W @ grip                          # the hand's frame moves (camera space), the weapon with it
-                return gun(mix(H @ g, CAM.inverted() @ fk_hand("R", *J)[0], k / 0.4) @ g.inverted())
-            k = (k - 0.4) / 0.6
-        j = [tuple(a + (b - a) * k for a, b in zip(u, v)) if isinstance(u, tuple) else u + (v - u) * k for u, v in zip(J, JH)]
-        return gun(cam_hold(fk_hand("R", *j)[0] @ grip.inverted()))
+    def lower(f, J, grip):                              # joint by joint from J to hanging
+        return gun(cam_hold(fk_hand("R", *jlerp(J, JH, ss(0, 1, f / 12)))[0] @ grip.inverted()))
     clip("pistol_down", 13, lambda f: (lower(f, JP, P), {"R": P}, F["pisr"]))
     # axe: wound back over the elbow, the swing turns forearm and axe round it
     def axe(t=None, down=0.0, pre=Matrix.Identity(4)):
@@ -627,7 +660,8 @@ def main():
                     pre = pre @ T(*(a + (b - a) * k for a, b in zip(d0, d1)))
                     wA, rA = w0 + (w1 - w0) * k, r0 + (r1 - r0) * k
                     break
-        return gun(pre @ base(down) @ unB @ HA @ T(*EL) @ Rx(wA) @ Rz(rA) @ T(*(-EL)))
+        W = gun(pre @ base(down) @ unB @ HA @ T(*EL) @ Rx(wA) @ Rz(rA) @ T(*(-EL)))
+        return follow(W, A)
     clip("axe_hold", 60, lambda f: (axe() @ T(0, 0, 0.004 * math.sin(f / 60 * 2 * math.pi)), {"R": A}, F["axe"]))
     clip("axe_swing", 33, lambda f: (axe(f / 60), {"R": A}, F["axe"]))   # 60 fps: the chop is 3 frames at 30
     clip("axe_down", 13, lambda f: (lower(f, JA, A), {"R": A}, F["axe"]))
@@ -638,14 +672,15 @@ def main():
     # 12-gauge recoil (0.42 s, src/game.c), keyed at 60 fps: the gun slams back into the shoulder in two frames and the
     # muzzle climbs about the butt, rolling a little right; the shoulder gives and comes back, the arms drive the muzzle
     # down past the aim, and it settles
+    pull = lambda t: ss(0, 0.03, t) - ss(0.14, 0.26, t)      # the finger and the trigger under it
     def sfire(f):
         t = f / 60
         back = ss(0, 0.025, t) * math.exp(-max(0.0, t - 0.025) / 0.07)
         rise = ss(0, 0.06, t) * (1 - ss(0.08, 0.28, t)) - 0.12 * ss(0.22, 0.30, t) * (1 - ss(0.30, 0.42, t))
-        butt = T(0, 0, 0.25) @ Rx(11 * rise) @ Rz(-4 * rise) @ Ry(-3 * rise) @ T(0, 0, -0.25)
-        return sg(T(0.004 * rise, 0.006 * rise, 0.022 * back) @ butt), {"R": S, "L": FO}, FS   # the head rides back with the shoulder: on screen the gun moves little
-    clip("shotgun_fire", 26, sfire)
-    # break-action reload (RELOAD_SHOTGUN 1.8 s, src/player.c weaponAnim keeps the same times): the gun tips muzzle down
+        butt = T(0, 0, 0.32) @ Rx(11 * rise) @ Rz(-4 * rise) @ Ry(-3 * rise) @ T(0, 0, -0.32)
+        return sg(T(0.004 * rise, 0.006 * rise, 0.022 * back) @ butt), {"R": S, "L": FO}, {**FS, **fade(F["stock"], F["stof"], pull(t))}   # the head rides back with the shoulder: on screen the gun moves little
+    clip("shotgun_fire", 26, sfire, lambda f: {"trigger": pivot((0, 0.025, 0.030), Rx(-20 * pull(f / 60)))})
+    # break-action reload (RELOAD_SHOTGUN 1.8 s, played by src/player.c): the gun tips muzzle down
     # and rolls the breech to the eye while the left hand on the forend pushes the barrels open on the hinge; a flick
     # throws the spent shells; the left hand goes to the pouch at the left hip, pinches two shells, brings them up behind
     # the open chambers and pushes them home; back on the forend it snaps the barrels shut with a jerk of the gun
@@ -655,6 +690,7 @@ def main():
     HG = Vector((0, 0.05, -0.075))                      # the hinge in game axes
     def pinch(p, o):                                    # left hand pinching the shells' brass at p (weapon frame, game axes), along the barrels open by o
         R = Matrix.Rotation(math.radians(-38 * o), 3, "X")
+        R = R @ Matrix.Rotation(math.radians(30), 3, "Z")     # turned about the shells: the wrist nearly straight all along
         x, f, d = R @ lx, R @ lf, R @ ld
         w, Rm = arm_frame(Vector(p) + x * 0.026 - f * 0.104 + d * 0.080, x, d, 1)
         return wrist_target(w, Rm, "L")
@@ -665,20 +701,36 @@ def main():
         return Vector((-0.14, -0.30, 0.22)).lerp(chamber, c)          # from the pouch at the left hip
     def sreload(f):
         t = f / FPS
-        op = ss(0.05, 0.25, t) - ss(1.38, 1.50, t)
+        op = ss(0.10, 0.28, t) - ss(1.32, 1.48, t)
         tip = ss(0.0, 0.3, t) - ss(1.40, 1.65, t)
         flick = ss(0.30, 0.35, t) - ss(0.36, 0.46, t)
         snap = ss(1.38, 1.44, t) - ss(1.46, 1.60, t)
-        W = sg(T(-0.05 * tip, -0.07 * tip + 0.02 * flick, -0.13 * tip) @ Rx(-8 * tip + 10 * flick + 7 * snap) @ Rz(18 * tip)
+        W = sg(T(-0.08 * tip, -0.09 * tip + 0.02 * flick, -0.16 * tip) @ Rx(14 * tip + 10 * flick + 7 * snap) @ Rz(-10 * tip)
                @ T(*HG) @ Rx(-19 * op) @ T(*(-HG)))   # camera axes; about the receiver. Opening, the stock comes up half as the barrels drop: each wrist takes half
-        g, r = ss(0.40, 0.55, t), ss(1.10, 1.30, t)
+        g, r = ss(0.08, 0.34, t), ss(1.10, 1.56, t)      # the barrels fall open by their weight, the hand already leaving; a jerk of the stock swings them shut and it closes on the forend again
         on = hinge(op) @ FO                             # on the forend, which turns with the barrels
         held = pinch(spath(t, op), op)
-        L = mix(on, held, g) if t < 0.6 else mix(held, on, r)       # turned the shortest way, not blended: a blend of two turns shears the hand
-        loading = (g > 0.5 and t < 0.6) or (t >= 0.6 and r < 0.5)
-        return W, {"R": S, "L": L}, {**F["stock"], **(F["load"] if loading else F["fore"])}
-    clip("shotgun_reload", 54, sreload)
-    clip("shotgun_down", 13, lambda f: (lower(f, JSN, S, HS), {"R": S, "L": FO if f < 5 else None}, FS))   # the left lets go first
+        k = g * (1 - r)                                 # 0 on the forend, 1 at the shells
+        L = (on, held, k) if k > 0 else on
+        return W, {"R": S, "L": L}, {**F["stock"], **fade(F["fore"], F["load"], k)}
+    def sreloadParts(f):
+        t = f / FPS
+        op = ss(0.10, 0.28, t) - ss(1.32, 1.48, t)
+        out = {"barrels": pivot(HG, Rx(-38 * op))}
+        for s, n in ((-1, "L"), (1, "R")):
+            if 0.35 < t < 0.95:                         # thrown out by the flick
+                e = t - 0.35
+                out["spent" + n] = T(s * (0.02 + 0.05 * e), 0.08 + 0.9 * e - 4.9 * e * e, -0.06 + 0.5 * e) @ Rx(900 * e) @ T(0, 0, 0.03)
+            if 0.6 < t < 1.02:                          # the new ones in the pinch
+                out["shell" + n] = T(*spath(t, op)) @ Rx(-38 * op) @ T(0.019 * s, 0, -0.004)
+        return out
+    clip("shotgun_reload", 54, sreload, sreloadParts)
+    HD = cam_hold(fk_hand("R", *JH)[0] @ S.inverted())   # hanging at the side, the hand round the stock's wrist
+    def sdown(f):                                       # the gun turns the short way from the shoulder to the side, the hand with it; the left lets go of the forend
+        k = ss(0, 1, f / 12)
+        W = follow(gun(mix(HS @ S, HD @ S, k) @ S.inverted()), S)  # turned about the hand, not the butt: the forearm can follow
+        return W, {"R": S, "L": (W.inverted() @ gun(HS) @ FO, None, ss(0, 12, f)) if f else FO}, {**F["stock"], **fade(F["fore"], {}, ss(0, 12, f))}
+    clip("shotgun_down", 13, sdown)
     # running: one stride cycle in 20 frames (src/player.c heroPose's run), two footfalls. The weapon carried as one runs
     # with it: the shotgun at port arms across the chest, muzzle up to the left; pistol at low ready; the axe low at the side
     def stride(f):
@@ -733,7 +785,6 @@ def main():
         # the landing, muzzle up); 20..28 the landing, absorbed: down hard, then back. The game picks the frame by the speed up or down
         clip(f"{w}_jump", 28, lambda f, hold=hold, hands=hands, fing=fing: (jumpAt(f, hold()), hands, fing))
     clip("axe_run", 20, lambda f: (axe(pre=stride(f) @ T(0.02, -0.12, 0.06) @ Rx(-25)), {"R": A}, F["axe"]))
-    bite_clip(fingers("fendr"))
     getup_clip(knockdown_clip())
     kneel_clip()
     hardland_clip()

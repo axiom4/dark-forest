@@ -5,7 +5,7 @@ names ("<weapon>.<part>") and origins, and the sizes the hands are posed on.
 If weapons.blend exists it is only exported again, keeping what was edited by hand; --rebuild makes it
 from scratch.
 
-Usage:  blender -b --factory-startup -P tools/gen_weapons_blend.py [-- --rebuild]
+Usage:  blender -b --factory-startup -P tools/gen_weapons_blend.py [-- --rebuild [w_axe ...]]     (names: only those)
 
 Written here in game coordinates: metres, +Y up, barrel and edge towards -Z.
 """
@@ -18,6 +18,10 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np  # noqa: E402
+from gen_hd_textures import AXE_EYE, AXE_TILT, axe_bottom, axe_edge, axe_top, handle_z  # noqa: E402
+
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "models", "weapons")
 BLEND = os.path.join(DIR, "weapons.blend")
 MATS = {  # base colours; rust and grain come from the gun_rust and old_wood textures
@@ -25,12 +29,14 @@ MATS = {  # base colours; rust and grain come from the gun_rust and old_wood tex
     "cblue": (0.19, 0.19, 0.21), "edge": (0.50, 0.51, 0.53), "brass": (0.75, 0.60, 0.30),
     "lead": (0.42, 0.42, 0.44), "red": (0.55, 0.10, 0.08), "hole": (0.02, 0.02, 0.02), "blood": (0.20, 0.03, 0.03),
     "ccase": (0.27, 0.235, 0.21), "worn": (0.40, 0.40, 0.41), "wornwood": (0.42, 0.29, 0.18), "gilt": (0.62, 0.50, 0.30),
-    "leather": (0.17, 0.10, 0.06),
+    # 0.5 = the colour of the texture as it is; the others are multiplied by twice the texture (gen_hd_textures.py)
+    "asteel": (0.50, 0.50, 0.50), "awood": (0.30, 0.195, 0.125), "acut": (0.52, 0.37, 0.25), "aring": (0.07, 0.07, 0.08),
+    "aend": (0.62, 0.46, 0.31), "gblue": (0.082, 0.086, 0.098), "gworn": (0.25, 0.25, 0.26), "gwood": (0.27, 0.145, 0.080), "gwoodworn": (0.42, 0.24, 0.135),
 }
-WORN = {"csteel": "worn", "cblue": "worn", "cdark": "worn", "ccase": "worn", "cwood": "wornwood"}   # rubbed bright
+WORN = {"csteel": "worn", "cblue": "worn", "cdark": "worn", "ccase": "worn", "cwood": "wornwood", "gblue": "gworn", "gwood": "gwoodworn"}   # rubbed bright
 PARTS = {"w_pistol": ["frame", "grip", "cylinder", "hammer", "gate", "round", "trigger"],
-         "w_shotgun": ["receiver", "stock", "barrels", "forend", "rimL", "rimR", "shell"],
-         "w_axe": ["handle", "head", "blood"]}
+         "w_shotgun": ["receiver", "triggerF", "triggerR", "stock", "barrels", "forend", "rimL", "rimR", "shell"],
+         "w_axe": ["handle", "head"]}
 
 
 def V(x, y, z):
@@ -216,7 +222,7 @@ def screw(y, z, x, r=0.0026):
     return cut(head, box("hole", (x + s * 0.0011, y, z), (0.0007, r * 0.16, r * 1.3)))
 
 
-def chequer(faces_of, rows, cols, size=0.0017, rise=0.0005):
+def chequer(faces_of, rows, cols, size=0.0017, rise=0.0005, mat="gwood"):
     """hand-cut diamonds: little pyramids on a surface given as faces_of(u, v) -> point, u, v in 0..1"""
     faces = []
     for j in range(rows):
@@ -233,7 +239,7 @@ def chequer(faces_of, rows, cols, size=0.0017, rise=0.0005):
             for k in range(4):
                 faces.append([corners[k], corners[(k + 1) % 4], tip])
                 faces.append([corners[(k + 1) % 4], corners[k], under])
-    return solid(faces, ["cwood"] * len(faces))
+    return solid(faces, [mat] * len(faces))
 
 
 def scroll(centre, x, radius, turn, start, mat="gilt"):
@@ -388,54 +394,46 @@ def pistol():
 # ----------------------------------------------------------------- shotgun ----
 
 def shotgun():
-    """side by side, external hammers, break action hinged at y = 0.05, z = -0.075; barrel axes x = ±0.019,
-    y = 0.07"""
-    zs = [-0.075, -0.07, -0.03, 0.02, 0.055, 0.066]
-    r = [bevel(loft("cblue", [(0, 0.056, z) for z in zs],
-                    [(0.029, 0.034, 0.32), (0.030, 0.034, 0.32), (0.030, 0.034, 0.32), (0.030, 0.033, 0.35),
-                     (0.028, 0.032, 0.4), (0.026, 0.031, 0.45)], 32), 0.0012)]
-    r.append(bevel(loft("cblue", [(0, 0.037, z) for z in (-0.13, -0.12, -0.075)], [(0.017, 0.009, 0.5)] * 3, 20), 0.001))
+    """Remington side by side, 12 gauge: hammerless box lock, two triggers, blued steel and walnut. Break action hinged
+    at y = 0.05, z = -0.075; barrel axes x = ±0.019, y = 0.07"""
+    r = [bevel(loft("gblue", [(0, y, z) for z, y in ((-0.0750, 0.0560), (-0.072, 0.056), (-0.03, 0.056), (0.015, 0.0565), (0.045, 0.0575), (0.066, 0.0575))],
+                    [(0.0295, 0.0340, 0.36), (0.0300, 0.0345, 0.36), (0.0300, 0.0345, 0.36), (0.0295, 0.0335, 0.40),
+                     (0.0275, 0.0315, 0.48), (0.0262, 0.0310, 0.52)], 40), 0.0012)]
     for s in (-1, 1):
-        r.append(lathe("cblue", [(-0.078, 0.0), (-0.078, 0.0205), (-0.0755, 0.022), (-0.070, 0.0225), (-0.060, 0.0195),
-                                 (-0.052, 0.012), (-0.048, 0.0)], 28, (s * 0.019, 0.07, 0)))       # shoulders
-        lock = plate("cdark", [(-0.030, 0.052), (-0.020, 0.040), (0.010, 0.038), (0.045, 0.043), (0.070, 0.054),
-                               (0.050, 0.066), (0.020, 0.076), (-0.018, 0.074), (-0.030, 0.064)], 0.0014, s * 0.0302)
-        r.append(bevel(lock, 0.0009))
-        r += [screw(0.050, -0.016, s * 0.0316), screw(0.056, 0.044, s * 0.0316), screw(0.066, 0.004, s * 0.0316, 0.004)]
-        r.append(loft("csteel", [(s * 0.028, 0.066, 0.030), (s * 0.030, 0.082, 0.036), (s * 0.029, 0.096, 0.047),
-                                 (s * 0.027, 0.104, 0.060)],                                       # swan-neck hammer
-                      [(0.0035, 0.0058, 0.7), (0.0030, 0.0048, 0.7), (0.0028, 0.0042, 0.7), (0.003, 0.004, 0.7)], 12))
-        r.append(bevel(box("cdark", (s * 0.027, 0.1062, 0.066), (0.0038, 0.0022, 0.0075)), 0.0012))
-        for k in range(5):
-            r.append(box("csteel", (s * 0.027, 0.1086, 0.061 + k * 0.0026), (0.0036, 0.0005, 0.0005)))
-        r.append(lathe("brass", [(0.0, 0.0), (0.0, 0.0032), (0.002, 0.0022), (0.002, 0.0)], 12, (s * 0.012, 0.0905, -0.048)))
-    r.append(bevel(loft("cdark", [(0.0, 0.0915, 0.040), (0.006, 0.0915, 0.052), (0.020, 0.091, 0.064),
-                                  (0.030, 0.090, 0.068)], [(0.0048, 0.0026, 0.5)] * 4, 12, (0, 0, 1)), 0.001))  # lever
-    r.append(bevel(box("cdark", (0, 0.0905, 0.072), (0.003, 0.0016, 0.004)), 0.001))              # safety
-    guard = [(0, 0.024, -0.008), (0, 0.008, -0.010), (0, -0.003, 0.004), (0, -0.006, 0.028), (0, -0.002, 0.050),
-             (0, 0.010, 0.062), (0, 0.022, 0.066), (0, 0.020, 0.100), (0, 0.016, 0.125)]
-    r.append(loft("cdark", guard, [(0.0058, 0.0018, 0.6)] * len(guard), 12))                       # flat guard and tang
-    for z in (0.010, 0.030):
-        r.append(loft("csteel", [(0, 0.025, z), (0, 0.016, z - 0.003), (0, 0.008, z - 0.001), (0, 0.002, z + 0.005)],
-                      [(0.0022, 0.0030, 0.7), (0.0020, 0.0024, 0.7), (0.0019, 0.0022, 0.7), (0.0016, 0.0018, 0.7)], 10))
-    for s in (-1, 1):                                            # game-scene scrollwork on the lock plates
-        x = s * 0.0318
-        r += scroll((0.057, -0.006), x, 0.0105, s, 0.3) + scroll((0.052, 0.022), x, 0.0085, -s, 2.6)
-        r += scroll((0.054, 0.052), x, 0.0065, s, 4.0)
-        edge = [(x, y, z) for z, y in ((-0.026, 0.054), (-0.018, 0.0425), (0.010, 0.0405), (0.043, 0.0455), (0.065, 0.054),
-                                       (0.048, 0.0638), (0.019, 0.0732), (-0.016, 0.0715), (-0.026, 0.063), (-0.026, 0.054))]
-        r.append(loft("gilt", edge, [(0.0003, 0.0003, 1)] * len(edge), 6, (1, 0, 0)))
-        for z in (-0.056, -0.040):                               # pins of the action
-            r.append(screw(0.047, z, s * 0.0298, 0.0022))
+        r.append(lathe("gblue", [(-0.078, 0.0), (-0.078, 0.0205), (-0.0755, 0.0218), (-0.070, 0.0222), (-0.060, 0.0195),
+                                 (-0.050, 0.012), (-0.046, 0.0)], 32, (s * 0.019, 0.07, 0)))       # the round fences
+        r.append(bevel(plate("gblue", [(-0.066, 0.036), (0.020, 0.036), (0.046, 0.046), (0.052, 0.058), (0.040, 0.068),
+                                       (0.012, 0.074), (-0.034, 0.074), (-0.046, 0.066), (-0.066, 0.062)], 0.0012, s * 0.0298), 0.0009))
+        r += [screw(0.049, -0.058, s * 0.0311, 0.0048), screw(0.044, -0.012, s * 0.0311, 0.0022), screw(0.047, 0.020, s * 0.0311, 0.0022),
+              screw(0.060, 0.030, s * 0.0311, 0.0028)]                       # hinge pin, sear and lock pins
+        x = s * 0.0311
+        line = [(x, y, z) for z, y in ((-0.063, 0.0385), (0.019, 0.0385), (0.0435, 0.048), (0.0485, 0.058), (0.0385, 0.0660),
+                                       (0.0115, 0.0715), (-0.033, 0.0715), (-0.0445, 0.0640), (-0.063, 0.0598), (-0.063, 0.0385))]
+        r.append(loft("gworn", line, [(0.00025, 0.00025, 1)] * len(line), 6, (1, 0, 0)))            # border engraving
+        r += (scroll((0.0555, -0.032), x, 0.0095, s, 0.3, "gworn") + scroll((0.0590, -0.006), x, 0.0080, -s, 2.6, "gworn")
+              + scroll((0.0560, 0.012), x, 0.0055, s, 4.0, "gworn"))
+    r.append(bevel(loft("gblue", [(0, 0.0905, -0.030), (0, 0.0915, 0.010), (0, 0.0885, 0.058), (0, 0.0792, 0.077), (0, 0.0706, 0.100)],
+                        [(0.0085, 0.0022, 0.6), (0.0082, 0.0022, 0.6), (0.0080, 0.0022, 0.6), (0.0065, 0.0020, 0.6), (0.0045, 0.0018, 0.7)], 16), 0.0008))  # top tang
+    r.append(lathe("gblue", [(0.0, 0.0), (0.0, 0.0078), (0.0028, 0.0070), (0.0034, 0.0)], 24))        # pivot of the lever
+    r[-1].data.transform(Matrix.Translation(to_bl((0, 0.0925, 0.014))) @ Matrix.Rotation(math.pi / 2, 4, "X"))
+    r.append(bevel(loft("gblue", [(0.0, 0.0945, 0.014), (0.0015, 0.0948, 0.030), (0.006, 0.0945, 0.044), (0.0125, 0.0935, 0.052)],
+                        [(0.0052, 0.0018, 0.6), (0.0040, 0.0018, 0.6), (0.0050, 0.0020, 0.7), (0.0052, 0.0022, 0.8)], 14, (0, 0, 1)), 0.0007))
+    r.append(bevel(box("gworn", (0, 0.0868, 0.0665), (0.0034, 0.0018, 0.0050)), 0.001))              # sliding safety
+    guard = [(0, 0.024, -0.022), (0, 0.008, -0.024), (0, -0.003, -0.010), (0, -0.006, 0.028), (0, -0.002, 0.046),
+             (0, 0.010, 0.057), (0, 0.0235, 0.064), (0, 0.0255, 0.080), (0, 0.0262, 0.100), (0, 0.0205, 0.125)]      # the tang let into the wood
+    r.append(loft("gblue", guard, [(0.0058, 0.0018, 0.6)] * len(guard), 12))                       # flat guard and tang
     part("w_shotgun", "receiver", r)
+    for n in "FR":                       # front and rear trigger: curved blades, pivot at the origin (the game puts them at y 0.025, z -0.002 and 0.030: a gloved finger fits between)
+        part("w_shotgun", "trigger" + n, [loft("gworn", [(0, 0.004, 0), (0, -0.009, -0.003), (0, -0.017, -0.001), (0, -0.023, 0.005)],
+                                               [(0.0022, 0.0030, 0.7), (0.0020, 0.0024, 0.7), (0.0019, 0.0022, 0.7), (0.0016, 0.0018, 0.7)], 10)])
 
     secs = [(0.062, 0.056, 0.026, 0.032, 0.5), (0.075, 0.053, 0.020, 0.027, 0.7), (0.10, 0.049, 0.0165, 0.0225, 0.85),
-            (0.13, 0.045, 0.0175, 0.026, 0.8), (0.17, 0.036, 0.020, 0.036, 0.75), (0.22, 0.024, 0.0215, 0.046, 0.7),
-            (0.265, 0.014, 0.022, 0.053, 0.65), (0.282, 0.012, 0.0215, 0.053, 0.6)]
-    st = [loft("cwood", [(0, cy, z) for z, cy, _, _, _ in secs], [(hw, hh, e) for _, _, hw, hh, e in secs], 40)]
-    st.append(bevel(loft("cdark", [(0, 0.012, 0.282), (0, 0.0115, 0.2915)], [(0.0218, 0.0535, 0.6)] * 2, 40), 0.0012))
+            (0.13, 0.045, 0.0175, 0.026, 0.8), (0.18, 0.036, 0.020, 0.036, 0.75), (0.26, 0.024, 0.0215, 0.046, 0.7),
+            (0.33, 0.014, 0.022, 0.053, 0.65), (0.352, 0.012, 0.0215, 0.053, 0.6)]      # 33 cm from the rear trigger to the butt
+    st = [loft("gwood", [(0, cy, z) for z, cy, _, _, _ in secs], [(hw, hh, e) for _, _, hw, hh, e in secs], 40)]
+    st.append(bevel(loft("cdark", [(0, 0.012, 0.352), (0, 0.0115, 0.3615)], [(0.0218, 0.0535, 0.6)] * 2, 40), 0.0012))
     for y in (0.045, -0.022):
-        st.append(lathe("csteel", [(0.291, 0.0), (0.291, 0.0035), (0.2925, 0.0026), (0.2925, 0.0)], 12, (0, y, 0)))
+        st.append(lathe("csteel", [(0.361, 0.0), (0.361, 0.0035), (0.3625, 0.0026), (0.3625, 0.0)], 12, (0, y, 0)))
 
     def wrist(u, v, s):
         """a point on the side s of the stock between stations 1 and 4, u along, v across"""
@@ -447,41 +445,33 @@ def shotgun():
 
     for s in (-1, 1):
         st.append(chequer(lambda u, v: wrist(u, v, s), 13, 16))
-    st.append(box("cdark", (0, -0.0385, 0.224), (0.004, 0.002, 0.008)))           # sling swivel
-    st.append(ring_("csteel", (0, -0.0478, 0.224), 0.0085, 0.0014))
-    st.append(lathe("gilt", [(0.0, 0.0), (0.0, 0.0085), (0.0008, 0.0072), (0.0008, 0.0)], 24))     # initials plate
-    st[-1].data.transform(Matrix.Translation(to_bl((0.0212, 0.012, 0.215))) @ Matrix.Rotation(math.pi / 2, 4, "Z"))
     part("w_shotgun", "stock", st)
 
     b = []
     for s in (-1, 1):
         x = s * 0.019
-        b.append(lathe("cblue", [(-0.0752, 0.0, "hole"), (-0.0752, 0.0106, "hole"), (-0.0752, 0.0205),
+        b.append(lathe("gblue", [(-0.0752, 0.0, "hole"), (-0.0752, 0.0106, "hole"), (-0.0752, 0.0205),
                                  (-0.135, 0.0205), (-0.152, 0.0190), (-0.40, 0.0178), (-0.712, 0.0168),
                                  (-0.7192, 0.0170), (-0.7205, 0.0158), (-0.7205, 0.0100), (-0.680, 0.0096, "hole"),
                                  (-0.680, 0.0, "hole")], 36, (x, 0.07, 0)))                        # open muzzles
-        for z, rad in ((-0.150, 0.0196), (-0.158, 0.0193)):                                        # breech bands
-            b.append(lathe("csteel", [(z, rad - 0.002), (z, rad), (z - 0.003, rad), (z - 0.003, rad - 0.002)], 36, (x, 0.07, 0)))
     zz = [-0.078, -0.40, -0.715]
-    b.append(loft("cdark", [(0, 0.0872, z) for z in zz],
+    b.append(loft("gblue", [(0, 0.0872, z) for z in zz],
                   [(0.0055, 0.0032, 0.3), (0.0048, 0.0030, 0.3), (0.0040, 0.0028, 0.3)], 12))        # rib
-    b.append(loft("cdark", [(0, 0.0545, z) for z in (-0.17, -0.715)], [(0.006, 0.004, 0.4)] * 2, 12))
-    b.append(bevel(box("cblue", (0, 0.045, -0.105), (0.008, 0.009, 0.026)), 0.003))                   # lumps
+    b.append(loft("gblue", [(0, 0.0545, z) for z in (-0.17, -0.715)], [(0.006, 0.004, 0.4)] * 2, 12))
+    b.append(bevel(box("gblue", (0, 0.045, -0.105), (0.008, 0.009, 0.026)), 0.003))                   # lumps
     b.append(lathe("brass", [(-0.0035, 0.0), (-0.0035, 0.0012), (-0.0015, 0.0021), (0.0015, 0.0021), (0.0035, 0.0012),
                              (0.0035, 0.0)], 14, (0, 0.0925, -0.705)))                                # bead
-    b.append(box("cdark", (0, 0.0505, -0.56), (0.004, 0.002, 0.008)))              # front swivel
-    b.append(ring_("csteel", (0, 0.0425, -0.56), 0.0075, 0.0013))
     part("w_shotgun", "barrels", b)
 
-    fz = [-0.425, -0.418, -0.40, -0.33, -0.26, -0.238, -0.232]
+    fz = [-0.425, -0.418, -0.40, -0.33, -0.26, -0.20, -0.14, -0.104]
     fr = [(0.010, 0.006, 0.7), (0.018, 0.012, 0.7), (0.026, 0.016, 0.75), (0.028, 0.017, 0.75), (0.027, 0.017, 0.75),
-          (0.026, 0.016, 0.7), (0.024, 0.015, 0.7)]
+          (0.0265, 0.0175, 0.72), (0.0275, 0.0185, 0.65), (0.0285, 0.0190, 0.60)]
 
     def fy(z):
         return 0.044 + 0.002 * (z + 0.33) / 0.1
 
-    fo = [loft("cwood", [(0, fy(z), z) for z in fz], fr, 36)]
-    fo.append(bevel(loft("cblue", [(0, 0.045, -0.232), (0, 0.045, -0.212)], [(0.022, 0.012, 0.6)] * 2, 24), 0.001))
+    fo = [loft("gwood", [(0, fy(z), z) for z in fz], fr, 36)]
+    fo.append(bevel(loft("gblue", [(0, fy(z), z) for z in (-0.106, -0.090, -0.0765)], [(0.0288, 0.0192, 0.58), (0.0290, 0.0195, 0.52), (0.0288, 0.0190, 0.45)], 32), 0.001))
     for s in (-1, 1):
         def grip(u, v, s=s):
             a = 0.35 - v * 1.25                                                                   # lower flank
@@ -507,113 +497,80 @@ def shotgun():
 
 # --------------------------------------------------------------------- axe ----
 
-def handle_z(y):
-    """axis of the handle, tilted, with the belly of bent wood (axeZ in src/player.c)"""
-    return 0.02 - 0.14 * (y + 0.08) + 0.010 * math.sin(math.pi * (y + 0.08) / 0.56)
-
-
 def smooth01(a, b, x):
     t = max(0.0, min(1.0, (x - a) / (b - a)))
     return t * t * (3 - 2 * t)
 
 
 def axe():
-    """old lumberjack axe: oval ash handle with a flared knob, forged head with poll, eye, beard and a
-    honed, notched edge; dried blood on the blade"""
-    stations = [(-0.088, 0.008, 0.012), (-0.086, 0.0145, 0.019), (-0.082, 0.015, 0.0215), (-0.076, 0.0145, 0.0215),
-                (-0.066, 0.0132, 0.0198), (-0.05, 0.0122, 0.0182), (-0.03, 0.0118, 0.0176), (0.0, 0.0117, 0.0175),
-                (0.05, 0.0116, 0.0173), (0.10, 0.0114, 0.017), (0.16, 0.0111, 0.0163), (0.22, 0.0107, 0.0156),
-                (0.28, 0.0105, 0.0152), (0.34, 0.0106, 0.0152), (0.40, 0.011, 0.015), (0.45, 0.011, 0.015),
-                (0.472, 0.0105, 0.0145), (0.478, 0.007, 0.01)]
-    h = [loft("cwood", [(0, y, handle_z(y)) for y, _, _ in stations], [(a, b, 0.9) for _, a, b in stations], 32)]
-    h.append(bevel(box("csteel", (0, 0.4757, handle_z(0.4757)), (0.0018, 0.0032, 0.0125)), 0.0008))     # wedge
-    h.append(box("csteel", (0, 0.4754, handle_z(0.4754) - 0.004), (0.006, 0.0032, 0.0012)))
-    for k in range(15):                                          # leather bound under the head, where blows land
-        y = 0.292 + k * 0.0049
-        loop = [(math.cos(a) * 0.01075, y + 0.0049 * a / math.tau, handle_z(y) + math.sin(a) * 0.01535)
-                for a in (i * math.tau / 24 for i in range(25))]
-        h.append(loft("leather", loop, [(0.0024, 0.0013, 0.8)] * 25, 8, (0, 1, 0)))
-    h.append(rod("leather", [(0.0112, 0.293, handle_z(0.293)), (0.014, 0.268, handle_z(0.268) + 0.004),
-                             (0.012, 0.246, handle_z(0.246) + 0.012)], 0.0016, 8))             # loose end
+    """a hickory-handled axe, old and hacked about: curved handle with a slanted fawn's foot, black collar, the end of the wood
+    in the eye with its two ring wedges; wide bearded head, bitten edge. The hand holds it at y = 0.02"""
+    stations = [(-0.0890, 0.0135, 0.0205), (-0.0870, 0.0152, 0.0238), (-0.0800, 0.0158, 0.0250), (-0.0700, 0.0152, 0.0240), (-0.056, 0.0136, 0.0208),
+                (-0.040, 0.0124, 0.0184), (-0.02, 0.0118, 0.0176), (0.0, 0.0117, 0.0175), (0.05, 0.0116, 0.0173), (0.09, 0.0116, 0.0178),
+                (0.14, 0.0120, 0.0195), (0.19, 0.0122, 0.0205), (0.24, 0.0120, 0.0200), (0.29, 0.0118, 0.0200), (0.33, 0.0120, 0.0215), (0.366, 0.0122, 0.0225),
+                (0.40, 0.0118, 0.0225), (0.4445, 0.0116, 0.0225), (0.4465, 0.0108, 0.0215)]
+    path = [Vector((0, y, handle_z(min(y, AXE_EYE)) + 0.007 * smooth01(-0.045, -0.085, y))) for y, _, _ in stations]
+    wood = loft("awood", path, [(a, b, 0.88) for _, a, b in stations], 40)
+    slope = -math.tan(AXE_TILT)                                  # the end lies in the plane of the top of the head
+    for v in wood.data.vertices:                                 # the foot is sawn off at a slant
+        v.co.z += slope * (-v.co.y - handle_z(AXE_EYE)) * smooth01(0.42, 0.44, v.co.z)
+        v.co.z += 0.45 * (-v.co.y - handle_z(v.co.z)) * smooth01(-0.062, -0.084, v.co.z)
+    hacks = []
+    for y, side, front, turn, deep in ((0.305, 1, -0.6, 0.5, 0.0036), (0.283, 1, -0.7, 0.35, 0.0028), (0.246, -1, -0.5, -0.4, 0.0034), (0.205, 1, 0.5, -0.5, 0.0026),
+                                       (0.168, -1, 0.3, 0.6, 0.0030), (0.128, 1, -0.4, 0.3, 0.0022), (0.318, -1, 0.1, 0.4, 0.0030), (-0.058, 1, 0.4, 0.5, 0.0024)):
+        a, b = np.interp(y, [q[0] for q in stations], [q[1] for q in stations]), np.interp(y, [q[0] for q in stations], [q[2] for q in stations])
+        n = Vector((side * abs(math.cos(front)), 0, math.sin(front))).normalized()
+        at = V(n.x * a, y, handle_z(y) + n.z * b)
+        along = Vector((-n.z, 0, n.x)) * math.cos(turn) + Vector((0, 1, 0)) * math.sin(turn)
+        up = n.cross(along)
+        tri = [at - n * deep, at + n * 0.004 + up * 0.0045, at + n * 0.004 - up * 0.0016]            # struck from above
+        hacks.append(rings([[p + along * q for p in tri] for q in (-0.03, 0.03)], "acut"))
+    h = [cut(wood, *hacks)]
+    h[0].data.materials.append(material("aend"))
+    for p in h[0].data.polygons:                                 # pale end grain in the eye
+        if p.center.z > 0.435 and p.normal.z > 0.8:
+            p.material_index = len(h[0].data.materials) - 1
+    collar = [(0.336, 0.0135, 0.0232), (0.338, 0.0146, 0.0243), (0.360, 0.0148, 0.0247), (0.364, 0.0146, 0.0245)]
+    h.append(loft("awood", [(0, y, handle_z(y)) for y, _, _ in collar], [(a, b, 0.88) for _, a, b in collar], 40))
+    for d in (-0.0100, 0.0105):                                  # ring wedges driven into the end grain
+        ring = [(0.0066 * math.cos(a), 0.4468 + slope * (d + 0.0066 * math.sin(a)), handle_z(AXE_EYE) + d + 0.0066 * math.sin(a)) for a in (i * math.tau / 24 for i in range(25))]
+        h.append(loft("aring", ring, [(0.0009, 0.0009, 0.7)] * 25, 8, (0, 1, 0)))
     part("w_axe", "handle", h)
 
-    ye = 0.405
-    ez, tilt = handle_z(ye), -math.atan2(handle_z(ye + 0.01) - handle_z(ye - 0.01), 0.02)
-    out = [(0.030, 0.045), (0.034, 0.020), (0.034, -0.020), (0.030, -0.045), (0.0, -0.050), (-0.03, -0.048),
-           (-0.07, -0.052), (-0.12, -0.068), (-0.17, -0.095), (-0.205, -0.125), (-0.222, -0.100), (-0.235, -0.050),
-           (-0.240, 0.0), (-0.238, 0.040), (-0.230, 0.075), (-0.20, 0.072), (-0.15, 0.062), (-0.10, 0.055),
-           (-0.05, 0.050), (0.0, 0.050)]
-    closed, length = out + [out[0]], [0.0]
-    for a, b in zip(closed, closed[1:]):
-        length.append(length[-1] + math.dist(a, b))
-    rnd, m, outline = random.Random(4), 120, []
-    for k in range(m):                                          # even points round the silhouette
-        s = length[-1] * k / m
-        i = next(j for j in range(len(length) - 1) if length[j + 1] >= s)
-        f = (s - length[i]) / (length[i + 1] - length[i])
-        dz, dy = (closed[i][c] + (closed[i + 1][c] - closed[i][c]) * f for c in (0, 1))
-        if dz < -0.225 and rnd.random() < 0.18:                 # nicks in the edge
-            dz += rnd.uniform(0.0015, 0.004)
-        outline.append((dz, dy))
-    centre = (-0.10, -0.005)
+    ez = handle_z(AXE_EYE)
+    from mathutils import noise
 
-    def thick(dz):
-        return 0.0006 + 0.0179 * smooth01(-0.235, -0.03, dz) ** 1.6
+    def at(d, h, x):
+        return V(x, AXE_EYE + h * math.cos(AXE_TILT) + d * math.sin(AXE_TILT), ez - d * math.cos(AXE_TILT) + h * math.sin(AXE_TILT))
 
-    def dents(dz, dy, x):                                       # hammer marks of the forge, not on the honed edge
-        if dz < -0.19 or abs(x) < 0.003:
-            return 0.0
-        from mathutils import noise
-        return math.copysign(0.0011 * noise.noise(Vector((dz * 90, dy * 90, x * 40))), x)
-
-    def at(dz, dy, x):
-        return V(x, ye + dy * math.cos(tilt) - dz * math.sin(tilt), ez + dz * math.cos(tilt) + dy * math.sin(tilt))
-
-    levels = 14
-    grid = {s: [[(centre[0] + (k / levels) ** 0.85 * (p[0] - centre[0]), centre[1] + (k / levels) ** 0.85 * (p[1] - centre[1]))
-                 for p in outline] for k in range(levels + 1)] for s in (-1, 1)}
-    faces, names = [], []
-    for s in (-1, 1):
-        for k in range(levels):
-            for j in range(m):
-                quad = [grid[s][a][b % m] for a, b in ((k, j), (k, j + 1), (k + 1, j + 1), (k + 1, j))]
-                faces.append([at(dz, dy, s * thick(dz) + dents(dz, dy, s * thick(dz))) for dz, dy in quad])
-                names.append("edge" if k >= levels - 2 and quad[2][0] < -0.195 else "csteel")
-    for j in range(m):                                          # rim: from the thin edge to the flat poll
-        a, b = outline[j], outline[(j + 1) % m]
-        faces.append([at(a[0], a[1], thick(a[0])), at(b[0], b[1], thick(b[0])), at(b[0], b[1], -thick(b[0])),
-                      at(a[0], a[1], -thick(a[0]))])
-        names.append("edge" if a[0] < -0.195 else "csteel")
-    head = [solid(faces, names)]
-    part("w_axe", "head", head)
-
-    faces = []
-    rnd = random.Random(9)
+    def thick(d, left, v):
+        """half thickness: the block round the eye, hollow cheeks, then the ground bevel"""
+        t = float(np.interp(d, [-0.045, 0.026, 0.050, 0.080, 0.120, 0.170, 0.24], [0.0178, 0.0182, 0.0128, 0.0078, 0.0053, 0.0040, 0.0034]))
+        t *= 1 - 0.30 * smooth01(0.020, 0.0, min(v, 1 - v))      # rounded rims
+        return max(0.00025, min(t, 0.00025 + left * 0.27))
+    us = [1 - (1 - k / 44) ** 1.35 for k in range(45)]
+    vs = [0, 0.006, 0.02] + [0.02 + 0.96 * k / 110 for k in range(1, 110)] + [0.98, 0.994, 1]
+    grid = []
+    for v in vs:
+        e = float(axe_edge(v))
+        for u in us:
+            d = -0.045 + (e + 0.045) * u
+            lo, hi = float(axe_bottom(d)), float(axe_top(d))
+            h, x = lo + (hi - lo) * v, thick(d, e - d, v)
+            dent = 0.0007 * noise.noise(Vector((d * 45, h * 45, 3))) + 0.00035 * noise.noise(Vector((d * 160, h * 160, 9)))
+            mush = 0.0016 * noise.noise(Vector((h * 120, 1, 1))) * smooth01(-0.030, -0.045, d)            # the poll has been a hammer
+            x += (dent + mush) * smooth01(0.010, 0.022, e - d)
+            grid.append((d + mush, h, x))
+    n, faces = len(us), []
     for s in (1, -1):
-        for cz, cy, rad in ((-0.185, -0.01, 0.030), (-0.205, 0.035, 0.016), (-0.16, -0.05, 0.014)):
-            ring = []
-            for k in range(24):
-                a = k * math.tau / 24
-                r = rad * rnd.uniform(0.55, 1.05) * (1.6 if math.sin(a) < -0.7 else 1.0)          # drips
-                dz, dy = max(cz + math.cos(a) * r, -0.224), cy + math.sin(a) * r
-                ring.append((dz, dy))
-            for k in range(24):
-                tri = [(cz, cy), ring[k], ring[(k + 1) % 24]]
-                faces.append([at(dz, dy, s * (thick(dz) + 0.0007)) for dz, dy in (tri if s < 0 else tri[::-1])])
-    bm = bmesh.new()                                            # a thin film, not a solid: faces wound by hand
-    for f in faces:
-        bm.faces.new([bm.verts.new(to_bl(p)) for p in f])
-    bm.normal_update()
-    for f in bm.faces:
-        if f.normal.x * f.calc_center_median().x < 0:
-            f.normal_flip()
-    me = bpy.data.meshes.new("blood")
-    bm.to_mesh(me)
-    bm.free()
-    me.materials.append(material("blood"))
-    ob = bpy.data.objects.new("film", me)
-    bpy.context.scene.collection.objects.link(ob)
-    part("w_axe", "blood", [ob])
+        for j in range(len(vs) - 1):
+            for i in range(n - 1):
+                faces.append([at(grid[k][0], grid[k][1], s * grid[k][2]) for k in (j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i)])
+    border = ([i for i in range(n)] + [j * n + n - 1 for j in range(1, len(vs))] + [(len(vs) - 1) * n + i for i in range(n - 2, -1, -1)]
+              + [j * n for j in range(len(vs) - 2, 0, -1)])
+    for p, q in zip(border, border[1:] + border[:1]):
+        faces.append([at(*grid[p]), at(*grid[q]), at(grid[q][0], grid[q][1], -grid[q][2]), at(grid[p][0], grid[p][1], -grid[p][2])])
+    part("w_axe", "head", [solid(faces, ["asteel"] * len(faces))])
 
 
 # ------------------------------------------------------------------ export ----
@@ -651,13 +608,18 @@ def export(weapon):
         f.write("".join("newmtl %s\nKd %.3f %.3f %.3f\n\n" % (m, *c) for m, c in MATS.items()))
 
 
-if "--rebuild" in sys.argv or not os.path.exists(BLEND):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    pistol()
-    shotgun()
-    axe()
-    bpy.ops.wm.save_as_mainfile(filepath=BLEND)
-else:
+MAKE = {"w_pistol": pistol, "w_shotgun": shotgun, "w_axe": axe}
+only = sys.argv[sys.argv.index("--rebuild") + 1:] if "--rebuild" in sys.argv else []
+if os.path.exists(BLEND) and ("--rebuild" not in sys.argv or only):
     bpy.ops.wm.open_mainfile(filepath=BLEND)
+    for ob in [o for o in bpy.data.objects if o.name.split(".")[0] in only]:
+        bpy.data.meshes.remove(ob.data)                          # the object goes with it
+else:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    only = list(MAKE)
+for weapon in only:
+    MAKE[weapon]()
+if only:
+    bpy.ops.wm.save_as_mainfile(filepath=BLEND)
 for weapon in PARTS:
     export(weapon)

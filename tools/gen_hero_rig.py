@@ -211,13 +211,13 @@ def blood(rig):
 
         centre = on_skin(0, 0)
         assert centre, f"wound {k} misses {part}"
-        rings, n = 4, 18
+        rings, n = 4, 28
         grid = [[centre]]
         for r in range(1, rings + 1):
             row = []
             for i in range(n):
                 a = i * math.tau / n
-                ragged = 1 + 0.35 * math.sin(i * 2.7 + k) * (r == rings)
+                ragged = 1 + (0.20 * math.sin(2 * a + k) + 0.12 * math.sin(5 * a + 2 * k) + 0.07 * math.sin(8 * a + 3 * k)) * r / rings
                 row.append(on_skin(math.cos(a) * rx * ragged * r / rings, math.sin(a) * rz * ragged * r / rings) or grid[-1][i % len(grid[-1])])
             grid.append(row)
         ids = [add(row, centre, part) for row in grid]

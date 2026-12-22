@@ -31,7 +31,7 @@ float rayHX, rayHY, rayHZ;
 float jumpY;
 static float eyeY, knee, kneeV;   /* foot height as seen by the eyes; knees: spring */
 static float landT = -1, landS;  /* a drop from a height: seconds into hero.blend's hardland, -1 when not playing; how deep 0..1 */
-float bodyLift, kneelK; int bodyDown;                  /* the camera drops 1.45 m when you are knocked down: the body does not go with it */
+float bodyLift; int bodyDown;                  /* the camera drops 1.45 m when you are knocked down: the body does not go with it */
 static float downT, downK;        /* knocked down: seconds left; 0..1 how far down you are (camera) */
 float fendK, shoveT, shoveAmp, biteT, struggleK;
 static int held;                  /* a hand holds you by the ankle */
@@ -392,13 +392,13 @@ static void updateWeapon(float dt) {
         break;
     }
     case WS_DOWN:
-        if (weaponT >= 0.22f) {
+        if (weaponT >= WEAPON_LOWER) {
             if (nextWeapon == curWeapon) { setW(WS_UP); break; }      /* second thoughts: raise the same one again */
             curWeapon = nextWeapon; setW(WS_UP); sfxSwitch();
         }
         break;
     case WS_UP:
-        if (weaponT >= 0.3f) {
+        if (weaponT >= WEAPON_RAISE) {
             setW(WS_READY);
             if (nextWeapon != curWeapon) setW(WS_DOWN);
         }
@@ -542,7 +542,7 @@ void updateMons(float dt) {
                 float lo = 1.1f + 0.1f * struggleK;                       /* the arms stay bent: the dog moves away only a little */
                 if (d < lo) steer(m, -dx / d, -dz / d, 1.5f);              /* the muzzle is long: the neck stays at arm's length */
                 else if (d > lo + 0.15f) steer(m, dx / d, dz / d, 1.5f);
-                m->faceA += remainderf(playerYaw - m->faceA, 6.2831853f) * fminf(1, dt * 8);   /* it stands over you along your body: the muzzle comes down towards you, across the forearm */
+                m->faceA += remainderf(fallYaw - m->faceA, 6.2831853f) * fminf(1, dt * 14);   /* it stands over you along your body: the muzzle comes down towards you, across the forearm */
                 continue;
             }
             if (m->leapT > 0) {                      /* airborne: no footing, just momentum */
@@ -830,7 +830,9 @@ void updatePlayer(float dt, const PlayerInput *in) {
     if (downT > 0) downT -= dt;
     if (shoveT > 0) shoveT -= dt;
     if (biteT > 0) biteT -= dt;
-    fendK += ((downT > 0 ? 1.0f : 0.0f) - fendK) * fminf(1, dt * (downT > 0 ? 7 : 3));   /* arms up as soon as you fall, down when you get up */
+    fendK += ((downT > 0 || heroLying() ? 1.0f : 0.0f) - fendK) * fminf(1, dt * (downT > 0 ? 7 : 3));   /* the weapon is back once you are up */
+    if (downT > 0) playerYaw = fallYaw + fmaxf(-0.6f, fminf(0.6f, remainderf(playerYaw - fallYaw, 6.2831853f)));   /* pinned, only the head turns */
+    else fallYaw += remainderf(playerYaw - fallYaw, 6.2831853f) * (heroLying() ? fminf(1, dt * 4) : 1);
 
     /* view recoil: kicks up sharply, settles back softly */
     if (!heldDog()) viewKick *= expf(-dt * 7);    /* with the dog on top the view follows it (below): recovery would hold it halfway */
@@ -917,10 +919,10 @@ static void playerMoved(float dt, float oy) {
     if (fallT >= 0) fallT = downT > 0 && fallT < 0.7f ? fallT + dt : -1;
     if (downT <= 0 && wasK > 0.9f && riseT < 0) riseT = 0;  /* the dog let go: up from the ground */
     if (riseT >= 0) riseT = downT > 0 ? -1 : riseT + dt;
-    if (fallT >= 0 && heroFall(0, fallT, &drop, &tilt)) downK = fminf(1.08f, fmaxf(0, drop));   /* the camera rides the head: knocked back, the knees give, onto the back */
-    else if (riseT >= 0 && heroFall(1, riseT, &drop, &tilt)) downK = fminf(1, fmaxf(0, drop));  /* sit up, a foot under you, push up */
+    if (fallT >= 0 && heroFall(0, fallT, 1, &drop, &tilt)) downK = fminf(1.08f, fmaxf(0, drop));   /* the camera rides the head: knocked back, the knees give, onto the back */
+    else if (riseT >= 0 && heroFall(1, riseT, 1, &drop, &tilt)) downK = fminf(1, fmaxf(0, drop));  /* sit up, a foot under you, push up */
     else if (riseT >= 0) { riseT = -1; downK = 0; }
-    else if (landT >= 0 && downT <= 0 && heroFall(2, landT += dt, &drop, &tilt)) { downK = fmaxf(0, drop) * landS; tilt *= landS; }   /* crouched deep, head down, and up */
+    else if (landT >= 0 && downT <= 0 && heroFall(2, landT += dt, landS, &drop, &tilt)) downK = fmaxf(0, drop);   /* crouched deep, head down, and up */
     else if (landT >= 0) { landT = -1; downK = 0; }
     else downK += ((downT > 0 ? 1.0f : 0.0f) - fminf(1, downK)) * fminf(1, dt * (downT > 0 ? 9 : 2.2f));
     if (wasK < 0.8f && downK >= 0.8f) { sfxLand(1.1f); shake += 0.35f; }
@@ -931,18 +933,17 @@ static void playerMoved(float dt, float oy) {
             float mo[3];
             dogMouth(hd, mo);
             float hx = mo[0] - playerX, hz = mo[2] - playerZ;
-            tgt = fmaxf(atan2f(mo[1] - camY, sqrtf(hx * hx + hz * hz)), pinElev / 57.29578f) + pitch;   /* lying you look up, at the mouth (player.c brings it there): slightly below, both hands visible */
+            tgt = atan2f(mo[1] - camY, sqrtf(hx * hx + hz * hz)) + pitch;
         }
         if (hd || fallT >= 0 || riseT >= 0 || landT >= 0 || tgt > viewKick) viewKick += (tgt - viewKick) * fminf(1, dt * 8);
     }
-#ifdef QUEST
-    kneelK = fminf(1, downK);
-    camY = eyeY + 1.8f - 0.38f * kneelK;  /* headset: the head is where it really is: knocked to your knees, not onto your back (player.c kneels the body, hero.blend's kneel), no knee or limp dip */
-    (void)knee;
-#else
     float gm = groundH(playerX, playerZ);                    /* lying, the eye clears the ground around the head: on a slope 0.35 m above the feet sank into the bank */
     for (int i = 0; i < 6; i++) gm = fmaxf(gm, groundH(playerX + 0.6f * cosf(i * 1.047f), playerZ + 0.6f * sinf(i * 1.047f)));
-    bodyLift = fmaxf(0, fminf(1.45f, eyeY + EYE_H - gm - 0.5f)) * downK; bodyDown = downK > 0.05f;
+    bodyLift = fmaxf(0, fminf(1.45f, eyeY + EYE_H - gm - 0.58f)) * downK; bodyDown = downK > 0.05f;
+#ifdef QUEST
+    camY = eyeY + EYE_H - bodyLift;       /* headset: knocked onto your back as on desktop (the dog on you, on the ground); no knee or limp dip */
+    (void)knee;
+#else
     camY = eyeY + EYE_H - bodyLift + knee + sinf(bobT) * sinf(bobT) * bobAmp * (1 - limpK(health)) - 0.32f * limpDip;
 #endif
 

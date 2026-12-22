@@ -581,8 +581,150 @@ def feathers():
     detail("feathers", c, 124)
 
 
+# ---- the axe and the shotgun (shapes: gen_weapons_blend.py) ----
+# One tile covers the whole head, or the whole handle, seen from the side: what is painted here lands exactly there.
+# U is z, V is y of the weapon's own axes, both modulo the tile; src/player.c axe() has 1 / the size.
+
+AXE_HEAD, AXE_HANDLE = 0.32, 0.64                    # metres per tile
+AXE_EYE = 0.405                                      # height of the middle of the head on the handle
+
+
+def handle_z(y):
+    """axis of the axe handle, tilted, with the belly of bent wood (axeZ in src/player.c)"""
+    return 0.02 - 0.14 * (y + 0.08) + 0.010 * np.sin(math.pi * (y + 0.08) / 0.56)
+
+
+AXE_TILT = -math.atan2(handle_z(AXE_EYE + 0.01) - handle_z(AXE_EYE - 0.01), 0.02)
+
+
+def axe_top(d):
+    """upper outline of the head, d metres ahead of the eye (negative: the poll)"""
+    return np.interp(d, [-0.045, 0.03, 0.075, 0.12, 0.165, 0.212], [0.040, 0.040, 0.0385, 0.042, 0.050, 0.064])
+
+
+def axe_bottom(d):
+    """lower outline: straight under the eye, a small step, then the long straight beard"""
+    return np.interp(d, [-0.045, 0.040, 0.047, 0.196], [-0.042, -0.042, -0.049, -0.134])
+
+
+def axe_edge(v):
+    """how far ahead the honed edge is, v 0 at the beard .. 1 at the toe, with the bites of years of use"""
+    v = np.asarray(v, float)
+    d = 0.196 + 0.016 * v + 0.112 * v * (1 - v)
+    for at, wide, deep in ((0.07, 0.012, 0.0022), (0.19, 0.016, 0.0042), (0.235, 0.009, 0.0020), (0.36, 0.010, 0.0016), (0.47, 0.020, 0.0052),
+                           (0.52, 0.009, 0.0024), (0.66, 0.013, 0.0030), (0.78, 0.008, 0.0016), (0.87, 0.017, 0.0040), (0.955, 0.010, 0.0024)):
+        d = d - deep * np.clip(1 - np.abs(v - at) / wide, 0, 1) ** 0.8
+    return d
+
+
+def axe_head():
+    """worn carbon steel: brushed, scaled and rusty round the eye, bright at the edge, cut and scratched, dried blood"""
+    rnd = np.random.default_rng(411)
+    z, y = (U * AXE_HEAD + 0.29) % AXE_HEAD - 0.29, 0.20 + ((V * AXE_HEAD - 0.20) % AXE_HEAD)
+    a, b = z - handle_z(AXE_EYE), y - AXE_EYE
+    d, h = -(a * math.cos(AXE_TILT) + b * math.sin(AXE_TILT)), b * math.cos(AXE_TILT) - a * math.sin(AXE_TILT)
+    lo, hi = axe_bottom(d), axe_top(d)
+    v = np.clip((h - lo) / (hi - lo), 0, 1)
+    edge = axe_edge(v) - d                                                   # metres to the edge
+    rim = np.minimum(np.minimum(h - lo, hi - h), d + 0.045)
+    n, fine = fbm(6, 6, 412, 6), fbm(90, 90, 413, 3)
+    brush = noise(420, 14, 414) * 0.6 + noise(200, 7, 415) * 0.4             # the grinding marks run along the handle
+    g = 0.34 + 0.12 * (brush - 0.5) + 0.12 * (n - 0.5)
+    c = np.dstack((g, g * 0.985, g * 0.96)) * 255
+    age = sstep(0.42, 0.66, n + 0.10 * (fine - 0.5) + 0.16 * sstep(0.10, 0.0, d))        # old grey-brown skin, thicker towards the eye
+    c = mix(c, mix((50, 45, 41), (74, 65, 56), fine), 0.80 * age)
+    r = fbm(8, 8, 416, 7) + 0.16 * sstep(0.012, 0.0, rim) + 0.12 * sstep(0.055, 0.0, d) - 0.25 * sstep(0.035, 0.012, edge)
+    rust = sstep(0.53, 0.68, r)
+    c = mix(c, mix((70, 40, 25), (122, 70, 39), fbm(150, 150, 417, 3)), 0.85 * rust)
+    pit = sstep(0.68, 0.80, r + 0.10 * (noise(260, 260, 418) - 0.5))
+    c = mix(c, (46, 27, 18), 0.8 * pit)
+    can = Canvas(c, -0.10 * rust * fine - 0.12 * pit)
+    dots(can, rnd, 900, (0.0005, 0.0014), (48, 38, 32))
+    scratches(can, rnd, 260, (0.02, 0.16), 0.0007, [(124, 121, 116), (52, 48, 45)])
+    scratches(can, rnd, 30, (0.05, 0.22), 0.0017, [(142, 139, 133), (38, 34, 31)])         # the deep cuts
+    honed = sstep(0.0135, 0.0115, edge + 0.0015 * (noise(40, 40, 419) - 0.5))              # ground bright again and again
+    g = 0.56 + 0.16 * (noise(60, 700, 420) - 0.5) - 0.20 * sstep(0.55, 0.75, fbm(20, 20, 421, 4))
+    can.c = mix(can.c, np.dstack((g, g, g * 0.98)) * 255, 0.9 * honed)
+    can.c = mix(can.c, (190, 190, 187), 0.8 * sstep(0.0022, 0.0008, edge))
+    can.c = mix(can.c, (58, 48, 40), 0.55 * sstep(0.0028, 0.0, np.abs(edge - 0.0130)) * noise(50, 50, 422))
+    smear = fbm(16, 6, 423, 7) + 0.10 * sstep(0.07, 0.02, edge) - 0.20 * sstep(0.05, 0.11, edge) - 0.08 * honed
+    wet = sstep(0.62, 0.67, smear)
+    can.c = mix(can.c, mix((34, 11, 8), (62, 15, 11), fbm(30, 12, 424, 4)), 0.90 * wet)
+    dots(can, rnd, 90, (0.0008, 0.0030), (46, 13, 10), depth=0.02)
+    png("axe_head", can.c * relief(can.h, 2.0, 0.65, 1.3)[..., None])
+
+
+def axe_handle():
+    """dark hickory, polished by the hands, dried out, split and hacked; black collar; 128 = the wood's own colour"""
+    rnd = np.random.default_rng(431)
+    y = np.where(V < 0.8, V, V - 1) * AXE_HANDLE
+    u = U + 0.010 * (fbm(3, 3, 432, 4) - 0.5)
+    fig, fiber = fbm(34, 3, 433, 5, u, V), noise(512, 18, 434, u, V)
+    pores = sstep(0.60, 0.80, noise(400, 26, 435, u, V))
+    g = 1.05 - 0.55 * sstep(0.45, 0.80, fig) + 0.22 * (fiber - 0.5) - 0.34 * pores
+    c = grey(g, (1.0, 1.0, 1.0))
+    dry = sstep(0.46, 0.70, fbm(9, 5, 436, 6)) * (1 - 0.7 * sstep(0.10, 0.04, np.abs(y - 0.02)))
+    c = mix(c, grey(1.35 + 0.5 * (fiber - 0.5) - 0.5 * pores, (0.95, 1.12, 1.35)), 0.55 * dry)              # varnish gone: grey bare wood
+    grip = sstep(0.12, 0.03, np.abs(y - 0.02))
+    c *= (1 - 0.30 * grip * (0.6 + 0.8 * fbm(12, 12, 437, 4)))[..., None]                                     # sweat and dirt
+    c *= (1 - 0.45 * sstep(0.26, 0.335, y) * (0.5 + fbm(10, 10, 438, 5)))[..., None]                          # grime under the head
+    can = Canvas(c, -0.10 * pores + 0.03 * fiber)
+    for _ in range(26):                                                      # drying cracks, along the grain
+        p = rnd.random(2)
+        can.blade(p, p + np.array([rnd.normal(0, 0.004), rnd.uniform(0.04, 0.16)]), 0.0011, (26, 24, 24), "needle", height=-0.4)
+    scratches(can, rnd, 170, (0.008, 0.04), 0.0010, [(205, 200, 190), (44, 40, 38)])
+    for _ in range(46):                                                      # cuts across it: pale wood, a dark bottom
+        p, a = rnd.random(2), rnd.normal(0.25, 0.35)
+        q = p + np.array([math.cos(a), math.sin(a)]) * rnd.uniform(0.015, 0.05)
+        can.blade(p, q, 0.0034, (222, 214, 198), "needle", height=-0.2)
+        can.blade(p, q, 0.0013, (38, 32, 30), "needle", height=-0.5)
+    stain = sstep(0.60, 0.68, fbm(12, 6, 439, 6) + 0.22 * sstep(0.20, 0.34, y) - 0.10)
+    can.c = mix(can.c, (62, 20, 22), 0.75 * stain)
+    collar = sstep(0.3345, 0.3355, y) * sstep(0.3655, 0.3645, y)
+    rub = 14 + 26 * sstep(0.55, 0.75, fbm(40, 40, 440, 4))
+    can.c = mix(can.c, np.dstack((rub * 0.6, rub * 0.85, rub * 1.3)), collar)
+    png("axe_handle", can.c * relief(can.h, 2.0, 0.65, 1.3)[..., None])
+
+
+def gun_blue():
+    """blued gun steel kept oiled but carried for years: silver where it rubs, plum patches, rust freckles; 128 = the blue"""
+    rnd = np.random.default_rng(451)
+    n, fine = fbm(4, 4, 452, 6), fbm(120, 120, 453, 3)
+    c = grey(1.0 + 0.10 * (fine - 0.5) + 0.22 * (n - 0.5) + 0.05 * (noise(600, 40, 454) - 0.5))
+    c = mix(c, grey(0.95 + 0.2 * (fine - 0.5), (1.30, 0.98, 0.86)), 0.45 * sstep(0.50, 0.66, fbm(5, 5, 455, 5)))       # plum brown
+    worn = sstep(0.60, 0.74, fbm(7, 7, 456, 7) + 0.10 * (fine - 0.5))
+    c = mix(c, grey(1.55 + 0.25 * (fine - 0.5), (1.10, 1.0, 0.84)), 0.35 * worn)
+    r = fbm(11, 11, 457, 7)
+    rust = sstep(0.60, 0.76, r + 0.12 * (fine - 0.5))
+    c = mix(c, mix((150, 92, 48), (205, 130, 66), fine), 0.6 * rust)
+    can = Canvas(c, -0.07 * rust * fine)
+    dots(can, rnd, 500, (0.0004, 0.0011), (130, 84, 48))
+    scratches(can, rnd, 170, (0.01, 0.12), 0.0007, [(235, 215, 180), (84, 84, 84)])
+    detail("gun_blue", can.c * relief(can.h, 2.0, 0.75, 1.25)[..., None], 128)
+
+
+def walnut():
+    """oiled walnut: dark smoky figure flowing along v, short pores, dents and handling marks; 128 = the wood's own colour"""
+    rnd = np.random.default_rng(471)
+    warp = fbm(2, 2, 472, 5) - 0.5
+    u = U + 0.11 * warp
+    x = u * 9 + 1.6 * fbm(4, 2, 473, 5)
+    band = 0.5 + 0.5 * np.sin(x * math.tau)
+    smoke = sstep(0.42, 0.72, fbm(7, 2, 474, 6, u, V))
+    fiber = noise(512, 16, 475, u, V)
+    pores = sstep(0.66, 0.84, noise(420, 44, 476, u, V))
+    g = 1.18 - 0.30 * band ** 2 - 0.50 * smoke + 0.16 * (fiber - 0.5) - 0.38 * pores
+    c = grey(g) * np.dstack((np.ones((N, N)), 1 - 0.05 * smoke, 1 - 0.12 * smoke))
+    c = mix(c, grey(0.55 + 0.2 * fiber), 0.45 * sstep(0.56, 0.74, fbm(5, 5, 477, 6)))                      # oil and grime
+    can = Canvas(c, -0.07 * pores)
+    scratches(can, rnd, 120, (0.008, 0.06), 0.0009, [(200, 186, 168), (56, 52, 50)])
+    dots(can, rnd, 70, (0.0015, 0.0050), (64, 58, 54), depth=-0.3)
+    detail("walnut", can.c * relief(can.h, 1.8, 0.75, 1.25)[..., None], 120)
+
+
 ALL = [ground, bark, birch, stone, rock, ruin, fir, pine, willow, leaf,
-       gun_rust, steel, old_wood, skin, flesh, fur, feathers]
+       gun_rust, steel, old_wood, skin, flesh, fur, feathers,
+       axe_head, axe_handle, gun_blue, walnut]
 
 if __name__ == "__main__":
     want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

@@ -10,7 +10,8 @@
 MonStats monStats[NMONTYPES];
 float levelTime;
 const Mon *pullMon;
-float shoveT;
+float shoveT, heldPull[3];
+const Mon *pullMon;
 float playerX, playerZ;
 float groundH(float x, float z) { (void)x; (void)z; return 0; }
 void bodyWorld(const Body *b, const float l[3], float out[3]) { (void)b; (void)l; (void)out; }
@@ -136,35 +137,80 @@ static void testDog(void) {
     iqmPoint(skin[j], r->q->joint[j].head, at);
     assert(fabsf(at[2] - r->q->joint[j].head[2]) > 0.2f);             /* the right paw moved */
 
-    /* mauling: jaws spread just before a bite, snap on it, then the head whips; the front paws rake */
-    float open, env, worry;
-    g.pin = PIN_TIME - 1.28f; pinBite(&g, &open, &env, &worry); assert(open > 0.95f && env == 0);
-    g.pin = PIN_TIME - 1.39f; pinBite(&g, &open, &env, &worry); assert(open < 0.2f);       /* already snapping shut */
-    g.pin = PIN_TIME - 1.41f; pinBite(&g, &open, &env, &worry); assert(open == 0);
-    g.pin = PIN_TIME - 1.75f; pinBite(&g, &open, &env, &worry); assert(env > 0.9f);
-    memset(legs, 0, sizeof(legs));
-    float up = 0;
-    for (int i = 0; i < 40; i++) {
-        g.pin = PIN_TIME - 0.4f - i / 39.0f;
-        dogPose(r, &g, legs, skin);
-        iqmPoint(skin[j], r->q->joint[j].head, at);
-        up = fmaxf(up, fabsf(at[2] - r->q->joint[j].head[2]));
+    /* the fight (tools/gen_dog_fight.py): in every frame of the two clips the hero's right forearm runs through the dog's
+     * mouth, between elbow and hand, and the head shakes it */
+    Iqm *hq = iqmLoad("assets/models/player/hero.iqm");
+    assert(hq);
+    int hc = iqmAnim(hq, "mauled"), ef = iqmJoint(hq, "forearm.R"), eh = iqmJoint(hq, "hand.R");
+    assert(hc >= 0 && ef >= 0 && eh >= 0 && hq->anim[hc].n == 61 && iqmAnim(hq, "mauled_punch") >= 0);
+    static const float D[3] = FIGHT_DOG;
+    float xlo = 9, xhi = -9;
+    for (int i = 0; i < 60; i++) {
+        float mo[3], hp[IQM_MAXJOINTS * IQM_POSE], E[3], W[3], n[3], len = 0, along = 0, off = 0;
+        g.pin = PIN_TIME - 0.4f - i / 30.0f;
+        dogMouth(&g, mo);
+        mo[1] -= 0.02f;
+        for (int k = 0; k < 3; k++) mo[k] += D[k];
+        IqmMat hs[IQM_MAXJOINTS];
+        iqmSample(hq, hc, fightFrame(&g), 0, hp);
+        iqmSkin(hq, hp, hs);
+        iqmPoint(hs[ef], hq->joint[ef].head, E);
+        iqmPoint(hs[eh], hq->joint[eh].head, W);
+        for (int k = 0; k < 3; k++) { n[k] = W[k] - E[k]; len += n[k] * n[k]; }
+        len = sqrtf(len);
+        for (int k = 0; k < 3; k++) along += (mo[k] - E[k]) * n[k] / len;
+        for (int k = 0; k < 3; k++) { float o = mo[k] - E[k] - n[k] / len * along; off += o * o; }
+        if (sqrtf(off) > 0.03f || along < 0.10f || along > len + 0.06f) { printf("fight frame %d: mouth %.3f off the forearm, %.3f along (%.3f)\n", i, sqrtf(off), along, len); exit(1); }
+        xlo = fminf(xlo, mo[0]); xhi = fmaxf(xhi, mo[0]);
     }
-    assert(up > 0.1f);
-
-    /* the arm stays where the bite holds while the head cocks back, and meets the jaws on the snap */
-    float rest[3], grip[3], head[3], gap[2];
-    g.pin = 0;
-    dogMouth(&g, rest);
-    rest[1] -= 0.02f;
-    for (int i = 0; i < 2; i++) {
-        g.pin = PIN_TIME - (i ? 1.4f : 1.25f);
-        dogPose(r, &g, legs, skin);
-        dogMouth(&g, grip);
-        iqmPoint(skin[r->jt[DG_HEAD]], rest, head);
-        gap[i] = hypotf(hypotf(grip[0] - head[0], grip[1] - 0.02f - head[1]), grip[2] - head[2]);
+    assert(xhi - xlo > 0.08f);
+    g.pin = PIN_TIME; assert(fightIn(&g) == 0);
+    g.pin = PIN_TIME - 0.4f; assert(fightIn(&g) == 1 && fmodf(fightFrame(&g) + 0.01f, 60) < 0.1f);     /* the first bite of game.c is frame 0 */
+    /* getting up: starts where the knockdown ended, and the head never goes under the ground */
+    int kd = iqmAnim(hq, "knockdown"), gu = iqmAnim(hq, "getup"), jh = iqmJoint(hq, "head");
+    assert(kd >= 0 && gu >= 0 && jh >= 0);
+    float was[3] = {0, 0, 0};
+    for (int i = -1; i < hq->anim[gu].n; i++) {                  /* -1: the knockdown's last frame */
+        float hp[IQM_MAXJOINTS * IQM_POSE], at[3];
+        IqmMat hs[IQM_MAXJOINTS];
+        iqmSample(hq, i < 0 ? kd : gu, i < 0 ? hq->anim[kd].n - 1 : i, 0, hp);
+        iqmSkin(hq, hp, hs);
+        iqmPoint(hs[jh], hq->joint[jh].head, at);
+        assert(at[1] > 0.2f);
+        if (i >= 0) assert(fabsf(at[0] - was[0]) + fabsf(at[1] - was[1]) + fabsf(at[2] - was[2]) < 0.25f);
+        memcpy(was, at, sizeof was);
     }
-    assert(gap[0] > 0.1f && gap[1] < 0.02f);
+    /* no arm bone turns over between two frames of a weapon clip: in between, the weapon would spin */
+    for (int c = 0; c < hq->nanim; c++) {
+        const IqmAnim *an = &hq->anim[c];
+        if (strncmp(an->name, "axe_", 4) && strncmp(an->name, "pistol_", 7) && strncmp(an->name, "shotgun_", 8)) continue;
+        for (int f = 0; f + 1 < an->n; f++)
+            for (int j = 0; j < hq->njoint; j++) {
+                const float *x = hq->frames + ((size_t)(an->first + f) * hq->njoint + j) * IQM_POSE, *y = x + hq->njoint * IQM_POSE;
+                float dot = fabsf(x[3] * y[3] + x[4] * y[4] + x[5] * y[5] + x[6] * y[6]);
+                if (strncmp(hq->joint[j].name, "w_", 2) && dot < 0.8f) { printf("%s: %s turns over at frame %d\n", an->name, hq->joint[j].name, f); exit(1); }
+            }
+    }
+    /* the weapons' moving parts are bones: the barrels fall open in the reload and close again, the trigger is pulled in the shot */
+    assert(hq->njoint <= IQM_MAXJOINTS);
+    const struct { const char *clip, *bone; float min; } part[] = {
+        {"shotgun_reload", "w_barrels", 30}, {"shotgun_fire", "w_trigger", 10}, {"pistol_fire", "w_trigger", 20}, {"pistol_fire", "w_hammer", 20}, {"pistol_reload", "w_gate", 60}};
+    for (int k = 0; k < 5; k++) {
+        int an = iqmAnim(hq, part[k].clip), jp = iqmJoint(hq, part[k].bone), jw = iqmJoint(hq, "weapon");
+        assert(an >= 0 && jp >= 0 && jw >= 0);
+        float top = 0, last = 0;
+        for (int i = 0; i < hq->anim[an].n; i++) {
+            float hp[IQM_MAXJOINTS * IQM_POSE], tr = 0;
+            IqmMat hs[IQM_MAXJOINTS];
+            iqmSample(hq, an, i, 0, hp);
+            iqmSkin(hq, hp, hs);
+            for (int c = 0; c < 12; c++) if (c % 4 < 3) tr += hs[jw][c] * hs[jp][c];
+            last = acosf(fmaxf(-1, fminf(1, (tr - 1) / 2))) * 57.2958f;
+            top = fmaxf(top, last);
+        }
+        if (top < part[k].min || last > 1.5f) { printf("%s %s: turns %.1f, ends at %.1f degrees\n", part[k].clip, part[k].bone, top, last); exit(1); }
+    }
+    iqmFree(hq);
     g.pin = 0;
 
     /* pounce: the legs stay on the torso, the mouth opens coming down */
@@ -232,6 +278,8 @@ static void testHero(void) {
     const char *clips[] = {"idle", "walk", "run", "jump", "limp", "hurt"};
     for (int i = 0; i < 6; i++) assert(iqmAnim(q, clips[i]) >= 0);
     for (int i = 0; i < q->nmesh; i++) assert(strchr(q->mesh[i].name, ':'));      /* "part:RRGGBB" */
+    assert(q->uv);
+    for (int i = 0; i < q->nvert * 2; i++) assert(q->uv[i] >= -0.01f && q->uv[i] <= 1.01f);
     float a[IQM_MAXJOINTS * IQM_POSE], b[IQM_MAXJOINTS * IQM_POSE], swing = 0;
     iqmSample(q, iqmAnim(q, "walk"), 8, 1, a);
     iqmSample(q, iqmAnim(q, "walk"), 24, 1, b);
@@ -416,7 +464,7 @@ int main(void) {
         }
         /* the weapons: src/player.c moves these parts by name */
         static const char *weap[3][2] = {{"w_pistol", "frame grip cylinder hammer gate round trigger"},
-            {"w_shotgun", "receiver stock barrels forend rimL rimR shell"}, {"w_axe", "handle head blood"}};
+            {"w_shotgun", "receiver stock barrels forend rimL rimR shell"}, {"w_axe", "handle head"}};
         for (int w = 0; w < 3; w++) {
             char path[96], names[96];
             snprintf(path, sizeof(path), "assets/models/weapons/%s.obj", weap[w][0]);

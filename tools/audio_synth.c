@@ -918,7 +918,7 @@ void sfxBite(float x, float z) {
 }
 
 /* the dog held by the neck shakes itself: hoarse growl with 6.5 Hz tremolo (the rhythm of the
- * shake, monHeld), rustle of fur and claws on the ground. Repeats every 0.55 s */
+ * shake), rustle of fur and claws on the ground. Repeats every 0.55 s */
 void sfxShake(float x, float z) {
     AL; at(x, z);
     Voice *v = throat(140, 105, 0.5f, 0.34f, VUH, VA, 0.6f, 0.15f, 0);

@@ -12,7 +12,7 @@ Parts (pivots and animations in assets/models/monsters/bat.parts):
   v_body v_legs                     body (body)
   v_head v_ears v_nose v_mouth      head (head); v_fangs fangs (head)
   v_jaw                             lower jaw with teeth (jaw)
-  v_eyes                            eyes (head, glowing)
+  v_eyes v_headsock                 eyes (head, glowing) in their black sockets
   v_wingL v_wingR v_boneL v_boneR   wing membranes and bones, rotate at the shoulder
 
 Usage:  python3 tools/gen_bat_model.py
@@ -181,7 +181,7 @@ def bat():
     o.part("v_legs")                                                # short legs, knees backwards
     for s in (-1, 1):
         hip, knee, ank = (s * 0.040, Y - 0.020, -0.090), (s * 0.070, Y - 0.045, -0.115), (s * 0.055, Y - 0.075, -0.085)
-        sweep(o, "fur", [hip, knee], 0.008, 6)
+        sweep(o, "fur", [(s * 0.020, Y - 0.008, -0.055), hip, knee], [0.020, 0.013, 0.007], 10)      # the thigh starts inside the body
         sweep(o, "bone", [knee, ank], 0.0045, 6)
         for a in (-35, -12, 12, 35):                                # five hooked toes, four here
             ra = math.radians(a)
@@ -225,18 +225,23 @@ def bat():
     o.part("v_fangs")                                               # blade upper fangs and incisors
     for s in (-1, 1):
         root = (s * 0.010, Y + 0.026, 0.152)
-        sweep(o, "fang", [root, (s * 0.012, Y + 0.010, 0.159), (s * 0.011, Y - 0.004, 0.155)], 0.0032, 6)
-        sweep(o, "fang", [(s * 0.004, Y + 0.026, 0.158), (s * 0.004, Y + 0.017, 0.160)], 0.0022, 6)
+        sweep(o, "fang", [root, (s * 0.0105, Y + 0.012, 0.155), (s * 0.0095, Y - 0.006, 0.149)], [0.0036, 0.0027, 0.0003], 8)
+        for x, z, L in ((0.0035, 0.157, 0.009), (0.0145, 0.144, 0.010), (0.0175, 0.135, 0.008), (0.0190, 0.126, 0.006)):
+            sweep(o, "fang", [(s * x, Y + 0.026, z), (s * x * 0.95, Y + 0.026 - L, z - 0.001)], [0.0020, 0.0003], 6)
     o.part("v_jaw")                                                 # open lower jaw with bottom teeth
     loft(o, "fur", [(0.105, Y + 0.012, 0.0, 0.0), (0.11, Y + 0.012, 0.024, 0.010), (0.135, Y + 0.006, 0.020, 0.008),
                     (0.152, Y + 0.002, 0.012, 0.006), (0.157, Y + 0.002, 0.0, 0.0)], 14)
     for s in (-1, 1):
         sweep(o, "fang", [(s * 0.008, Y + 0.006, 0.148), (s * 0.008, Y + 0.016, 0.150)], 0.0020, 5)
+    o.part("v_headsock")                                            # black sockets round the eyes
+    for s in (-1, 1):
+        loft(o, "claw", [(-0.012, 0, 0.0, 0.0), (-0.010, 0, 0.0125, 0.0105), (0.0115, 0, 0.0115, 0.0100), (0.0125, 0, 0.0, 0.0)], 14,
+             xf=lambda p, s=s: (s * (0.0225 + p[2]), Y + 0.052 + p[1], 0.134 + p[0]))
     o.part("v_eyes")
     for s in (-1, 1):
-        loft(o, "glow", [(-0.007, 0, 0.0, 0.0), (-0.006, 0, 0.006, 0.006), (0.0, 0, 0.0095, 0.0095),
-                         (0.006, 0, 0.006, 0.006), (0.007, 0, 0.0, 0.0)], 10,
-             xf=lambda p, s=s: (s * (0.024 + p[2] * 0.5), Y + 0.052 + p[1], 0.136 + p[0]))
+        loft(o, "glow", [(-0.007, 0, 0.0, 0.0), (-0.0045, 0, 0.0045, 0.0045), (0.0, 0, 0.0076, 0.0076),
+                         (0.0045, 0, 0.0035, 0.0035), (0.007, 0, 0.0, 0.0)], 10,
+             xf=lambda p, s=s: (s * (0.0325 + p[2] * 0.5), Y + 0.052 + p[1], 0.136 + p[0]))
     for side, mem, bone, vein in ((1, "v_wingL", "v_boneL", "v_veinL"), (-1, "v_wingR", "v_boneR", "v_veinR")):
         wing(o, side, rnd, mem, bone, vein)
     o.write()

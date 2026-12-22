@@ -29,7 +29,7 @@ static inline P3 rot3(P3 v, P3 n, float a) {                 /* v rotated by a r
  * and on the ground: the right fist blocking the bite, the open left pushing the dog's head */
 enum { H_AXE, H_STOCK, H_FORE, H_PISR, H_PISL, H_LOAD, H_FENDR, H_FENDL, H_FENDLF, H_PISF, NHANDS };   /* FENDLF: the left fist, punching the dog; PISF: the Colt right, trigger pulled */
 static const float HRH[NHANDS] = {0.0145f, 0.023f, 0.024f, 0.021f, 0.036f, 0.021f, 0.075f, 0.075f, 0.075f, 0.021f},   /* handle radius */
-                   HTILT[NHANDS] = {25, 50, 35, 0, 0, 0, 10, 10, 10, 0};           /* diagonal in the palm, degrees */
+                   HTILT[NHANDS] = {25, 0, 35, 0, 0, 0, 10, 10, 10, 0};           /* diagonal in the palm, degrees */
 /* wrist -> elbow direction in hand coordinates: wrist bend of
  * 45 degrees, beyond which the joint sticks out like a ball */
 static const P3 HARM[NHANDS] = {{0.64f, -0.71f, 0.31f}, {0.51f, -0.71f, 0.49f}, {0.41f, -0.71f, 0.58f},

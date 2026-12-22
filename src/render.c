@@ -63,8 +63,7 @@ void drawMons(void) {
             if (m->die < 2.0f) y0 -= (2.0f - m->die) * 0.45f;
         }
         float so[3] = {0, 0, 0};
-        monHeld(m, so);                                       /* held dog: shake */
-        if (m == pullMon)                                     /* and brought within reach of the arm (player.c) */
+        if (m == pullMon)                                     /* on top of you: its place in the fight (player.c) */
             for (int i = 0; i < 3; i++) so[i] += heldPull[i];
         gfxTranslatef(m->x + so[0], y0 + so[1], m->z + so[2]);
         leanRot(m);
@@ -268,7 +267,7 @@ void drawHUD(void) {
 
     /* vignette: breathing dark edges (tighter if hurt); not on the stereo panel, it would frame a box in mid air */
     if (!stereo) {
-        float v = 0.38f + 0.10f * sinf(levelTime * 1.2f) + (health < 35 ? 0.3f : 0);
+        float v = 0.38f + 0.10f * sinf(levelTime * 1.2f) + (health < 35 ? 0.1f : 0);
         float b = 160, h = screenH - BARH;
         float r = health < 35 ? 0.15f : 0;
         gfxEnable(GL_BLEND);

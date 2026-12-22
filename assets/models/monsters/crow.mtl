@@ -64,6 +64,9 @@ Kd 0.080 0.075 0.075
 newmtl glow
 Kd 0.900 0.150 0.080
 
+newmtl gore
+Kd 0.250 0.020 0.020
+
 newmtl claw
 Kd 0.200 0.190 0.170
 

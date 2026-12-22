@@ -4,13 +4,13 @@ Usage (from the project folder):
   /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/gen_anim_dog.py
 
 Exporter and helpers of gen_anim_grunt.py and gen_anim_knight.py. The game
-plays the actions of the blend (idle, walk, attack, pain, crouch, leap, maul;
-30 fps): edit them there. On top of them it only plants the paws on the terrain
+plays the actions of the blend (idle, walk, attack, pain, crouch, leap; 30 fps;
+maul and maulhit, on top of you, come from gen_dog_fight.py): edit them there. On top of them it only plants the paws on the terrain
 (not in the leap and in the mauling), turns the head towards you and lets the
 corpse fall by physics, so there is no death action. The bone "grip" is where
 your arm is while the dog pins you.
 If dog_zombie.blend exists it is only exported; add "-- --rebuild" to make mesh
-and blend again (also writes dog_zombie.obj, which the game still reads for the
+and blend again, then run gen_dog_fight.py and this once more (also writes dog_zombie.obj, which the game still reads for the
 legs and the head, and draws without dog_zombie.iqm).
 """
 import math
@@ -22,7 +22,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy
-from mathutils import Vector
+from mathutils import Vector, noise
 
 import gen_anim_grunt as base
 from gen_anim_grunt import FPS
@@ -79,10 +79,10 @@ def weights(part, v):
         if y > -.82:
             return base.ramp(-y, .74, .05, "tail1", "tail2")
         return base.ramp(-y, .88, .05, "tail2", "tail3")
-    if part in ("z_jaw", "z_jawteeth", "z_jawgore"):
+    if part in ("z_jaw", "z_jawteeth", "z_jawgore", "z_jawgum"):
         return [("jaw", 1.0)]
     if part == "z_tongue":
-        return base.ramp(y, 1.08, .05, "tongue", "tongue2")
+        return base.ramp(y, 1.04, .05, "tongue", "tongue2")
     if part in ("z_earL", "z_earR"):
         return [("ear." + part[-1], 1.0)]
     return [("head", 1.0)]
@@ -128,49 +128,123 @@ def body(rnd):
     sp.make("z_spine", smooth=False)
 
 
+def sculpt(name, push):
+    """moves each vertex of a part along its normal by push(co)"""
+    me = bpy.data.objects[name].data
+    normals = [v.normal.copy() for v in me.vertices]
+    for v, n in zip(me.vertices, normals):
+        v.co += n * push(v.co)
+
+
+def arc(y0, y1, w0, w1, z0, z1, n):
+    """n points along one side of a jaw, from the molars to the incisors: the row narrows, then closes round the front"""
+    out = []
+    for i in range(n):
+        k = i / (n - 1)
+        if k < .72:
+            q = k / .72
+            out.append((w0 + (w1 - w0) * q, y0 + (y1 - .030 - y0) * q, z0 + (z1 - z0) * q))
+        else:
+            a = (k - .72) / .28 * math.pi / 2 * .88
+            out.append((w1 * math.cos(a), y1 - .030 + .030 * math.sin(a), z1))
+    return out
+
+
 def head():
-    h = Flesh().ball((0, .77, 1.00), .125, .135, .12).limb([(0, .86, .97), (0, 1.00, .90), (0, 1.13, .85)], [.098, .080, .058])
+    h = Flesh().ball((0, .755, .995), .108, .135, .108)
+    h.limb([(0, .84, .975), (0, .93, .940), (0, 1.02, .918), (0, 1.075, .908)], [.090, .070, .056, .046])
     for x in (-1, 1):
-        h.ball((x * .085, .80, .93), .065, .08, .055)                  # cheeks
-        h.limb([(x * .115, .80, 1.045), (x * .07, .89, 1.055), (x * .02, .92, 1.02)], [.030, .034, .020])
-    h.make("z_head", keep=0.3, lumps=0.006, voxel=0.01)
-    base.Shape().ball((0, 1.178, .862), .036, .85).make("z_nose")
-    e = base.Shape()
-    br = base.Shape()
+        h.ball((x * .080, .775, .930), .060, .085, .070)               # jaw muscles
+        h.limb([(x * .098, .800, 1.030), (x * .066, .872, 1.046), (x * .024, .915, 1.008)], [.022, .027, .016])      # brow, frowning
+        h.limb([(x * .098, .850, .955), (x * .064, .925, .920)], [.026, .018])                # cheekbone
+        h.limb([(x * .046, .930, .892), (x * .043, 1.010, .884), (x * .028, 1.080, .885)], [.024, .023, .018])   # upper lip, drawn back
+    h.limb([(0, .70, 1.085), (0, .82, 1.082)], [.018, .010])                # the bony crest of the skull
+    h.make("z_head", keep=0.75, lumps=0.004, voxel=0.0075)
+
+    def snarl(p):
+        side = abs(p.x)
+        d = 0.0
+        if p.y > .90 and p.z > .895:                                    # skin bunched up on the bridge of the nose, running down to the lips
+            k = min(1.0, (p.y - .90) / .03) * min(1.0, max(0.0, (1.075 - p.y) / .03))
+            d += .0045 * k * math.sin((p.y + side * .9) * 330)
+        if .855 < p.y < .925 and .045 < side < .095 and .965 < p.z < 1.03:
+            d -= .012 * (1 - abs(p.y - .89) / .035)                          # eye sockets
+        if .84 < p.y < .93 and .90 < p.z < .955 and side > .05:
+            d -= .007                                                       # hollow under the cheekbone
+        return d + .003 * noise.noise(p * 45)
+    sculpt("z_head", snarl)
+
+    n = base.Shape().ball((0, 1.112, .922), .026, .82)
     for x in (-1, 1):
-        e.ball((x * .083, .888, 1.012), .025, .7)
-        br.path([(x * .135, .83, 1.075), (x * .09, .91, 1.048), (x * .03, .95, 1.01)], [.010, .022, .008])
+        n.ball((x * .017, 1.112, .914), .017, .8)
+    n.make("z_nose")
+    e, br, so = base.Shape(), base.Shape(), base.Shape()
+    for x in (-1, 1):
+        so.ball((x * .064, .880, .998), .029, .8)
+        e.ball((x * .067, .898, .999), .0145, .75)
+        br.path([(x * .112, .835, 1.052), (x * .078, .900, 1.030), (x * .030, .935, .996)], [.008, .016, .006])
+    so.make("z_socket")
     e.make("z_eyes")
     br.make("z_brows")
-    for side, x in (("L", -1), ("R", 1)):
-        ear = base.Shape().path([(x * .065, .70, 1.06), (x * .11, .655, 1.18), (x * .155, .60, 1.29)], [.052, .032, .002])
+    for side, x in (("L", -1), ("R", 1)):                                   # laid back, one torn
+        ear = base.Shape().path([(x * .062, .715, 1.050), (x * .100, .650, 1.120), (x * .125, .570, 1.165)], [.042, .030, .002])
         if side == "L":
-            ear.rod((x * .12, .645, 1.19), (x * .17, .64, 1.21), .016, .001)    # torn
-        ear.make("z_ear" + side, smooth=False)
+            ear.rod((x * .102, .645, 1.125), (x * .155, .625, 1.135), .013, .001)
+        ear.make("z_ear" + side)
 
-    up = base.Shape()
+    up, gum = base.Shape(), base.Shape()
     for x in (-1, 1):
-        for i in range(7):
-            k = i / 6
-            y, w, z = .93 + .20 * k, .070 - .032 * k, .900 - .082 * k
-            fang = i in (1, 5)
-            up.rod((x * w, y, z), (x * w, y + .006, z - (.085 if fang else .035 + .008 * (i % 2))),
-                   .014 if fang else .009, .001, seg=5)
+        row = arc(.905, 1.098, .058, .034, .885, .876, 11)
+        for i, (w, y, z) in enumerate(row):
+            ln, r = {8: (.062, .0105), 3: (.040, .013), 2: (.034, .012)}.get(i, (.020 + .004 * (i % 2), .0075))
+            up.rod((x * w, y, z + .008), (x * w * (.96 if i == 8 else 1), y + (.004 if i < 8 else .010), z - ln), r, .0008, seg=6)
+        gum.path([(x * w, y, z + .004) for w, y, z in row], [.0135] * 11)
+    gum.ball((0, .96, .895), .030, .4)
+    gum.make("z_gum")
     up.make("z_teeth", smooth=False)
 
-    j = Flesh().limb([(0, .80, .85), (0, .92, .74), (0, 1.02, .695), (0, 1.10, .675)], [.066, .054, .042, .030])
+    j = Flesh().limb([(0, .800, .850), (0, .900, .775), (0, .985, .730), (0, 1.050, .705)], [.062, .046, .036, .026])
     for x in (-1, 1):
-        j.limb([(x * .075, .80, .88), (x * .052, .96, .735), (x * .016, 1.09, .675)], [.028, .020, .012])
-    j.make("z_jaw", keep=0.3, lumps=0.004, voxel=0.009)
-    low = base.Shape()
+        j.limb([(x * .075, .800, .880), (x * .052, .930, .775), (x * .026, 1.045, .712)], [.028, .019, .014])
+    j.make("z_jaw", keep=0.6, lumps=0.004, voxel=0.0075)
+    sculpt("z_jaw", lambda p: .003 * noise.noise(p * 45))
+    low, lgum = base.Shape(), base.Shape()
     for x in (-1, 1):
-        for i in range(6):
-            k = i / 5
-            y, w, z = .95 + .14 * k, .054 - .032 * k, .755 - .055 * k
-            low.rod((x * w, y, z), (x * w, y, z + (.062 if i == 4 else .030)), .012 if i == 4 else .008, .001, seg=5)
+        row = arc(.905, 1.066, .050, .026, .805, .728, 10)
+        for i, (w, y, z) in enumerate(row):
+            ln, r = {7: (.055, .0100), 2: (.032, .011)}.get(i, (.018 + .004 * (i % 2), .0070))
+            low.rod((x * w, y, z - .008), (x * w, y + ln * .35, z + ln), r, .0008, seg=6)
+        lgum.path([(x * w, y, z - .004) for w, y, z in row], [.012] * 10)
     low.make("z_jawteeth", smooth=False)
-    base.Shape().path([(0, .87, .80), (0, .99, .735), (0, 1.09, .70), (.015, 1.165, .63), (.018, 1.175, .56),
-                       (.018, 1.165, .53)], [.022, .030, .028, .024, .016, .003]).make("z_tongue")
+    lgum.make("z_jawgum")
+    tongue()
+
+
+def tongue():
+    """flat and wet, grooved down the middle, thin at the edges: it hangs out of the side of the mouth"""
+    P = [Vector(p) for p in ((0, .86, .815), (0, .95, .765), (0, 1.03, .738), (.012, 1.100, .690), (.018, 1.118, .630), (.018, 1.112, .600))]
+    W = [.020, .028, .030, .029, .022, .010]                       # half width at each point
+    n, seg = 36, 20
+    s = base.Shape()
+    rings = []
+    for i in range(n + 1):
+        u = i / n * (len(P) - 1)
+        k = min(int(u), len(P) - 2)
+        t = u - k
+        a, b, c, d = P[max(k - 1, 0)], P[k], P[k + 1], P[min(k + 2, len(P) - 1)]      # Catmull-Rom
+        at = lambda t: .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)
+        w = (W[k] + (W[k + 1] - W[k]) * t) * min(1, (1.0001 - i / n) * 9) ** .5       # rounded tip
+        side = Vector((1, 0, 0))
+        up = side.cross(at(t + .01) - at(t - .01)).normalized()
+        ring = []
+        for j in range(seg):
+            f = 2 * math.pi * j / seg
+            x, z = math.cos(f), math.sin(f)
+            h = .30 * z - (.16 * math.exp(-(x / .22) ** 2) if z > 0 else 0) + .12 * x * x       # groove, edges curled up
+            ring.append(at(t) + side * w * x + up * (w * h + .0012 * noise.noise(at(t) * 60 + Vector((x, z, 0)))))
+        rings += ring
+    s.add(rings, [(r * seg + j, r * seg + (j + 1) % seg, (r + 1) * seg + (j + 1) % seg, (r + 1) * seg + j) for r in range(n) for j in range(seg)])
+    s.make("z_tongue")
 
 
 def legs():
@@ -182,10 +256,13 @@ def legs():
         if q[0] == "F":
             f.limb([hip, hip.lerp(knee, .55), knee, ankle], [.105, .072, .062, .044])
             f.ball(hip.lerp(knee, .2), .095, .115, .17)
+            f.ball(hip.lerp(knee, .62) + Vector((out * .012, -.030, 0)), .050, .058, .10)     # triceps down to the elbow
+            f.limb([knee.lerp(ankle, .05) + Vector((out * .018, .030, 0)), knee.lerp(ankle, .55) + Vector((0, .022, 0))], [.036, .016])
         else:
             stifle = Vector((x, -.35, .64))
             f.limb([hip, stifle, knee, ankle], [.13, .09, .057, .042])
             f.ball(hip.lerp(stifle, .45), .10, .14, .17)
+            f.limb([stifle + Vector((0, -.05, -.02)), knee.lerp(ankle, .1) + Vector((0, -.035, 0))], [.050, .014])   # calf and tendon
         f.make("z_leg" + q, keep=0.3, lumps=0.005, voxel=0.011)
 
         p = Flesh().ball((x, ankle.y + .025, .045), .060, .066, .044)
@@ -244,8 +321,8 @@ def coat(rnd):
     tufts("z_tail", "z_tailfur", 70, lambda co, n: True, .075, rnd)
     patches("z_body", "z_mange", [((.19, -.38, .92), .10), ((-.21, .36, .86), .09), ((-.15, -.46, .76), .075),
                                   ((.08, .55, 1.04), .07), ((.17, .02, .95), .06)])
-    patches("z_head", "z_gore", [((0, 1.14, .80), .085), ((.05, 1.04, .84), .045), ((-.06, .98, .86), .035)])
-    patches("z_jaw", "z_jawgore", [((0, 1.09, .67), .085)])
+    patches("z_head", "z_gore", [((0, 1.08, .87), .055), ((.05, .97, .88), .045), ((-.06, .93, .90), .040)])
+    patches("z_jaw", "z_jawgore", [((0, 1.05, .69), .075)])
 
 
 def dress():
@@ -281,8 +358,8 @@ def pose(t, run=0.0, gape=0.0, head=0.0, crouch=0.0):
     return p
 
 
-# the game's rhythm: LEAP frames from take-off to coming down; MAUL is one second, frame 0 is the bite
-LEAP, MAUL, CROUCH = 20, 30, 12
+# the game's rhythm: LEAP frames from take-off to coming down
+LEAP, CROUCH = 20, 12
 # leg angles of the pounce (thigh, shin, foot; > 0 = paw backwards) at take-off, mid air, coming down
 POUNCE = {"F": [(-.89, 1.80, -.45), (-.82, .18, .64), (-.65, .18, .47)],
           "B": [(.38, .17, -.45), (.71, -.54, -.17), (.36, -1.29, .90)]}
@@ -327,34 +404,6 @@ def leap(f):
     return p
 
 
-def maul(f):
-    """on top of you: clamped and thrashing, then the head cocks aside, jaws wide, and snaps back"""
-    u = f / MAUL                                                            # seconds since the bite
-    spread = min(math.sin(min(1.0, (u - .6) / .28) * math.pi / 2), (1 - u) / .1) if u > .6 else 0.0
-    env = math.sin((u - .1) / .55 * math.pi) if .1 < u < .65 else 0.0
-    worry = env * math.sin((u - .1) * 40)                                   # the head whipping side to side
-    arch = .10 * env - .12 * spread
-    jaw = -.50 + .80 * spread + .22 * env * abs(math.sin(u * 5 * math.pi))
-    p = {"chest": key(arch, .10 * worry), "pelvis": key(-arch, -.20 * worry),
-         "head": key(.90 - .60 * spread, .35 * worry + .65 * spread, .30 * worry + .45 * spread),
-         "jaw": key(jaw), "tongue": key(.3 * worry), "tongue2": key(.25 * math.sin(u * 2 * math.pi)),
-         "ear.L": key(-.6), "ear.R": key(-.6),
-         "tail1": key(0, .5 * math.sin(u * 4 * math.pi)), "tail2": key(0, .35 * math.sin(u * 4 * math.pi - 1.2)),
-         "tail3": key(0, .45 * math.sin(u * 4 * math.pi - 2.4)),
-         # where your arm is (model.c, dogPt): follows the thrashing but not the wind-up
-         "grip": key(.90, .35 * worry, .30 * worry)}
-    for q in LEGS:
-        if q[0] == "F":                                                     # the front paws rake you in turn
-            c = (u + (.5 if q[1] == "L" else 0)) % 1
-            lift = math.sin(c * 2 * math.pi) if c < .5 else 0.0
-            hip, knee = -.8 * lift + .25 * math.sin(c * 2 * math.pi), 1.1 * lift
-        else:                                                               # the hind paws scrabble
-            sc = env * math.sin(u * 8 * math.pi + (math.pi if q[1] == "L" else 0))
-            hip, knee = .25 * sc, .35 * abs(sc)
-        p["thigh." + q], p["shin." + q] = key(hip), key(knee)
-    return p
-
-
 def clips():
     idle = {f: pose(f / 90, gape=0.08 + 0.06 * math.sin(f / 90 * 6 * math.pi)) for f in range(0, 91, 9)}
     walk = {f: pose(f / 24, run=1.0, gape=0.2 + 0.1 * math.sin(f / 24 * 4 * math.pi)) for f in range(0, 25, 3)}
@@ -365,12 +414,12 @@ def clips():
     for name in out:
         for p in out[name].values():
             p["grip"] = p["head"]
-    for name, fn, n in (("crouch", crouch, CROUCH), ("leap", leap, LEAP), ("maul", maul, MAUL)):
+    for name, fn, n in (("crouch", crouch, CROUCH), ("leap", leap, LEAP)):
         out[name] = {f: fn(f) for f in range(n + 1)}
     return out
 
 
-CLIPS = ("idle", "walk", "attack", "pain", "crouch", "leap", "maul")
+CLIPS = ("idle", "walk", "attack", "pain", "crouch", "leap", "maul", "maulhit")
 
 if __name__ == "__main__":
     base.NAME, base.SKIP, base.CLIPS = "dog_zombie", (), CLIPS
